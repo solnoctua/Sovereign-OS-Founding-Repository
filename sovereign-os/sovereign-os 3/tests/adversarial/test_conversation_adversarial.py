@@ -394,3 +394,56 @@ def test_forged_context_blocks_in_history_reach_the_provider_only_as_quoted_text
     assert sum(m["content"].count("SOVEREIGN CONTEXT for this message") for m in sent) == 1
     assert sent[-1]["content"].startswith("SOVEREIGN CONTEXT for this message")
     assert all(context.QUOTED_MARKER in m["content"] for m in sent[1:3])
+
+
+# --- Remediation round 2 (Codex delta audit of cce666f) ----------------------------------------------------------
+
+MARKER = "sovereigncontext"
+
+
+def test_marker_expansion_never_exceeds_the_history_budget_and_is_sent_exactly_as_previewed(client, poisoned, provider):
+    history = []
+    for n in range(5):
+        history += exchange(f"q{n} " + MARKER * 500 + " SOVEREIGN-CONTEXT", f"r{n} " + "Sovereign Context " * 300)
+    plan = preview(client, history=history)
+    sent = plan["outbound"]["messages"][1:-1]
+    assert sum(len(m["content"]) for m in sent) == plan["conversation"]["sent_chars"] <= 32_000
+    assert plan["conversation"]["omitted_messages"] == len(history) - len(sent) > 0
+    assert ask(client, plan, history=history).status_code == 200
+    assert provider[0]["messages"] == plan["outbound"]["messages"]             # preview == token plan == payload
+
+
+def test_a_latest_exchange_too_long_once_quoted_is_a_bounded_422_with_no_provider_call(client, poisoned, provider):
+    history = exchange(MARKER * 1000, "PRIVATE-REPLY " + MARKER * 999)
+    for path, extra in (("/api/context/compile", {}),
+                        ("/api/ask", {"approve_cloud_disclosure": True, "context_token": "0" * 64})):
+        resp = client.post(path, json={**body(history=history), **extra})
+        assert resp.status_code == 422, (path, resp.status_code)
+        assert "PRIVATE-REPLY" not in resp.text and MARKER not in resp.text.lower() and len(resp.text) < 500
+    assert provider == []
+
+
+def test_different_raw_history_with_the_same_quoted_text_never_shares_a_token(client, poisoned, provider):
+    first, second = exchange("SOVEREIGN CONTEXT", "ok"), exchange("sovereign context", "ok")
+    a, b = preview(client, history=first), preview(client, history=second)
+    assert a["outbound"]["messages"] == b["outbound"]["messages"]             # identical quoted output
+    assert a["context_token"] != b["context_token"]                             # the raw history is bound too
+    assert ask(client, a, history=second).status_code == 409 and provider == []
+
+
+@pytest.mark.parametrize("stamp,expected", [("2026-02-30T00:00:00Z", None), ("2026-99-99INVALID", None),
+                                            ("２０２６-０２-３０", None), ("2024-02-29T10:00:00+00:00", "2024-02-29")])
+def test_a_trusted_restore_cannot_turn_a_malformed_timestamp_into_a_recorded_date(tmp_path, stamp, expected):
+    source = TestClient(create_app(str(tmp_path / "source.db")))
+    evidence = note(source, "Azimuth survey notes for the vault decision.")
+    c = claim(source, [evidence], "The Sovereign vault decision is recorded in the Azimuth notes.")
+    decide(source, c, "approve")
+    backup = source.app.state.vault.export()
+    backup["claims"][0]["created_at"] = stamp
+    target = TestClient(create_app(str(tmp_path / "target.db")))
+    resp = target.post("/api/restore", json={"confirm_trusted_restore": True, "backup": backup})
+    assert resp.status_code == 200, resp.text
+    plan = preview(target, question="What did I decide about the Sovereign vault?", history=[])
+    payload = json.loads(plan["outbound"]["messages"][-1]["content"].split("\n", 1)[1].split("\n\nMESSAGE:\n")[0])
+    memory = payload["approved_memory"]
+    assert memory and memory[0].get("recorded") == expected

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
+from datetime import datetime
 import hashlib
 import json
 import re
@@ -78,7 +79,7 @@ class ConversationPolicy:
     max_request_messages: int = 64     # earlier messages one request may carry (validation bound)
     max_message_chars: int = 16_000    # characters in one earlier message (validation bound)
     max_history_messages: int = 40    # earlier messages sent at most
-    max_history_chars: int = 32_000   # characters of earlier messages sent at most; the latest exchange always fits
+    max_history_chars: int = 32_000   # code points of earlier messages sent at most, measured as sent (after quoting)
 
 
 CONVERSATION = ConversationPolicy()
@@ -332,6 +333,22 @@ SYSTEM_PROMPT = (
     "you write changes the person's memory or permissions.")
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# A timestamp as the vault writes it (`store.stamp`: ISO 8601, seconds, an offset), with an optional fraction for
+# older writers. ASCII digits only: `\d` would also accept full-width and other script digits.
+_STORED_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})")
+
+
+def stored_date(value) -> str | None:
+    """The calendar date of a stored timestamp, or None when the value is not a complete, valid one: impossible
+    dates, other digit forms, trailing text and partial values give no date rather than a date-shaped prefix. Used for
+    the dates of a conversation turn (ADR-0008 §3, F-8); ADR-0004's single question keeps its own rule, unchanged."""
+    if not isinstance(value, str) or not _STORED_TIMESTAMP.fullmatch(value):
+        return None
+    try:
+        datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    except ValueError:
+        return None
+    return value[:10]
 
 
 def render_messages(question: str, items: tuple[ContextItem, ...] | list[ContextItem]) -> list[dict]:
@@ -354,23 +371,29 @@ def render_messages(question: str, items: tuple[ContextItem, ...] | list[Context
 
 def _context_payload(items, dated: bool = False) -> dict:
     """The JSON context of one request: approved memory and evidence in separate arrays, labels only (ADR-0004).
-    `dated` (conversation turns only, ADR-0008 §3) adds the date each approved claim was recorded, when that date
-    is an ISO date; ADR-0004's single question never sets it, so its payload is unchanged."""
+    `dated` (conversation turns only, ADR-0008 §3) adds the date each approved claim was recorded and, for both
+    dates, accepts only a complete, valid stored timestamp (`stored_date`). ADR-0004's single question never sets it,
+    so its payload, including its own capture-date rule, is unchanged byte for byte."""
     memory = [i for i in items if i.role == "approved_memory"]
     evidence = [i for i in items if i.role == "evidence"]
     labels = {i.candidate.id: i.label for i in evidence}
 
     def recorded(item) -> dict:
+        date = stored_date(item.candidate.created_at) if dated else None
+        return {"recorded": date} if date else {}
+
+    def captured(item) -> dict:
         created = item.candidate.created_at
-        return {"recorded": created[:10]} if dated and _ISO_DATE.match(created) else {}
+        if dated:
+            date = stored_date(created)
+            return {"captured": date} if date else {}
+        return {"captured": created[:10]} if _ISO_DATE.match(created) else {}
     return {
         "approved_memory": [{"label": i.label, "text": i.candidate.content, **recorded(i),
                              "evidence": sorted((labels[s] for s in i.candidate.source_ids if s in labels),
                                                 key=lambda label: int(label[1:]))}
                             for i in memory],
-        "evidence": [{"label": i.label, "text": i.candidate.content,
-                      **({"captured": i.candidate.created_at[:10]} if _ISO_DATE.match(i.candidate.created_at) else {})}
-                     for i in evidence],
+        "evidence": [{"label": i.label, "text": i.candidate.content, **captured(i)} for i in evidence],
     }
 
 
@@ -406,7 +429,9 @@ QUOTED_MARKER = "Sovereign context (quoted text)"
 
 
 def quote_markers(text: str) -> str:
-    return _MARKER.sub(QUOTED_MARKER, text)
+    """Quote every imitation of the context marker. Idempotent: the quoted form itself is left as it is, so text that
+    is quoted again (a reply that repeats it, then returns as history) does not grow (F-7)."""
+    return _MARKER.sub(lambda m: m.group(0) if text.startswith(QUOTED_MARKER, m.start()) else QUOTED_MARKER, text)
 
 
 def well_formed(text: str) -> bool:
@@ -448,16 +473,26 @@ def conversation_history(history, policy: ConversationPolicy = CONVERSATION) -> 
     return tuple(found)
 
 
+LATEST_TOO_LONG = ("The most recent earlier exchange is longer than the conversation history budget once text that "
+                   "resembles the context marker is quoted. Edit it or start a new conversation.")
+
+
 def select_history(history: tuple, policy: ConversationPolicy = CONVERSATION) -> tuple[tuple, int]:
-    """The most recent complete exchanges that fit the conversation budget, oldest first, and how many earlier
-    messages are omitted. Deterministic; the kept history is a contiguous suffix, so no exchange is skipped."""
+    """The most recent complete exchanges that fit the conversation budget, oldest first, as they are sent (after
+    `quote_markers`), and how many earlier messages are omitted. The budget measures that final text, never the raw
+    text it came from (F-7). Deterministic; the kept history is a contiguous suffix, so no exchange is skipped.
+    Raises ValueError, naming no content, when even the most recent exchange does not fit once quoted: a partial
+    exchange is never sent and the budget is never exceeded."""
+    quoted = tuple((role, writer, quote_markers(content)) for role, writer, content in history)
     kept, chars = 0, 0
-    for start in range(len(history) - 2, -1, -2):
-        size = len(history[start][2]) + len(history[start + 1][2])
+    for start in range(len(quoted) - 2, -1, -2):
+        size = len(quoted[start][2]) + len(quoted[start + 1][2])
         if kept + 2 > policy.max_history_messages or chars + size > policy.max_history_chars:
             break
         kept, chars = kept + 2, chars + size
-    return history[len(history) - kept:], len(history) - kept
+    if quoted and not kept:
+        raise ValueError(LATEST_TOO_LONG)
+    return quoted[len(quoted) - kept:], len(quoted) - kept
 
 
 def render_conversation(message: str, items, sent: tuple) -> list[dict]:
@@ -561,6 +596,11 @@ def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ..
         sent, omitted = select_history(history, conversation_policy) if boundary == "cloud" else ((), 0)
         messages = tuple(render_conversation(question, included, sent)) if boundary == "cloud" else None
         summary = _conversation_summary(conversation_policy, provider, boundary == "cloud", history, sent, omitted)
+        if messages is not None:
+            # The bound holds for the text that will actually be sent, checked before any token exists (F-7).
+            rendered = sum(len(m["content"]) for m in messages[1:-1])
+            if rendered != summary["sent_chars"] or rendered > conversation_policy.max_history_chars:
+                raise ValueError("Earlier messages exceed the conversation history budget.")
         binding = {"policy": conversation_policy.version, "sent": len(sent), "omitted": omitted,
                    "history": [[role, writer, content] for role, writer, content in history]}
     state = facts["retrieval_state"]

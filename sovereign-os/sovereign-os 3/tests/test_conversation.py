@@ -97,7 +97,7 @@ def test_an_absent_conversation_is_the_single_question_request():
 def test_policy_versions_are_separate():
     assert context.POLICY.version == "sovereign.context.v0"          # vault-item policy unchanged (D15 owns v1)
     assert CONVERSATION.version == "sovereign.conversation.v0"
-    assert 2 * CONVERSATION.max_message_chars <= CONVERSATION.max_history_chars   # the latest exchange always fits
+    assert 2 * CONVERSATION.max_message_chars <= CONVERSATION.max_history_chars   # an unquoted latest exchange fits
     assert CONVERSATION.max_history_messages <= CONVERSATION.max_request_messages
 
 
@@ -345,3 +345,122 @@ def test_f2_history_must_be_valid_unicode_and_the_error_never_quotes_it():
         bundle(conversation=exchange("q", lone))
     assert "PRIVATE-TAIL" not in str(error.value) and "\ud83d" not in str(error.value)
     assert context.well_formed("🙂 é e\u0301 👨‍👩‍👧 مرحبا") and not context.well_formed("a\udc00")
+
+
+# --- Remediation round 2 (Codex delta audit of cce666f) ----------------------------------------------------------
+
+MARKER = "sovereigncontext"                    # the shortest text the marker pattern quotes (16 -> 31 code points)
+
+
+def sent_history(b) -> list[str]:
+    return [m["content"] for m in list(b.messages)[1:-1]]
+
+
+def test_f7_the_history_budget_applies_to_the_quoted_text_actually_sent():
+    # Codex's case: a valid pair of 16,000 code points per message whose quoted form is 31,000 per message.
+    pair = exchange(MARKER * 1000, MARKER * 1000)
+    assert len(context.quote_markers(MARKER * 1000)) == 31_000
+    with pytest.raises(ValueError) as error:
+        bundle(conversation=pair)
+    message = str(error.value)
+    assert MARKER not in message.lower().replace(" ", "") and len(message) < 300   # bounded, no content
+    local = bundle(provider="local", conversation=pair)           # a local turn sends nothing, so nothing is refused
+    assert local.messages is None and local.conversation["sent_messages"] == 0
+
+
+QUOTED_CASES = {
+    "repeated markers": exchange("notes " + "SOVEREIGN CONTEXT " * 400, "reply " + "Sovereign context " * 400),
+    "separators and case": exchange("Sovereign__Context sovereign-CONTEXT sOvErEiGn\u00a0context sovereign\n\ncontext",
+                                    "SOVEREIGN\t:\tCONTEXT and sovereign/context"),
+    "supplementary plane": exchange("𝔖𝔬𝔳 🙂 " * 900 + MARKER * 300, "👨‍👩‍👧 " * 400 + MARKER * 300),
+    "already quoted": exchange(context.QUOTED_MARKER * 200, ("x " + context.QUOTED_MARKER) * 150),
+    "several pairs, a recent suffix fits": sum((exchange(f"q{n} " + MARKER * 400, f"r{n} " + MARKER * 300)
+                                                for n in range(6)), []),
+}
+
+
+@pytest.mark.parametrize("case", sorted(QUOTED_CASES))
+def test_f7_sent_chars_is_the_size_of_the_history_actually_sent(case):
+    history = QUOTED_CASES[case]
+    b = bundle(conversation=history)
+    sent, s = sent_history(b), b.conversation
+    assert s["sent_chars"] == sum(len(c) for c in sent) <= CONVERSATION.max_history_chars
+    assert s["sent_messages"] == len(sent) and s["omitted_messages"] == len(history) - len(sent)
+    kept = history[len(history) - len(sent):]                     # a contiguous suffix, oldest first, roles intact
+    assert sent == [context.quote_markers(m["content"]) for m in kept]
+    assert [m["role"] for m in list(b.messages)[1:-1]] == [m["role"] for m in kept]
+    if s["omitted_messages"]:                     # maximal: the next older exchange would not have fitted
+        older = history[len(history) - len(sent) - 2:len(history) - len(sent)]
+        extra = sum(len(context.quote_markers(m["content"])) for m in older)
+        assert s["sent_chars"] + extra > CONVERSATION.max_history_chars or len(sent) + 2 > CONVERSATION.max_history_messages
+    assert b.outbound["messages"] == list(b.messages)
+
+
+def test_f7_the_exact_budget_boundary_is_measured_after_quoting():
+    newest = exchange("n" * 1000, "n" * 1000)                      # 2,000
+    older = lambda extra: exchange(MARKER * 500, "v" * (14_500 + extra))   # 15,500 quoted + 14,500 = 30,000
+    fits = bundle(conversation=older(0) + newest)
+    assert fits.conversation["sent_chars"] == CONVERSATION.max_history_chars and fits.conversation["omitted_messages"] == 0
+    over = bundle(conversation=older(1) + newest)                  # one code point over, measured after quoting;
+    assert over.conversation["omitted_messages"] == 2           # counted raw it would be 24,501 and would have fitted
+    assert over.conversation["sent_chars"] == 2_000
+
+
+def test_f7_the_latest_exchange_must_fit_after_quoting_even_with_a_small_older_one():
+    history = exchange("small", "small") + exchange(MARKER * 1000, "a")    # 31,001 + 10: both fit
+    assert bundle(conversation=history).conversation["sent_messages"] == 4
+    history = exchange("small", "small") + exchange(MARKER * 1000, "a" * 1000)  # 31,000 + 1,000 = 32,000: fits
+    assert bundle(conversation=history).conversation["sent_chars"] == 32_000
+    with pytest.raises(ValueError):
+        bundle(conversation=exchange("small", "small") + exchange(MARKER * 1000, "a" * 1001))
+
+
+def test_f7_quoting_is_idempotent_and_leaves_no_bare_marker():
+    import random
+    rng = random.Random(20261129)
+    pieces = ["sovereign", "Sovereign", "SOVEREIGN", "context", "Context", "CONTEXT", " ", "_", "-", "\n", "\u00a0",
+              "(quoted text)", " (quoted text)", context.QUOTED_MARKER, "x", "é", "🙂", "S O V", ":"]
+    for _ in range(5000):
+        text = "".join(rng.choice(pieces) for _ in range(rng.randint(0, 14)))
+        once = context.quote_markers(text)
+        assert context.quote_markers(once) == once, text
+        assert all(once.startswith(context.QUOTED_MARKER, m.start()) for m in context._MARKER.finditer(once)), text
+        assert len(once) <= len(text) + (len(context.QUOTED_MARKER) - len(MARKER)) * (len(text) // len(MARKER))
+
+
+def test_f7_bundle_refuses_rendered_history_over_the_budget_even_if_selection_were_wrong(monkeypatch):
+    # Defence in depth: the bundle checks the rendered history itself before a token exists.
+    monkeypatch.setattr(context, "select_history", lambda history, policy=CONVERSATION: (history, 0))
+    with pytest.raises(ValueError):
+        bundle(conversation=exchange(MARKER * 1000, MARKER * 1000))
+
+
+VALID_STAMPS = {"2026-11-28T03:00:00+00:00": "2026-11-28", "2024-02-29T10:00:00+00:00": "2024-02-29",
+                "2026-01-31T23:59:59Z": "2026-01-31", "2026-07-01T12:00:00.250000+02:00": "2026-07-01"}
+INVALID_STAMPS = ["2026-02-30T00:00:00Z", "2026-99-99INVALID", "２０２６-０２-３０", "２０２６-０２-２８T10:00:00+00:00",
+                  "٢٠٢٦-١١-٢٨T10:00:00+00:00", "2025-02-29T10:00:00+00:00", "2026-04-31T10:00:00+00:00",
+                  "2026-11-28T10:00:00+00:00 and more", "2026-11-28T24:00:00+00:00", "2026-11-28T10:00:00+25:00",
+                  "2026-11-28", "2026-11-28x", "2026-1-05T10:00:00+00:00", "", "sometime last summer",
+                  " 2026-11-28T10:00:00+00:00", "2026-11-28T10:00:00+00:00\n"]
+
+
+def dated_payload(stamp):
+    facts = json.loads(json.dumps(FACTS))
+    facts["claims"][0]["created_at"] = stamp
+    facts["records"][1]["created_at"] = stamp                       # rec-b, included as evidence E2
+    turn = build_bundle(Q, "kimi", ["rec-pinned"], facts, context.POLICY, [])
+    return json.loads(turn.messages[-1]["content"].split("\n", 1)[1].split("\n\nMESSAGE:\n")[0])
+
+
+@pytest.mark.parametrize("stamp", INVALID_STAMPS)
+def test_f8_an_invalid_stored_timestamp_gives_no_date_in_a_conversation_turn(stamp):
+    payload = dated_payload(stamp)
+    assert "recorded" not in payload["approved_memory"][0]
+    assert "captured" not in payload["evidence"][1] and payload["evidence"][0]["captured"] == "2026-09-01"
+
+
+@pytest.mark.parametrize("stamp", sorted(VALID_STAMPS))
+def test_f8_a_valid_stored_timestamp_keeps_its_date(stamp):
+    payload = dated_payload(stamp)
+    assert payload["approved_memory"][0]["recorded"] == VALID_STAMPS[stamp]
+    assert payload["evidence"][1]["captured"] == VALID_STAMPS[stamp]
