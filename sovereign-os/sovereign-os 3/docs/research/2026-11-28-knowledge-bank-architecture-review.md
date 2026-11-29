@@ -220,7 +220,7 @@ flowchart LR
 
 **Three rules the extensions must keep**
 
-- **A kept message becomes a record whose source names its thread and inherits the thread's label.** Otherwise keeping is restatement outside lineage, ADR-0007's main residual (R1).
+- **A kept message becomes a record that points to its source message and inherits its effective sensitivity** (§13.2, rule 5). Otherwise keeping is restatement outside lineage, ADR-0007's main residual (R1).
 - **Evidence sent to a model says who wrote it:** the person's note, a model reply that was kept, or an imported document. Today only the label, text and date are sent. Without this, an old model's speculation returns as evidence.
 - **Membership admits only core members, and local first.** Admission through membership is the kind of relevance change R3 and D5 deferred; human declaration makes it defensible, not free (decision 2).
 
@@ -400,7 +400,7 @@ Every stored item sits on one rung, shown on the thread and in each preview, and
 | Rung | Meaning | How an item gets there | In model context | To a cloud model |
 | --- | --- | --- | --- | --- |
 | Retained | Kept, searchable, shown as earlier work | Default for a stored thread | No | No |
-| Reference | A thread, or part of one, marked as reference | One act on the thread or its dossier, or accepting a suggestion | Yes: dated `episode` excerpts when relevant to the current message, the person's words and model words labelled apart | Only if the thread's label is private and the message's scope allows |
+| Reference | A thread, or part of one, marked as reference | One act on the thread or its dossier, or accepting a suggestion | Yes: dated `episode` excerpts when relevant to the current message, the person's words and model words labelled apart | Only if effectively private under the N2 contract (§13.2) and the message's scope allows |
 | Evidence | A message kept as a record | "Keep" on a message | Yes, as evidence | As its inherited label allows |
 | Knowledge | An adopted claim, or a dossier's core member | Adopt, or mark core | Yes, as approved memory | As D15 allows |
 
@@ -492,7 +492,7 @@ The founder settled all eight decisions of §9 in discussion on 2026-11-28, afte
 
 ## 13. Refinements after the founder's review (2026-11-28)
 
-The founder reviewed §12, approved N1, N3 and N4 below, and asked for a precise contract before settling N2. This section records those approvals, sets out the N2 contract for decision, and orders the D slices by dependency. **No schema, policy or runtime change is authorized.** §13.6 supersedes §12's logged order.
+The founder reviewed §12 and approved N1, N3 and N4; then approved U2, U3 and U4, and N2's principles on the condition that the rule 1 and rule 7 conflict be resolved (U1). This section records those decisions, sets out the coherent N2 contract with its two provisional points, and orders the D slices by dependency. **No schema, policy or runtime change is authorized.** §13.6 supersedes §12's logged order.
 
 **Product focus (founder direction).** The second brain's job is to preserve valuable historical knowledge and reconstruct reasoning. Reflective intelligence is an opt-in second layer built on top of it.
 
@@ -511,40 +511,46 @@ Founder direction: local discovery across the authorized retained archive, inclu
 - **Inspectable both ways.** The preview shows the excerpt before anything leaves; afterwards, content-free receipts answer "where has this old conversation been used?", and the same kind-qualified keys let Forget clear dependent turns (ADR-0008 §6.2).
 - **A per-thread "hide from discovery" flag** covers conversations the founder would rather not see resurface.
 
-### 13.2 N2, for decision: the conversation sensitivity contract
+### 13.2 N2: the conversation sensitivity contract
 
-Founder direction: approve the need for defaults, but do not treat a thread as cloud-eligible because some of its content was previously sent to a cloud provider. Previous disclosure, sensitivity and future authorization are distinct, and a past disclosure must not authorize future redisclosure.
+Founder direction: content sensitivity, disclosure history and fresh authorization stay separate; a past disclosure never authorizes redisclosure. On review the founder approved the principles (U1) on one condition: resolve the interaction between the earlier rules 1 and 7. Under those rules an unclassified message was effectively sensitive, and rule 7 never sent effectively sensitive history, so ordinary same-provider continuation could fail. The founder's preferred solution is an explicit conversation-level classification when a cloud conversation is created or enabled, a single understandable act, never inferred from previous disclosure. The contract below adopts it. **Two points stay provisional** until the founder confirms them and the independent review tests them: rule 3's forward-only scope and rule 7's history selection.
 
-Three facts stay separate: what a message contains (its sensitivity), where it has already gone (its disclosure history), and what may leave now (authorization). Only sensitivity decides eligibility, only an exact-plan approval authorizes, and disclosure history is never an input to either.
+**The founder's proposal, evaluated.** It is the right core. Four refinements make it hold:
 
-| Fact | What it records | Who sets it | Used for | Never used for |
+- **It classifies content not yet written.** Per-message stricter marking, the exact preview on every request, and rule 7 for after-the-fact marking cover what could not be foreseen.
+- **A routine act can become a reflex** (Amendment candidate D). Tie it to the moment a cloud provider is chosen, state its meaning in plain words, and keep no remembered default across conversations.
+- **Enabling cloud on a local conversation must not reach backwards.** A first private label applies from that point on; earlier messages stay unclassified unless classified in a separate, explicit act.
+- **"Relevant" dependencies must be recorded ones.** A reply inherits from what its request actually carried, read from the receipt, never from a judgment about meaning.
+
+**Four cases**
+
+| Case | What may be sent | Eligible when | Authorized by | The preview shows |
 | --- | --- | --- | --- | --- |
-| Classification | The founder's judgment of a message's or thread's content: private or sensitive | The founder, by an explicit act | Deriving effective sensitivity | Authorizing a send |
-| Effective sensitivity | Private or sensitive, derived on read | Derived from classification and dependencies, fail closed | Whether text may be offered to a cloud model | Authorizing a send |
-| Disclosure history | Which provider received which messages, and when, as content-free receipts | Recorded at each approved send | Showing where text went; carryover warnings; Forget previews | Eligibility or authorization |
+| Initial cloud disclosure | The message and freshly compiled vault context | The thread was classified private by the founder's act when the conversation started; vault items as ADR-0004 and D15 allow | That request's exact-plan approval | The message, the items, and that this is the first send to this provider |
+| Continuation | The newest contiguous run of eligible cloud exchanges, the message, fresh context | Every message in the run is effectively private | Every request's exact-plan approval | Messages sent and omitted, each omission with its reason |
+| Retrieval of archived material | A pinned excerpt, as a dated `episode` item in the context block, never as conversation history | The excerpt is effectively private; an unclassified one can be classified in the pin dialog | Each request that carries it | The excerpt, its date, its authors and its source thread |
+| Transfer to another provider | As continuation | As continuation; a past disclosure to another provider grants nothing (U2) | That request's exact-plan approval | Which messages this provider has not received before |
 
-Authorization stays ADR-0004's per-request approval of the exact plan. No label, rung, past approval or past disclosure authorizes a send.
+**The contract**
 
-**The contract (recommended)**
+1. **One act classifies a cloud conversation.** Starting a cloud conversation, or enabling cloud on a local one, includes one explicit choice that classifies the thread private, stated in plain words: its messages may be offered to cloud models, and every request still needs approval. A thread can be classified sensitive at any time.
+2. **Unclassified stays restricted.** Local-only threads, and messages written before their thread was classified, are unclassified. Unclassified counts as sensitive for every cloud send, as a missing label does under D15 (ADR-0007 §3).
+3. **Inheritance and monotonicity.** A new message takes the thread label in force when it is written, unless marked stricter. A first private label applies only from the point it is set *(provisional)*. A stricter label applies to the whole thread, earlier messages included. Labels never loosen; lowering one is governed declassification (D16), which stays deferred.
+4. **Effective sensitivity from recorded dependencies.** A message is effectively private only if its own label is private and everything its turn carried is effectively private: vault items in its compiled context, pinned excerpts, and earlier messages sent as history. Dependencies come from the turn's content-free receipt; a missing or unreadable receipt fails closed. A cloud reply in a private thread is therefore private by construction, because only eligible material was sent.
+5. **Restriction flows forward.** Marking a message sensitive makes every later reply whose request carried it sensitive on the next read, and invalidates pending previews. A record kept from a message points to it and inherits from it; claims citing that record inherit through D15. Nothing flows backward.
+6. **One eligibility rule for every cloud send.** For initial sends, continuation, retrieval and transfer alike, a message, excerpt or record reaches a cloud model only if effectively private, inside an exactly approved plan. Past disclosure is never an input; it is shown as history only.
+7. **History selection without gaps** *(provisional)*. For stored threads, cloud history stays the newest contiguous run of complete cloud exchanges (ADR-0008 §2). Selection walks back from the newest exchange and stops at the first one that does not fit the budget or is not effectively private. Nothing is skipped, reordered or replaced by a placeholder. The preview counts every omitted message with its reason: budget, not eligible, or earlier than an ineligible exchange. Local turns stay outside cloud history, as ADR-0008 already specifies.
+8. **Recovering continuity is explicit.** After a stop, earlier eligible exchanges can be pinned as dated episodes, which travel in the context block and not as turns; or a new conversation can be started. Sovereign never writes a summary across the stop.
+9. **A new recipient needs the same eligibility** (U2). The preview marks messages this provider has not received before. A past disclosure to one provider never authorizes another.
+10. **Content, not mentions, decides.** Mentioning another person does not by itself make a message third-party sensitive.
+11. **Import and restore.** Ordinary import brings conversations in unclassified; a trusted restore preserves classification events and receipts.
+12. **Forget** (U3). The preview shows identifiable disclosure history first. A committed Forget removes the item, its identifiable receipts and dependent app-managed content in one transaction, keeping only the minimum tombstone and integrity information needed to enforce deletion and prevent resurrection. No disclosure ledger is kept, and transmissions already made to providers cannot be retracted.
 
-1. **Unclassified by default.** Every stored message, typed by the founder or written by a model, starts unclassified. Unclassified counts as sensitive for every reuse, as a missing label does under D15 (ADR-0007 §3).
-2. **Explicit, monotone classification.** The founder classifies a message or a whole thread as private or sensitive, recorded as append-only events. A first classification may say private; after that only a stricter label is accepted. Private may become sensitive, never the reverse, matching D15's refusal of downgrades. Lowering a label is governed declassification (D16), which stays deferred.
-3. **Thread and message.** A message's own label is the stricter of its own classification and its thread's. Classifying a thread private labels its unclassified messages private; a message marked sensitive stays sensitive.
-4. **Inheritance from dependencies.** A message is effectively private only if its own label is private and everything its turn depended on is effectively private: every vault item in the turn's compiled context, every pinned excerpt, and every earlier message sent as history in that request. Dependencies come from the turn's content-free receipt; a missing or unreadable receipt fails closed.
-5. **Restriction flows forward to dependent content.** When a message is marked sensitive, every later reply whose request carried it becomes sensitive on the next read, and pending previews are invalidated, as D15 does for lineage. A record kept from a message points to it and inherits its effective sensitivity, so a forgotten source fails closed; claims citing that record inherit through D15. Nothing flows backward.
-6. **Reuse requires effectively private.** Pins, episodes from reference threads and kept evidence reach a cloud model only if effectively private. A pinned excerpt that is not blocks the plan (403), as a pinned sensitive record does today (ADR-0004 decision 2).
-7. **Continuation within a thread.** Sending a thread's own earlier exchanges as history, to a provider that already received them in that thread, works as ADR-0008 specifies: exact preview, approval per request. An effectively sensitive message is never sent; history stops before it, keeping ADR-0008's no-gap rule.
-8. **A new recipient is reuse.** Sending stored history to a provider that has not received it (carryover) follows rule 6: only effectively private messages go, and unclassified ones are offered for classification in the preview first. This tightens ADR-0008's approved carryover rule for stored threads only (choice U2); PR #26 is unaffected.
-9. **Past disclosure never authorizes.** That a provider already received a text is shown as history and in carryover warnings. It never makes the text eligible, never lowers its label and never stands in for an approval.
-10. **Content, not mentions, decides.** Classification follows what a message actually contains and the applicable policy. Mentioning another person does not by itself make a message third-party sensitive.
-11. **Import and restore.** Ordinary import brings conversations in unclassified, whatever labels the file claims. A trusted restore preserves classification events and receipts.
-12. **Forget.** Forgetting a message removes it, its receipts and every dependent turn's suffix in the same transaction (T3). The Forget preview first shows where the message was disclosed (choice U3).
+**Why rule 7 stops rather than skips.** Marking an earlier cloud exchange sensitive also makes every later reply that carried it sensitive (rule 5). Skipping only that exchange would send old turns, then a hole, then the new message. A placeholder would tell the provider where something was withheld and invite guesses. Stopping keeps ADR-0008's no-gap rule, reorders nothing and states its cost. It changes conversation selection, so A2 needs a new conversation policy version (ADR-0008 §2). A message marked sensitive before it is sent simply runs as a local turn, which ADR-0008 already keeps out of cloud history.
 
-**Residuals.** Text the founder types that restates a sensitive item, without a recorded dependency, is judged by its own label: ADR-0007's main residual (R1). No classifier sets a label, because a classifier is not a policy (ADR-0004).
+**Residuals.** Typed text that restates a sensitive item, without a recorded dependency, is judged by its own label (ADR-0007 R1). No classifier sets a label (ADR-0004).
 
-**Keeping friction low.** Sovereign asks for a classification only when reuse needs one: in the pin dialog, in a carryover preview, or when a thread is promoted. One act classifies a whole thread. Ordinary continuation asks nothing.
-
-**Where it lands.** PR A2's storage contract specifies the events, receipts and derivation. The D15 resolver (ADR-0007) gains conversation messages as an item kind. D5's policy version applies rule 6. Benchmark 0003 and the adversarial suite gain the dependency cases.
+**Where it lands.** A2's storage contract carries the classification events, receipts, server-held history for stored threads, the derivation and the new conversation policy version. The D15 resolver gains conversation messages as an item kind, and D5's policy version applies rule 6.
 
 ### 13.3 N3, approved: D slices ordered by dependency
 
@@ -592,13 +598,28 @@ This supersedes §12's logged order and the local-inference note after §8's dia
 - **Off the critical path:** D3 after D2.
 - **Separate tracks:** local inference, which the provisional role and proactive review wait for; and Security Gate thresholds 3 and 4, which with A2's verified lifecycle govern storing real conversations.
 
-### 13.7 Founder choices still open before independent review
+### 13.7 Founder decisions on U1–U4, and what stays provisional
 
-| # | Choice | Options | Recommendation |
-| --- | --- | --- | --- |
-| U1 | The N2 contract, rules 1–12 | Approve, or amend named rules | Approve |
-| U2 | Rule 8: a new recipient for stored history needs effectively private messages | (a) tighten for stored threads; (b) keep ADR-0008's approval-with-warning for stored threads too | (a): otherwise a past disclosure to one provider eases disclosure to another |
-| U3 | Disclosure history after Forget | (a) show it in the Forget preview, then remove every receipt naming the item; (b) also keep a non-identifying entry (provider, date, count) | (a): it matches ADR-0007's "no covert ledger" and meets Art. VI.6 at the moment of Forget |
-| U4 | Retention default for threads never promoted | (a) keep indefinitely, with a keep-or-delete review at an interval the founder sets; (b) expire after a set period unless kept; (c) keep indefinitely with no review | (a), with the first review at 24 months |
+| # | Decision | Recorded as |
+| --- | --- | --- |
+| U1 | N2 principles | Approved on condition that the rule 1 and rule 7 interaction be resolved; the revised rules 1–12 resolve it by adopting conversation-level classification. Rules 3 (forward-only scope) and 7 (history selection) stay provisional |
+| U2 | A new provider for stored history | Approved, option (a): only effectively private messages, under a newly approved exact plan; a past disclosure to one provider never authorizes another |
+| U3 | Disclosure history after Forget | Approved, option (a): identifiable history shown in the preview, then removed with dependent app-managed content; only minimum tombstone and integrity information kept; no disclosure ledger; provider copies cannot be retracted |
+| U4 | Retention default | Approved, option (a): authorized conversations retained indefinitely, with a nondestructive keep-or-delete review from 24 months and no automatic expiry or deletion; the founder controls retention, discovery visibility, export and deletion; no sensitive personal history before the applicable Security Gate threshold |
 
-Three items are deferred on evidence by design, not open: stage 4 autonomy, provisional items to cloud models, and proactive pushes. Migration numbering, the receipt format and the classification UI are specification details for the review, not founder choices. With U1–U4 settled, this record is ready for an independent Codex review of the specification.
+**Still provisional:** rule 3's forward-only scope for a first private label, and rule 7's stop-at-first-ineligible selection. Both need founder confirmation, and the independent specification review should test them. The rest of N2 is coherent with N1, N3, N4, decisions 1–8, ADR-0004, ADR-0008 and D15. **Deferred by design, not open:** stage 4 autonomy, provisional items to cloud models, proactive pushes. Migration numbering, the receipt format and the classification UI are specification details for the review.
+
+### 13.8 Acceptance scenarios for the four cases
+
+| Scenario | Success | Failure |
+| --- | --- | --- |
+| S1 Initial disclosure | A new cloud conversation is classified private by one act; the first preview holds only the message and private vault items; nothing leaves before approval; a receipt records the send | Classification inferred without the act; a sensitive item offered; a send without approval |
+| S2 Continuation | Five private exchanges; turn 6 sends them as one contiguous run within budget; each turn is approved separately | Any history sent without that request's approval |
+| S3 Mixed sensitivity, marked before sending | In a private cloud thread message 6 is marked sensitive; it runs locally and never enters cloud history; turn 7 sends exchanges 1–5 and says one local turn is outside cloud history | Message 6 sent; turn 7 blocked for no reason |
+| S4 Mixed sensitivity, marked after sending | After turn 8, exchange 3 is marked sensitive; replies 3–8 become sensitive; turn 9 sends no history and counts the omitted messages with reasons; exchanges 1–2 are pinned and travel dated in the context block | Exchanges 1–2 sent as history with a hole; a placeholder sent; exchange 3 sent; order changed |
+| S5 Retrieval of archived material | An unclassified message from a local-only thread cannot be pinned for cloud until classified in the pin dialog; it then travels once as an episode under that request's approval; marking it sensitive later makes the dependent reply sensitive | Sent while unclassified; the pin outlives the conversation; no receipt |
+| S6 Transfer | A thread that used Kimi continues with OpenAI; only effectively private exchanges are offered, all marked as new to OpenAI; an exchange sent to Kimi and later marked sensitive is not sent | Past disclosure to Kimi treated as eligibility |
+| S7 Forget after disclosure | Forgetting a message sent to two providers: the preview names both; afterwards no receipt names it, dependent turns are cleared, a restore cannot resurrect it, and the result says provider copies remain | A residual disclosure ledger; resurrection through restore |
+| S8 Retention review | At 24 months unpromoted threads appear for review; nothing is deleted or hidden without the founder's act | Automatic expiry or deletion |
+
+S1–S8 are synthetic-fixture tests of the A2 and D5 contracts; none needs real data.
