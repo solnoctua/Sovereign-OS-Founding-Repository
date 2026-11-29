@@ -1,6 +1,6 @@
 # Knowledge bank and reflective intelligence: critical architectural review
 
-**Status:** research record (2026-11-28). Not approval, not an ADR and not a decision-register entry. It reviews the founder's brief *Sovereign OS — a lifelong knowledge bank and a reflective personal intelligence* against the repository as it stood on 2026-11-28, and records the founder's direction given in response (§11). Nothing here changes code, schema, policy or data. No recommendation binds until the founder records it in [`FOUNDER-DECISIONS.md`](../FOUNDER-DECISIONS.md). The Security Gate remains **NOT PASSED**.
+**Status:** research record (2026-11-28). Not approval, not an ADR and not a decision-register entry. It reviews the founder's brief *Sovereign OS — a lifelong knowledge bank and a reflective personal intelligence* against the repository as it stood on 2026-11-28, and records the founder's direction given in response (§11). Nothing here changes code, schema, policy or data. Recommendations bind only as recorded in [`FOUNDER-DECISIONS.md`](../FOUNDER-DECISIONS.md); the founder's decisions of 2026-11-28 are in §12 and in that register. The Security Gate remains **NOT PASSED**.
 
 **Reviewed against:**
 
@@ -345,7 +345,7 @@ Data each phase may use: phases 1–2 run on threshold 2 data (synthetic and pro
 
 ## 9. Decisions requiring founder involvement
 
-Settle the first before PR A2's contract is written, and the second before PR D.
+All eight were settled by the founder on 2026-11-28; §12 records how. The options and recommendations below are kept as the basis of those decisions.
 
 1. **Retention versus influence.** (a) Keep and retrieve everything; (b) keep everything cold, with explicit promotion to influence; (c) keep only marked threads. **Recommendation: (b), with the ladder in §11.1** (founder direction 2026-11-28). Cold threads still export with the vault (Art. III).
 2. **Knowledge objects: claim, dossier or both; may a dossier admit context?** (a) framework claims only (8 citations, 2,000 characters, no home for later counterexamples); (b) dossiers only; (c) both, with only declared core members admitted, local first. **Recommendation: (c), with the autonomy ladder in §11.2** (founder direction 2026-11-28).
@@ -439,6 +439,53 @@ Build the time view natively and give Obsidian dated hub notes, because Obsidian
 - **The map never feeds the compiler** (R3), stays local, and treats graph shape as personal data (ADR-0005 invariant 6).
 - **Connections Sovereign suggests between areas are drawn as suggestions.** They become facts only as typed-relation claims the person approves (SB-7).
 
-### 11.4 What a founder decision would record
+### 11.4 Where the decisions are recorded
 
-When the founder settles decisions 1 and 2, the register entry in `FOUNDER-DECISIONS.md` would state: the cold default with the influence ladder; knowledge objects as dossiers anchored by approved claims; the four-stage autonomy ladder with its never-automatic list; the time-aware map as a native view plus Obsidian hub notes. This record leaves that file untouched, because PR #26 also edits it.
+The founder settled decisions 1–8 later on 2026-11-28 (§12). The register entry in `FOUNDER-DECISIONS.md` records them as direction; it approves no ADR, schema or implementation.
+
+## 12. Founder decisions of 2026-11-28
+
+The founder settled all eight decisions of §9 in discussion on 2026-11-28, after this review. They are direction: none approves an ADR, schema or implementation, and each slice keeps its own Tier 2 review. The register entry is in [`FOUNDER-DECISIONS.md`](../FOUNDER-DECISIONS.md).
+
+| # | Decision | Settled as |
+| --- | --- | --- |
+| 1 | Retention versus influence | Cold by default, with the one-act ladder of §11.1: retained, reference, evidence, knowledge. Threads the founder filed in a dossier the founder marked active become reference automatically, reversibly. Otherwise Sovereign suggests promotions and never makes them |
+| 2 | Knowledge objects | Dossiers anchored by approved claims (§11.2). Sovereign may propose and draft objects and members for the founder's confirmation (stages 1–3). Stage 4 is the intended direction, approved once stage 3 accuracy is measured, through an ADR-0005 D2 amendment with SB-3 |
+| 3 | Provisional knowledge | Labelled; local models first, cloud after leakage and label tests; never as approved memory |
+| 4 | Outcomes | Recorded by the founder; quote-verified model proposals for the founder's approval from PR E onward; no inferred outcomes |
+| 5 | Statements about the founder | Only what the founder writes about themselves is stored; model generalizations about the founder are never persisted |
+| 6 | Reflection defaults | Pointers to earlier work on; inferred patterns opt-in; one aside per conversation to start, falling with dismissals; warnings only for adopted principles and recorded failures; no unsolicited behavioural advice |
+| 7 | Proactive reflection | A review page first; pushes only after threshold 6 controls, three or more months of low dismissals, and review by a local model |
+| 8 | Sequencing | The founder delegated the order to this review ("the most optimal order, logged"); it is logged below |
+
+**Two safeguards on decision 1's auto-reference.** Only memberships the founder filed or confirmed count, never Sovereign's drafts; and "active" is a flag the founder sets on the dossier. Without both, a machine suggestion could grant influence.
+
+**The logged order.** Where §8 differs, this order governs.
+
+*Now, with no code, on threshold 2 data:*
+
+1. Record the founder's results for the first-use trial (PR #12), the usefulness evidence still missing.
+2. Start the decision journal on project knowledge.
+3. Local-inference groundwork: choose a runtime and verify its network behaviour, with no kernel code.
+
+*Build sequence:*
+
+4. PR #26, then PR B, then PR C, with ADR-0008 and ADR-0007 ratified first. Unchanged.
+5. **PR A2**, the conversation archive (schema 6): tables, receipts, suffix Forget inside the transaction, retention setting, label and influence rung, with the ADR-0005 amendment for the new state class.
+6. **PR D with SB-3 and SB-6**: dossiers, cue phrases, membership and the active flag; claim kind, valid time and supersession reason in one schema-7 migration; the historical and episode roles; the counterexample reserve; auto-reference; the native knowledge map, first version.
+7. **PR E**, the contribution workflow: review queue, the `origin = model` path, quote-verified candidates including outcome proposals, the revision fence, and dossier proposals and drafts (stages 2–3).
+8. **Local inference** behind a device boundary (an ADR-0004 amendment), then the provisional role, local-only.
+9. **Contextual reflection**: pointers, a reflection mode and the review page.
+10. **Outcome continuity** on the review page.
+11. **SB-2b Obsidian export** with area and monthly hub notes, after an amendment to the export spec.
+
+*In parallel throughout:* Security Gate thresholds 3, then 4, are the critical path to real data. Real history enters only after both, and after step 8.
+
+*Later, each on its own evidence:* stage 4 autonomy (decision 2), provisional items to cloud models (decision 3), proactive pushes (decision 7).
+
+**Why this order**
+
+- Trial results and the journal cost nothing, and they supply the evidence later gates need.
+- Kinds and valid time move from PR E into PR D's migration, because D's historical role and packages need them, and one migration is cheaper to review than two.
+- Local inference precedes the provisional role, because decision 3 sends provisional items to local models first. It precedes real history, because D15 makes well-evidenced knowledge local-only (§7).
+- Steps 5 to 8 stay sequential. Each edits `store.py` or `context.py`, which two builders must never edit at once (ROADMAP §H).
