@@ -432,7 +432,9 @@ def test_different_raw_history_with_the_same_quoted_text_never_shares_a_token(cl
 
 
 @pytest.mark.parametrize("stamp,expected", [("2026-02-30T00:00:00Z", None), ("2026-99-99INVALID", None),
-                                            ("２０２６-０２-３０", None), ("2024-02-29T10:00:00+00:00", "2024-02-29")])
+                                            ("２０２６-０２-３０", None), ("2024-02-29T10:00:00+00:00", "2024-02-29"),
+                                            ("2026-01-01T00:00:00+00:60", None), ("2026-01-01T00:00:00-12:99", None),
+                                            ("0001-01-01T00:00:00+00:00", "0001-01-01")])
 def test_a_trusted_restore_cannot_turn_a_malformed_timestamp_into_a_recorded_date(tmp_path, stamp, expected):
     source = TestClient(create_app(str(tmp_path / "source.db")))
     evidence = note(source, "Azimuth survey notes for the vault decision.")
@@ -447,3 +449,24 @@ def test_a_trusted_restore_cannot_turn_a_malformed_timestamp_into_a_recorded_dat
     payload = json.loads(plan["outbound"]["messages"][-1]["content"].split("\n", 1)[1].split("\n\nMESSAGE:\n")[0])
     memory = payload["approved_memory"]
     assert memory and memory[0].get("recorded") == expected
+
+
+
+def test_a_malformed_restored_offset_never_reaches_the_provider_as_a_date(tmp_path, monkeypatch):
+    # Codex round 3: restore a claim stamped "+00:60", approve a matching cloud conversation turn, check the payload.
+    calls = []
+    monkeypatch.setattr(providers, "available", lambda: [{"id": "kimi", "ready": True}])
+    monkeypatch.setattr(providers, "generate", lambda p, m: calls.append(m) or "ok")
+    source = TestClient(create_app(str(tmp_path / "source.db")))
+    evidence = note(source, "Azimuth survey notes for the vault decision.")
+    c = claim(source, [evidence], "The Sovereign vault decision is recorded in the Azimuth notes.")
+    decide(source, c, "approve")
+    backup = source.app.state.vault.export()
+    backup["claims"][0]["created_at"] = "2026-01-01T00:00:00+00:60"
+    backup["records"][0]["created_at"] = "2026-01-01T00:00:00-12:99"
+    target = TestClient(create_app(str(tmp_path / "target.db")))
+    assert target.post("/api/restore", json={"confirm_trusted_restore": True, "backup": backup}).status_code == 200
+    plan = preview(target, question="What did I decide about the Sovereign vault?", history=[])
+    assert ask(target, plan, question="What did I decide about the Sovereign vault?", history=[]).status_code == 200
+    sent = json.dumps(calls[0])
+    assert '\\"recorded\\"' not in sent and '\\"captured\\"' not in sent and "2026-01-01" not in sent

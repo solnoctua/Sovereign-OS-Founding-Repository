@@ -887,7 +887,7 @@ def test_f6_a_kept_first_message_keeps_its_title_and_a_late_reply_cannot_restore
 STORED_DATES = """() => Object.fromEntries([
   "2026-11-28T03:00:00+00:00", "2024-02-29T10:00:00+00:00", "2026-01-31T23:59:59Z", "2026-07-01T12:00:00.250000+02:00",
   "2026-02-30T00:00:00Z", "2026-99-99INVALID", "２０２６-０２-３０", "2025-02-29T10:00:00+00:00", "2026-11-28T24:00:00+00:00",
-  "2026-11-28T10:00:00+25:00", "2026-11-28", "2026-11-28T10:00:00+00:00 and more", "0050-01-01T00:00:00+00:00", 7,
+  "2026-11-28T10:00:00+25:00", "2026-11-28", "2026-11-28T10:00:00+00:00 and more", 7,
 ].map(v => [String(v), storedDate(v)]))"""
 
 
@@ -916,3 +916,88 @@ def test_f7_a_history_too_long_once_quoted_is_refused_visibly_and_sends_nothing(
     expect(failed).not_to_contain_text("sovereigncontext")
     expect(failed.get_by_role("button", name="Remove")).to_be_visible()
     assert server["calls"] == []
+
+
+
+def test_f8_the_ui_and_the_compiler_agree_on_every_stored_timestamp(page):
+    # Codex round 3: the compiler accepted normalised offsets the UI refused, and the UI refused valid years 0001-0099
+    # (Date.UTC maps years 0-99 to 1900-1999). Both implementations must give the same verdict and date.
+    from tests.test_conversation import INVALID_STAMPS, VALID_STAMPS
+    cases = list(VALID_STAMPS) + INVALID_STAMPS + ["1600-02-29T00:00:00Z", "2100-02-29T00:00:00Z", "9999-12-31T23:59:59Z"]
+    shown = page.evaluate("cases => cases.map(v => storedDate(v))", cases)
+    for stamp, ui in zip(cases, shown):
+        server = context.stored_date(stamp)
+        assert (ui is None) == (server is None), (stamp, ui, server)
+        assert ui is None or ui[:10] == server, (stamp, ui, server)
+    assert dict(zip(cases, shown))["0050-01-01T00:00:00+00:00"] == "0050-01-01 00:00"
+
+
+# F-9: a deletion whose outcome is unknown must end in a stable state, never an endless recompilation.
+
+LOOP_CLAIM = "Azimuth LOOP_CANARY"
+
+
+@pytest.mark.parametrize("failure", ["abort", "503"])
+def test_f9_an_uncertain_deletion_of_a_listed_item_settles_without_recompiling_forever(page, server, failure):
+    def add():
+        vault = server["app"].state.vault
+        evidence = vault.add("Survey sheet 913, field notes.")
+        vault.add_claim(LOOP_CLAIM, [evidence["id"]], "human")                 # proposed: listed, never used
+    reseed(page, add)
+    say(page, "Azimuth", "kimi")
+    expect(page.locator(".msg.review")).to_contain_text("LOOP_CANARY")
+    compiles = []
+    page.on("request", lambda r: compiles.append(r.url) if r.url.endswith("/api/context/compile") else None)
+
+    def refuse(route):
+        if route.request.method != "DELETE":
+            return route.continue_()
+        if failure == "abort":
+            return route.abort()                                              # never reaches the server
+        return route.fulfill(status=503, content_type="application/json", body='{"detail": "unavailable"}')
+    page.route("**/api/claims/*", refuse)
+    page.click("button[data-view=memory]")
+    page.once("dialog", lambda dialog: dialog.accept())                       # confirm; the alert is dismissed
+    page.locator(".claim", has_text=LOOP_CLAIM).get_by_role("button", name="Delete").click()
+    page.click("button[data-view=chat]")
+    page.wait_for_timeout(1500)
+    settled = len(compiles)
+    page.wait_for_timeout(1500)
+    assert len(compiles) == settled <= 1, len(compiles)                        # one compile, nothing more after
+    failed = page.locator(".msg.failed")
+    expect(failed).to_contain_text("still holds")
+    assert any(c["text"] == LOOP_CLAIM for c in server["app"].state.vault.export()["claims"])   # not deleted
+    expect(page.locator(".msg.review")).to_have_count(0)                      # nothing can be approved
+    expect(page.locator("#send")).to_be_enabled()                            # the composer is not blocked
+    assert "LOOP_CANARY" not in held_state(page) and server["calls"] == []
+    page.unroute("**/api/claims/*")                                           # recovery: delete it for real,
+    delete_claim(page, LOOP_CLAIM)
+    failed.get_by_role("button", name="Try again").click()                   # then prepare the message again
+    expect(page.locator(".msg.review")).to_be_visible()
+    expect(page.locator(".msg.review")).not_to_contain_text("LOOP_CANARY")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from kimi.")
+    assert "LOOP_CANARY" not in payload_text(server["calls"][0])
+
+
+def test_f9_an_uncertain_forget_of_a_used_record_clears_and_offers_nothing_that_still_holds_it(page, server):
+    calls = server["calls"]
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    page.route("**/api/memories/*", lambda route: route.abort() if route.request.method == "DELETE" else route.continue_())
+    page.click("button[data-view=memory]")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator(".record", has_text="Lantern stores readings in SQLite").get_by_role("button", name="Forget").click()
+    expect(page.locator("#capture-status")).to_contain_text("outcome is unknown")
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.cleared")).to_contain_text("could not confirm")   # fail closed: the chain is cleared
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+    compiles = []
+    page.on("request", lambda r: compiles.append(r.url) if r.url.endswith("/api/context/compile") else None)
+    say(page, "How does Lantern store readings?", "openai")                  # the record still exists on the server
+    page.wait_for_timeout(1500)
+    settled = len(compiles)
+    page.wait_for_timeout(1500)
+    assert len(compiles) == settled <= 1, len(compiles)
+    expect(page.locator(".msg.failed")).to_contain_text("still holds")
+    expect(page.locator(".msg.review")).to_have_count(0)
+    assert STORAGE not in held_state(page) and len(calls) == 1

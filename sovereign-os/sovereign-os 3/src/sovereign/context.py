@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date
 import hashlib
 import json
 import re
@@ -335,17 +335,26 @@ SYSTEM_PROMPT = (
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # A timestamp as the vault writes it (`store.stamp`: ISO 8601, seconds, an offset), with an optional fraction for
 # older writers. ASCII digits only: `\d` would also accept full-width and other script digits.
-_STORED_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})")
+_STORED_TIMESTAMP = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,6})?"
+                               r"(?:Z|[+-]([0-9]{2}):([0-9]{2}))")
 
 
 def stored_date(value) -> str | None:
     """The calendar date of a stored timestamp, or None when the value is not a complete, valid one: impossible
     dates, other digit forms, trailing text and partial values give no date rather than a date-shaped prefix. Used for
     the dates of a conversation turn (ADR-0008 §3, F-8); ADR-0004's single question keeps its own rule, unchanged."""
-    if not isinstance(value, str) or not _STORED_TIMESTAMP.fullmatch(value):
+    match = _STORED_TIMESTAMP.fullmatch(value) if isinstance(value, str) else None
+    if not match:
+        return None
+    # Every field is checked explicitly: `datetime.fromisoformat` would normalise an offset such as "+00:60" (F-8).
+    year, month, day, hour, minute, second = (int(g) for g in match.groups()[:6])
+    offset_hour, offset_minute = match.group(7), match.group(8)
+    if hour > 23 or minute > 59 or second > 59:
+        return None
+    if offset_hour is not None and (int(offset_hour) > 23 or int(offset_minute) > 59):
         return None
     try:
-        datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+        date(year, month, day)                     # a real calendar day; year 0000 is not one
     except ValueError:
         return None
     return value[:10]

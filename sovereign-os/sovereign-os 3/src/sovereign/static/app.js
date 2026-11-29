@@ -22,8 +22,10 @@ function displayDate(date){return (date||"").slice(0,16).replace("T"," ")}
 const STORED=/^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,6})?(?:Z|[+-]([0-9]{2}):([0-9]{2}))$/;
 function storedDate(value){
   const m=typeof value==="string"&&STORED.exec(value);if(!m)return null;
-  const [y,mo,d,h,mi,se]=m.slice(1,7).map(Number),day=new Date(Date.UTC(y,mo-1,d));
-  if(day.getUTCFullYear()!==y||day.getUTCMonth()!==mo-1||day.getUTCDate()!==d||h>23||mi>59||se>59)return null;
+  // Checked field by field, as the compiler does: Date.UTC would map years 0-99 to 1900-1999 (F-8).
+  const [y,mo,d,h,mi,se]=m.slice(1,7).map(Number),leap=y%4===0&&(y%100!==0||y%400===0);
+  const days=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][mo-1];
+  if(y<1||!days||d<1||d>days||h>23||mi>59||se>59)return null;
   if(m[7]!==undefined&&(Number(m[7])>23||Number(m[8])>59))return null;
   return `${value.slice(0,10)} ${value.slice(11,16)}`;
 }
@@ -154,6 +156,7 @@ async function runLocal(chat,turn){
   }catch(e){if(!current(chat,turn,seq))return;turn.status="error";turn.error=`Could not search your vault: ${e.message}`}
   draw(chat);
 }
+const STILL_HELD="Your vault still holds an item this tab treats as forgotten, after a deletion whose outcome it could not confirm. Nothing was sent, and nothing can be approved until it is resolved: delete it again in Memory and try again, or reload the page to start afresh.";
 async function prepare(chat,turn,notice=null){
   // Compile and show exactly what this message would send; nothing leaves the device until it is approved.
   const seq=begin(turn);
@@ -163,7 +166,11 @@ async function prepare(chat,turn,notice=null){
     const plan=await api("/api/context/compile",{method:"POST",body:JSON.stringify(request)});
     if(!current(chat,turn,seq))return;
     Object.assign(turn,{request,plan,trimmed,clipped,status:plan.disclosure.blocked?"blocked":"review"});remember(turn);
-    if(listsForgotten(turn))return prepare(chat,turn,notice);   // compiled before a Forget committed: compile again
+    // A plan that lists an item this tab treats as forgotten means the server still holds it: every compile that
+    // was pending when a Forget was confirmed is started again, and its older result dropped by the fence, so only
+    // a deletion whose outcome was unknown leaves this state (F-9). The turn stops in a content-free error, with
+    // nothing to approve; it is never compiled again on its own.
+    if(listsForgotten(turn))Object.assign(turn,{status:"error",error:STILL_HELD,plan:null,request:null,used:[],listed:[]});
   }catch(e){if(!current(chat,turn,seq))return;turn.status="error";turn.error=`Could not prepare this message: ${e.message}`}
   draw(chat);
 }
