@@ -490,75 +490,115 @@ The founder settled all eight decisions of §9 in discussion on 2026-11-28, afte
 - Local inference precedes the provisional role, because decision 3 sends provisional items to local models first. It precedes real history, because D15 makes well-evidenced knowledge local-only (§7).
 - Steps 5 to 8 stay sequential. Each edits `store.py` or `context.py`, which two builders must never edit at once (ROADMAP §H).
 
-## 13. Refinements after the founder's review of this record (2026-11-28)
+## 13. Refinements after the founder's review (2026-11-28)
 
-The founder reviewed §12 and asked for three refinements and two clarifications. All three refinements hold up against ADR-0003, ADR-0004, ADR-0005 and the Security Gate, and each makes the design smaller, not larger. Four points need a founder decision (N1–N4); the clarifications restate existing rules. Until the founder decides, §12 stands as recorded.
+The founder reviewed §12, approved N1, N3 and N4 below, and asked for a precise contract before settling N2. This section records those approvals, sets out the N2 contract for decision, and orders the D slices by dependency. **No schema, policy or runtime change is authorized.** §13.6 supersedes §12's logged order.
 
-### 13.1 Discover, use once, promote
+**Product focus (founder direction).** The second brain's job is to preserve valuable historical knowledge and reconstruct reasoning. Reflective intelligence is an opt-in second layer built on top of it.
 
-"Cold by default" should mean that nothing enters model context without a human act or a standing rule the founder set. It should not mean invisible. Three operations, each with its own authority:
+### 13.1 N1, approved: discover, use once, promote
+
+Founder direction: local discovery across the authorized retained archive, including unfiled conversations, must be possible without promoting anything into model context. Conversation-scoped use-once pins are the intended design, with fresh compilation and exact authorization on each applicable cloud request. Permanent promotion stays separate.
 
 | Operation | Reach | Who acts | What a model sees | What persists | Cloud |
 | --- | --- | --- | --- | --- | --- |
-| Discover | The whole retained archive, filed or not, except threads hidden from discovery | Sovereign, locally, per request | Nothing | Nothing: computed on read | Never; no cloud model ever scans the archive |
-| Use once | One excerpt, for the current conversation | The founder pins it from a discovery result | The excerpt as a dated `episode` item in the exact preview, authors labelled, bound by the token, approved per request | A content-free receipt of which turn used it; the rung is unchanged | Only if the excerpt is effectively private; a sensitive one blocks the plan, as a pinned sensitive record does today (403, ADR-0004 decision 2) |
-| Promote | A thread or excerpt, durably | The founder, or auto-reference in an active dossier | Relevant excerpts automatically, on later turns | The rung: reference, evidence or knowledge | As its label allows |
+| Discover | The whole authorized retained archive, filed or not, except threads hidden from discovery | Sovereign, locally, per request | Nothing | Nothing: computed on read | Never; no cloud model ever scans the archive |
+| Use once | One excerpt, for the current conversation | The founder pins it from a discovery result | The excerpt as a dated `episode` item, authors labelled, freshly compiled for each request and shown in its exact preview | A content-free receipt of which turn used it; the rung is unchanged | Only if effectively private under the N2 contract, and only with that request's exact approval |
+| Promote | A thread or excerpt, durably | The founder, or auto-reference in an active dossier | Relevant excerpts automatically, on later turns | The rung: reference, evidence or knowledge | As its effective sensitivity allows |
 
 - **Discovery is navigation, not admission.** It follows SB-2a's pattern: a read-only endpoint the compiler never imports, checked by token identity over Benchmark 0003 and a static import check. R3 and D5 stay intact.
-- **Use once is the ADR-0004 pin, extended to conversation messages.** A pin is request-scoped, passes every policy and only raises priority. A conversation-scoped pin is recompiled from current state on each turn and expires when the conversation ends or is unpinned. Earlier turns' context is still never replayed (ADR-0008 §1).
-- **It is inspectable both ways.** The preview shows the excerpt before anything leaves. Afterwards, content-free receipts answer "where has this old conversation been used?", and the same kind-qualified keys let Forget clear dependent turns (ADR-0008 §6.2).
-- **No silent widening.** A pin cannot change a label, cannot reach a cloud model unless the excerpt is private, and leaves no standing influence. The founder's cold-default intent holds: a human act stands behind every excerpt a model sees.
-- **Residual.** Discovery can resurface conversations the founder would rather leave alone; a per-thread "hide from discovery" flag, a surfacing preference, covers it.
+- **Use once is the ADR-0004 pin, extended to conversation messages.** A pin is request-scoped, passes every policy and only raises priority. A conversation-scoped pin is recompiled from current state on each turn and expires when the conversation ends or is unpinned. Earlier turns' context is never replayed (ADR-0008 §1).
+- **Inspectable both ways.** The preview shows the excerpt before anything leaves; afterwards, content-free receipts answer "where has this old conversation been used?", and the same kind-qualified keys let Forget clear dependent turns (ADR-0008 §6.2).
+- **A per-thread "hide from discovery" flag** covers conversations the founder would rather not see resurface.
 
-**A2 needs one more rule: a thread's default label.** Typed text carries no label today. Recommended: a thread whose turns went to a cloud provider under exact approval defaults to private; a local-only thread defaults to sensitive; any turn that used a sensitive item makes the thread sensitive from that turn on (fail closed); the founder can always mark a thread sensitive. Re-sending private text to a different provider stays a new disclosure, shown as carryover.
+### 13.2 N2, for decision: the conversation sensitivity contract
 
-### 13.2 Split PR D into reviewable slices
+Founder direction: approve the need for defaults, but do not treat a thread as cloud-eligible because some of its content was previously sent to a cloud provider. Previous disclosure, sensitivity and future authorization are distinct, and a past disclosure must not authorize future redisclosure.
 
-The logged PR D mixes a K1 schema change, two K2 policy changes and two read-only views, with different invariants, reviewers and rollback paths. ADR-0006's single migration took several audit rounds, and ROADMAP §G asks for "distinct, reviewable changes". One combined audit would be slow, and a defect anywhere would block everything.
+Three facts stay separate: what a message contains (its sensitivity), where it has already gone (its disclosure history), and what may leave now (authorization). Only sensitivity decides eligibility, only an exact-plan approval authorizes, and disclosure history is never an input to either.
+
+| Fact | What it records | Who sets it | Used for | Never used for |
+| --- | --- | --- | --- | --- |
+| Classification | The founder's judgment of a message's or thread's content: private or sensitive | The founder, by an explicit act | Deriving effective sensitivity | Authorizing a send |
+| Effective sensitivity | Private or sensitive, derived on read | Derived from classification and dependencies, fail closed | Whether text may be offered to a cloud model | Authorizing a send |
+| Disclosure history | Which provider received which messages, and when, as content-free receipts | Recorded at each approved send | Showing where text went; carryover warnings; Forget previews | Eligibility or authorization |
+
+Authorization stays ADR-0004's per-request approval of the exact plan. No label, rung, past approval or past disclosure authorizes a send.
+
+**The contract (recommended)**
+
+1. **Unclassified by default.** Every stored message, typed by the founder or written by a model, starts unclassified. Unclassified counts as sensitive for every reuse, as a missing label does under D15 (ADR-0007 §3).
+2. **Explicit, monotone classification.** The founder classifies a message or a whole thread as private or sensitive, recorded as append-only events. A first classification may say private; after that only a stricter label is accepted. Private may become sensitive, never the reverse, matching D15's refusal of downgrades. Lowering a label is governed declassification (D16), which stays deferred.
+3. **Thread and message.** A message's own label is the stricter of its own classification and its thread's. Classifying a thread private labels its unclassified messages private; a message marked sensitive stays sensitive.
+4. **Inheritance from dependencies.** A message is effectively private only if its own label is private and everything its turn depended on is effectively private: every vault item in the turn's compiled context, every pinned excerpt, and every earlier message sent as history in that request. Dependencies come from the turn's content-free receipt; a missing or unreadable receipt fails closed.
+5. **Restriction flows forward to dependent content.** When a message is marked sensitive, every later reply whose request carried it becomes sensitive on the next read, and pending previews are invalidated, as D15 does for lineage. A record kept from a message points to it and inherits its effective sensitivity, so a forgotten source fails closed; claims citing that record inherit through D15. Nothing flows backward.
+6. **Reuse requires effectively private.** Pins, episodes from reference threads and kept evidence reach a cloud model only if effectively private. A pinned excerpt that is not blocks the plan (403), as a pinned sensitive record does today (ADR-0004 decision 2).
+7. **Continuation within a thread.** Sending a thread's own earlier exchanges as history, to a provider that already received them in that thread, works as ADR-0008 specifies: exact preview, approval per request. An effectively sensitive message is never sent; history stops before it, keeping ADR-0008's no-gap rule.
+8. **A new recipient is reuse.** Sending stored history to a provider that has not received it (carryover) follows rule 6: only effectively private messages go, and unclassified ones are offered for classification in the preview first. This tightens ADR-0008's approved carryover rule for stored threads only (choice U2); PR #26 is unaffected.
+9. **Past disclosure never authorizes.** That a provider already received a text is shown as history and in carryover warnings. It never makes the text eligible, never lowers its label and never stands in for an approval.
+10. **Content, not mentions, decides.** Classification follows what a message actually contains and the applicable policy. Mentioning another person does not by itself make a message third-party sensitive.
+11. **Import and restore.** Ordinary import brings conversations in unclassified, whatever labels the file claims. A trusted restore preserves classification events and receipts.
+12. **Forget.** Forgetting a message removes it, its receipts and every dependent turn's suffix in the same transaction (T3). The Forget preview first shows where the message was disclosed (choice U3).
+
+**Residuals.** Text the founder types that restates a sensitive item, without a recorded dependency, is judged by its own label: ADR-0007's main residual (R1). No classifier sets a label, because a classifier is not a policy (ADR-0004).
+
+**Keeping friction low.** Sovereign asks for a classification only when reuse needs one: in the pin dialog, in a carryover preview, or when a thread is promoted. One act classifies a whole thread. Ordinary continuation asks nothing.
+
+**Where it lands.** PR A2's storage contract specifies the events, receipts and derivation. The D15 resolver (ADR-0007) gains conversation messages as an item kind. D5's policy version applies rule 6. Benchmark 0003 and the adversarial suite gain the dependency cases.
+
+### 13.3 N3, approved: D slices ordered by dependency
+
+Founder direction: keep independently reviewable slices and coordinated migrations; the D3 knowledge map is not a prerequisite for D4–D6; prioritize historical discovery and governed reconstruction; D3 proceeds independently once D2 provides the structure.
 
 | Slice | Delivers | Layer and tier | Migration | Depends on | Gate |
 | --- | --- | --- | --- | --- | --- |
-| D0 Evaluation corpus | Benchmark 0003 groups: `cross_project`, `framework`, `revision`, `contradiction`, `stale_fact`, `jargon`, `no_answer`, plus archive episodes | Evaluation only; approved 2026-11-28 | None | Nothing; can start now | Independent oracle review before any candidate runs |
+| D0 Evaluation corpus | Benchmark 0003 groups: `cross_project`, `framework`, `revision`, `contradiction`, `stale_fact`, `jargon`, `no_answer`, plus archive episodes | Evaluation only; approved 2026-11-28 | None | Nothing | Independent oracle review before any candidate runs |
 | D1 Archive discovery | Related earlier conversations across the whole retained archive, as local navigation; the hide-from-discovery flag | Read-only endpoint and UI | None | A2 | Static import check; token identity over Benchmark 0003; no network call |
+| D4 Claim kind and time (SB-6) | `kind`, `valid_from`, `valid_until`, supersession reason | K1 schema; ADR-0003 extension; Tier 2 | Claim columns, coupled, one migration | Nothing beyond A2's migration plan | Lifecycle, immutability and restore tests |
+| D5 Compiler roles | Use-once pins, `episode` and `historical` roles, author labels, dates, per-message scope (S5), N2 rule 6 | K2 policy version; Tier 2 | None | A2, D4, D0 | Benchmark 0003 regenerated on D0; adversarial tests |
 | D2 Organization (SB-3) | Dossiers (area, project, framework, goal, question), nesting, membership roles (ordinary, core, counterexample), cue phrases, the active flag | K1 schema; Tier 2 | Organization tables and their Forget cascade | A2 | Forget and restore canaries; export round trip |
-| D3 Knowledge map | The time-aware map of §11.3, computed on read | Read-only view | None | D2 | As D1; the map never feeds the compiler |
-| D4 Claim kind and time (SB-6) | `kind`, `valid_from`, `valid_until`, supersession reason | K1 schema; ADR-0003 extension; Tier 2 | Claim columns, one migration because they are coupled | Independent of D2 | Lifecycle, immutability and restore tests |
-| D5 Compiler roles | Message pins (use once), `episode` and `historical` roles, author labels, dates, per-message scope (S5) | K2 policy version; Tier 2 | None | A2, D4 | Benchmark 0003 regenerated on D0; adversarial tests |
-| D6 Dossier-aware admission | Core-member admission (local first), the counterexample reserve, auto-reference for active dossiers | K2 policy version; Tier 2 | None | D2, D5 | D0 framework completeness; `no_answer` admissions no higher than baseline; cloud noise not increased |
+| D6 Dossier-aware admission | Core-member admission (local first), the counterexample reserve, auto-reference for active dossiers | K2 policy version; Tier 2 | None | D2, D5, D0 | D0 framework completeness; `no_answer` admissions no higher than baseline; cloud noise not increased |
+| D3 Knowledge map | The time-aware map of §11.3, computed on read | Read-only view | None | D2 | As D1; never feeds the compiler; a prerequisite for nothing |
 
-- **Coordinate migrations; combine only what is coupled.** A2, D2 and D4 become three focused migrations. Plan their schema and backup-format numbers once, and test every chain from schema 5 and every backup format's restore. D2 and D4 may swap order. Combine only changes to the same table under the same ADR, as kind and valid time are. This reverses §12's single schema-7 migration.
-- **Auto-reference is derived on read in D6, not stored.** A thread counts as reference if the founder promoted it, or if it sits in an active dossier through confirmed membership. Turning a dossier inactive reverses it with no write, and Forget has nothing extra to reach.
-- **The counterexample reserve needs no relation type.** A `counterexample` membership role, set by the founder in D2, is enough until SB-7 exists.
-- **PR E follows D2 and D4,** because it needs kinds and dossier proposals.
+**Critical path, discovery and reconstruction first:** D0 (now), then A2 with the N2 contract, D1, D4, D5, D2, D6, then PR E. **Off the critical path:** D3, any time after D2 when a builder slot is free.
 
-### 13.3 Security for retention is not the same as local inference
+- **Why this order.** D5 needs A2 and D4, not D2, so use-once pins and the historical role arrive before dossiers. D6 needs D2 and D5. Nothing waits for the map.
+- **Migrations.** A2, D4 and D2 are three focused migrations, in that order, planned together, with chained tests from schema 5 and a restore test for every backup format. Only coupled changes share one, as kind and valid time do.
+- **Serial work.** Slices that touch `store.py`, `context.py`, `claims.py` or `app.py` run one at a time (ROADMAP §H). D3 adds an endpoint in `app.py`, so it takes a free slot rather than running beside another kernel slice.
+- **Auto-reference is derived on read in D6, not stored;** the counterexample reserve uses D2's `counterexample` membership role; PR E follows D2 and D4.
 
-The Security Gate decides whether private history may be stored: thresholds 3 and 4 cover authentication, file permissions, disk encryption, key custody, encrypted backups with a restore drill, deletion and independent review. None of them mentions a model. Local inference decides only what can reason over sensitive items with a model. Making it a gate on real history was a mistake in §12:
+### 13.4 N4, approved: storing history and running a local model are separate
 
-- **Real history is useful without it.** Discovery, navigation, the map, use-once pins and cloud reasoning over private items all work; sensitive items stay readable locally in evidence mode.
-- **It adds attack surface before real data.** A local runtime is a second network-capable component that must run out of process, without the vault file, with its network behaviour verified ([ARCHITECTURE](../../ARCHITECTURE.md) §14.2, rules 2 and 4). Requiring it first adds risk and removes none.
-- **It delays the product for a value concern, not a security one.** D15's drift towards local-only knowledge is a reason to prioritize local inference, not to gate retention on it.
+Founder direction: local inference is a separate capability track, not a universal prerequisite for securely retaining personal conversations. The applicable Security Gate and a verified archive lifecycle govern storage; local inference governs the ability to reason with material that cannot be disclosed to cloud providers.
 
-**Refined rule.** The founder's own private history enters at threshold 3; history holding other people's sensitive information enters at threshold 4. Local inference becomes a capability track with its own gate (runtime network verification, out-of-process isolation, the ADR-0004 device-boundary amendment) and gates only what needs it: the provisional role (decision 3), proactive review (decision 7), and model reasoning over sensitive items.
+- **Storage** of personal conversations is governed by the applicable Security Gate threshold and a verified archive lifecycle: A2's retention, Forget, backup and restore drills.
+- **Local inference** gates only the provisional role (decision 3), proactive review (decision 7) and model reasoning over sensitive items. Its own gate is runtime network verification, out-of-process isolation ([ARCHITECTURE](../../ARCHITECTURE.md) §14.2, rules 2 and 4) and the ADR-0004 device-boundary amendment.
+- **Residual.** Without a local model there is pressure to restate sensitive content as private notes to reach cloud models (ADR-0007 R1). Mitigate it by never presenting a rewrite as a path to cloud eligibility in the UI (ADR-0007 §10), and by keeping local inference high in priority.
+- **Correction to an earlier note.** Threshold 3 admits the owner's own private data and excludes third-party sensitive content. A conversation that mentions another person is not thereby third-party sensitive: classification follows actual content, and threshold 4 is needed only where such content is actually present.
 
-**Residual risk.** Without a local model there is pressure to restate sensitive content as private notes to reach cloud models: ADR-0007's main residual (R1). Mitigate it by never presenting a rewrite as a path to cloud eligibility in the UI (ADR-0007 §10), and by keeping local inference high in priority.
+### 13.5 Clarifications (founder direction)
 
-**Note on threshold 3.** It admits the owner's own private data but no third-party sensitive content. Most real conversations mention other people, so much real conversation history will need threshold 4, or a careful discipline about what goes in.
+- **Dossier membership confers neither approved-memory authority nor disclosure authorization.** Membership, core status, the active flag, nesting and auto-reference change at most what counts as relevant. A core claim reaches a model as approved memory only if approved, supported and committed (ADR-0004, ADR-0006). Membership never lowers sensitivity. This restates ADR-0005 class 3 and invariant 3.
+- **Quote-verified outcome reports establish what was reported, not what occurred.** A quote check proves only that the cited words exist in the cited stored message; the evidence source stays visible.
+- **Mentioning another person is not, by itself, third-party sensitive content** (N2 rule 10).
+- **Product focus:** historical knowledge and reconstructed reasoning first; reflective intelligence as an opt-in second layer.
 
-### 13.4 Clarifications
+### 13.6 The order after these decisions
 
-- **Dossier membership never confers approved-memory authority by itself.** Membership, core status, the active flag, nesting and auto-reference change at most what is considered relevant or eligible for admission. A core member that is a claim reaches a model as approved memory only if it is approved, supported and committed (ADR-0004, ADR-0006); a core member that is a record is evidence; a proposed claim stays out of context, or appears labelled provisional under decision 3. This restates ADR-0005 class 3 ("organizational, not a truth claim") and invariant 3. Membership never lowers sensitivity and never authorizes disclosure.
-- **A quote check verifies what was reported, not what occurred.** It proves only that the cited words exist in the cited stored message. An outcome proposed by a model and approved by the founder records "on this date, the founder reported X", with its evidence source visible ("reported in conversation", "attached document"). Nothing in Sovereign certifies that the event happened.
+This supersedes §12's logged order and the local-inference note after §8's diagram.
 
-### 13.5 Decisions requested
+- **Now, with no code:** first-use trial results (PR #12), the decision journal, D0, and local-inference groundwork.
+- **Build:** PR #26, B, C; A2 with the N2 contract; D1; D4; D5; D2; D6; PR E; contextual reflection; outcome continuity; SB-2b with hub notes.
+- **Off the critical path:** D3 after D2.
+- **Separate tracks:** local inference, which the provisional role and proactive review wait for; and Security Gate thresholds 3 and 4, which with A2's verified lifecycle govern storing real conversations.
 
-| # | Decision | Recommendation | What it changes |
+### 13.7 Founder choices still open before independent review
+
+| # | Choice | Options | Recommendation |
 | --- | --- | --- | --- |
-| N1 | Distinguish discover, use once and promote, with use once scoped to the current conversation | Approve: conversation-scoped pins, recompiled each turn, approved per request | Refines decision 1; slices D1 and D5 |
-| N2 | Default label for stored threads | Cloud-approved threads private, local-only threads sensitive; fail closed when a turn used a sensitive item | PR A2's contract |
-| N3 | Split PR D into D0–D6, with coordinated but separate migrations | Approve | Replaces step 6 of §12's order |
-| N4 | Gate real history on Security Gate thresholds only; local inference becomes a capability track | Approve | Replaces "and after step 8" in §12's order |
+| U1 | The N2 contract, rules 1–12 | Approve, or amend named rules | Approve |
+| U2 | Rule 8: a new recipient for stored history needs effectively private messages | (a) tighten for stored threads; (b) keep ADR-0008's approval-with-warning for stored threads too | (a): otherwise a past disclosure to one provider eases disclosure to another |
+| U3 | Disclosure history after Forget | (a) show it in the Forget preview, then remove every receipt naming the item; (b) also keep a non-identifying entry (provider, date, count) | (a): it matches ADR-0007's "no covert ledger" and meets Art. VI.6 at the moment of Forget |
+| U4 | Retention default for threads never promoted | (a) keep indefinitely, with a keep-or-delete review at an interval the founder sets; (b) expire after a set period unless kept; (c) keep indefinitely with no review | (a), with the first review at 24 months |
 
-**If N3 and N4 are approved, the build sequence becomes:** PR #26, B, C; A2; D0 (which can start now); D1; D2; D3; D4; D5; D6; E; contextual reflection; outcome continuity; SB-2b with hub notes. Local inference runs as its own track with groundwork now; the provisional role and proactive review wait for it. Thresholds 3 and 4 run in parallel and alone gate real history.
-
-The §13.4 clarifications restate existing rules and need no new decision. N1–N4 are not recorded as approved; once the founder decides them, the 2026-11-28 register row needs amending before this PR merges.
+Three items are deferred on evidence by design, not open: stage 4 autonomy, provisional items to cloud models, and proactive pushes. Migration numbering, the receipt format and the classification UI are specification details for the review, not founder choices. With U1–U4 settled, this record is ready for an independent Codex review of the specification.
