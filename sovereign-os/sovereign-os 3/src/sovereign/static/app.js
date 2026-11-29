@@ -17,6 +17,16 @@ async function api(url, options={}){
   return data;
 }
 function displayDate(date){return (date||"").slice(0,16).replace("T"," ")}
+// A stored timestamp is shown as a date only when it is a complete, valid one (F-8): ASCII digits, a real calendar
+// date and time and an offset, as the vault writes it. Malformed metadata never gets the look of a date.
+const STORED=/^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,6})?(?:Z|[+-]([0-9]{2}):([0-9]{2}))$/;
+function storedDate(value){
+  const m=typeof value==="string"&&STORED.exec(value);if(!m)return null;
+  const [y,mo,d,h,mi,se]=m.slice(1,7).map(Number),day=new Date(Date.UTC(y,mo-1,d));
+  if(day.getUTCFullYear()!==y||day.getUTCMonth()!==mo-1||day.getUTCDate()!==d||h>23||mi>59||se>59)return null;
+  if(m[7]!==undefined&&(Number(m[7])>23||Number(m[8])>59))return null;
+  return `${value.slice(0,10)} ${value.slice(11,16)}`;
+}
 function el(type,className,text){const node=document.createElement(type);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node}
 function button(label,onClick,className="text-button"){const b=el("button",className,label);b.type="button";b.addEventListener("click",onClick);return b}
 function listJoin(parts){return parts.length<2?parts.join(""):parts.slice(0,-1).join(", ")+" and "+parts[parts.length-1]}
@@ -27,8 +37,14 @@ const PENDING=["preparing","review","blocked","sending"];
 function activeChat(){return state.chats.find(c=>c.id===state.activeId)||null}
 function pendingTurn(chat){return chat?.turns.find(t=>PENDING.includes(t.status))||null}
 function titleOf(text){const line=text.replace(/\s+/g," ").trim();return line.length>60?line.slice(0,59)+"…":line}
+// A conversation's title is derived, never stored: its first message still present. Clearing that message therefore
+// clears the title in the header, the list and search, and no late completion can bring an old title back (F-6).
+function chatTitle(chat){
+  const first=chat.turns.find(t=>t.status!=="cleared");
+  return first?titleOf(first.message):chat.turns.length?"Conversation cleared":"New conversation";
+}
 function newChat(){
-  const chat={id:uid(),title:"New conversation",turns:[],updated:Date.now()};
+  const chat={id:uid(),turns:[],updated:Date.now()};
   state.chats.unshift(chat);state.activeId=chat.id;showView("chat");drawChatList();drawChat();$("message").focus();return chat;
 }
 function touch(chat){chat.updated=Date.now();state.chats.sort((a,b)=>b.updated-a.updated)}
@@ -89,7 +105,8 @@ const usesForgotten=turn=>(turn.used||[]).some(k=>state.forgotten.has(k));
 const listsForgotten=turn=>(turn.listed||[]).some(k=>state.forgotten.has(k));
 const REASONS={forget:"the first of them used memory you have since forgotten",
   claim:"the first of them used a claim you have since deleted",
-  restore:"a trusted restore can delete records, and this tab cannot tell which messages used them"};
+  restore:"a trusted restore can change your vault, and this tab cannot tell which messages depended on what it changed",
+  unknown:"a deletion or restore may have changed your vault, and this tab could not confirm whether it did"};
 // Conservative suffix invalidation (ADR-0008 §6): Sovereign cannot trace every way later text repeats earlier text,
 // so it clears the first affected turn and every turn after it: your messages, replies, previews and pending
 // requests. Earlier turns stay. One content-free notice takes their place.
@@ -99,8 +116,21 @@ function invalidateFrom(chat,index,reason){
   const count=removed.reduce((n,t)=>n+(t.status==="cleared"?t.count:1),0);
   chat.turns=[...chat.turns.slice(0,index),{id:uid(),status:"cleared",count,reason,seq:0}];
 }
+// A turn keeps for display only what is still in the vault: forgotten items are removed from its context and preview,
+// whether it used them or only listed them, while the keys of what it used and listed stay, so a later Forget still
+// finds it (F-5). In practice only listed items are removed here: a turn that used one is cleared with its suffix.
+function scrub(turn,gone=state.forgotten){
+  if(!(turn.listed||[]).some(k=>gone.has(k)))return;
+  const keep=x=>!gone.has(itemKey(x));
+  for(const key of ["context","plan"]){
+    const ctx=turn[key];if(!ctx)continue;
+    const included=ctx.included.filter(keep),excluded=ctx.excluded.filter(keep);
+    turn[key]={...ctx,included,excluded,removed:(ctx.removed||0)+ctx.included.length-included.length+ctx.excluded.length-excluded.length};
+  }
+}
 function finish(chat,turn){
   if(usesForgotten(turn))return invalidateFrom(chat,chat.turns.indexOf(turn),"forget");  // a Forget committed meanwhile
+  scrub(turn);                                   // and an item it only listed that was forgotten meanwhile is not kept
   if(turn.replaces){chat.turns=chat.turns.filter(t=>t.id!==turn.replaces);turn.replaces=null}
   touch(chat);
 }
@@ -109,7 +139,7 @@ async function send(){
   const chat=activeChat()||newChat();
   if(pendingTurn(chat)){updateComposer();return}
   const turn={id:uid(),message:text,provider:$("provider").value,pins:selectedRecords().map(r=>r.id),status:"preparing"};
-  chat.turns.push(turn);if(chat.turns.length===1)chat.title=titleOf(text);touch(chat);
+  chat.turns.push(turn);touch(chat);
   $("message").value="";autosize();draw(chat);
   await run(chat,turn);
 }
@@ -157,7 +187,6 @@ async function approve(chat,turn){
 function cancel(chat,turn){
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
   if(!turn.replaces&&!$("message").value.trim()){$("message").value=turn.message;autosize()}
-  if(!chat.turns.length)chat.title="New conversation";
   draw(chat);$("message").focus();
 }
 function regenerate(chat,turn){
@@ -167,7 +196,7 @@ function regenerate(chat,turn){
 }
 function editLast(chat,turn){
   if(turn.status==="done"&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
-  retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);if(!chat.turns.length)chat.title="New conversation";
+  retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
   $("message").value=turn.message;autosize();draw(chat);$("message").focus();
 }
 function deleteChat(chat){
@@ -177,14 +206,14 @@ function deleteChat(chat){
   drawChatList();drawChat();
 }
 // A Forget or claim deletion through this tab (keys like "record:<id>") reaches every conversation it holds: the
-// suffix from the earliest turn that used a forgotten item is cleared, a turn that only listed one loses its stored
-// preview, and every remaining pending review is compiled again.
+// suffix from the earliest turn that used a forgotten item is cleared, a turn that only listed one keeps its message
+// and reply but no longer shows the item, and every remaining pending review is compiled again.
 function purgeForgotten(keys,reason="forget"){
   for(const k of keys)state.forgotten.add(k);
   for(const chat of state.chats){
     const index=chat.turns.findIndex(t=>t.status!=="cleared"&&usesForgotten(t));
     if(index>=0)invalidateFrom(chat,index,reason);
-    for(const turn of chat.turns)if(listsForgotten(turn)){turn.context=null;turn.plan=null}
+    for(const turn of chat.turns)scrub(turn);
   }
   invalidateReviews("Your memory changed since this preview. Review the updated context before sending.");
 }
@@ -201,21 +230,21 @@ function invalidateReviews(notice){
 // --- Conversation rendering ----------------------------------------------------------------------------------
 function drawChatList(){
   const list=$("chat-list");list.replaceChildren();const q=state.query.toLowerCase();
-  const shown=state.chats.filter(c=>!q||c.title.toLowerCase().includes(q)||c.turns.some(t=>(t.message||"").toLowerCase().includes(q)||(t.reply||"").toLowerCase().includes(q)));
+  const shown=state.chats.filter(c=>!q||chatTitle(c).toLowerCase().includes(q)||c.turns.some(t=>(t.message||"").toLowerCase().includes(q)||(t.reply||"").toLowerCase().includes(q)));
   if(!shown.length){list.append(el("p","empty",state.chats.length?"No conversation matches.":"No conversations yet."));return}
   for(const chat of shown){
     const row=el("div","chat-item"+(chat.id===state.activeId?" active":""));
     const open=button("",()=>{state.activeId=chat.id;showView("chat");drawChatList();drawChat();closeSidebar()},"chat-open");
-    open.append(el("span","chat-name",chat.title));open.title=chat.title;
+    const title=chatTitle(chat);open.append(el("span","chat-name",title));open.title=title;
     if(chat.id===state.activeId)open.setAttribute("aria-current","true");
     if(pendingTurn(chat)?.status==="review")open.append(el("span","chat-flag","review"));
-    const del=button("×",()=>deleteChat(chat),"chat-delete");del.setAttribute("aria-label",`Delete conversation: ${chat.title}`);
+    const del=button("×",()=>deleteChat(chat),"chat-delete");del.setAttribute("aria-label",`Delete conversation: ${title}`);
     row.append(open,del);list.append(row);
   }
 }
 function drawChat(){
   const chat=activeChat();const box=$("messages");box.replaceChildren();
-  $("chat-title").textContent=chat?.title||"New conversation";
+  $("chat-title").textContent=chat?chatTitle(chat):"New conversation";
   if(!chat||!chat.turns.length)box.append(emptyState());
   else{const last=chat.turns[chat.turns.length-1];for(const turn of chat.turns)turn.status==="cleared"?box.append(clearedNotice(turn)):box.append(userMessage(chat,turn,turn===last),turnView(chat,turn,turn===last))}
   updateComposer();box.scrollTop=box.scrollHeight;
@@ -268,8 +297,10 @@ function reviewCard(chat,turn){
     const memory=plan.included.filter(x=>x.role==="approved_memory").length,evidence=plan.included.length-memory;
     const parts=["your message"];
     if(conv.sent_messages)parts.push(`${conv.sent_messages} earlier message${s(conv.sent_messages)} of this conversation`);
-    parts.push(plan.included.length?`${plan.included.length} item${s(plan.included.length)} from your memory (${memory} approved memory, ${evidence} evidence; all ${plan.disclosure.outbound_sensitivities.join(", ")})`:"nothing from your memory");
+    parts.push(plan.included.length?`${plan.included.length} item${s(plan.included.length)} from your memory (${memory} approved memory, ${evidence} evidence; all ${plan.disclosure.outbound_sensitivities.join(", ")})`:"no item from your memory for this message");
     card.append(el("p","review-summary",`Leaves this device: ${listJoin(parts)}.`));
+    // Admission is not redisclosure: earlier messages can repeat what memory said in an earlier turn (ADR-0008 §6.4).
+    if(conv.sent_messages)card.append(el("p","micro","Earlier messages are sent as written and can repeat what your memory said in an earlier turn; the exact payload below shows them."));
     for(const c of conv.carryover)card.append(el("p","warn",`Includes ${c.replies} earlier ${c.replies===1?"reply":"replies"} written by ${providerName(c.from)}: approving sends ${c.replies===1?"it":"them"} to ${provider}.`));
     // Omissions in full (F-3): this browser's request limit, counted here, plus Sovereign's budget, reported by the
     // server. The exact payload below stays the authority on what is sent.
@@ -308,18 +339,21 @@ function replyView(chat,turn,isLast){
   meta.append(button("Copy",e=>copy(turn.reply,e.currentTarget)));
   if(isLast){const target=$("provider").value;meta.append(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)))}
   wrap.append(meta);
-  if(turn.context)wrap.append(itemsDetails(`Memory used (${turn.context.included.length})`,turn.context.included,false));
+  if(turn.context){wrap.append(itemsDetails(`Memory used (${turn.context.included.length})`,turn.context.included,false));const removed=removedNote(turn.context);if(removed)wrap.append(removed)}
   else wrap.append(el("p","micro","Memory details for this reply were removed from this tab after a Forget."));
   return wrap;
 }
+const removedNote=ctx=>ctx?.removed?el("p","micro",`${ctx.removed} item${s(ctx.removed)} considered for this message ${ctx.removed===1?"was":"were"} removed from this tab after you forgot or deleted ${ctx.removed===1?"it":"them"}.`):null;
 function localView(chat,turn,isLast){
   const wrap=el("div","msg assistant local");const ctx=turn.context;
   wrap.append(el("p","local-head","From your vault: no model was called and nothing left this device."));
+  if(!ctx){wrap.append(el("p","micro","The details of this search were removed from this tab."));return wrap}
   const memory=ctx.included.filter(x=>x.role==="approved_memory"),evidence=ctx.included.filter(x=>x.role==="evidence");
   if(!ctx.included.length)wrap.append(el("p","empty","No eligible record matched this message's words. A record phrased differently, or one that cannot be used here, can still exist: try other words, or pin records in Memory."));
   if(memory.length){wrap.append(el("div","source-label",`APPROVED MEMORY (${memory.length})`));for(const x of memory)wrap.append(itemNode(x))}
   if(evidence.length){wrap.append(el("div","source-label",`EVIDENCE (${evidence.length})`));for(const x of evidence)wrap.append(itemNode(x))}
   if(ctx.excluded.length)wrap.append(itemsDetails(`Considered but not used (${ctx.excluded.length})`,ctx.excluded,false));
+  const removed=removedNote(ctx);if(removed)wrap.append(removed);
   const meta=el("div","msg-meta");meta.append(el("span","",[providerName("local"),turn.ms?`${(turn.ms/1000).toFixed(1)} s`:""].filter(Boolean).join(" · ")));
   if(isLast){const target=$("provider").value;meta.append(button(target==="local"?"Search again":`Ask ${providerName(target)}`,()=>regenerate(chat,turn)))}
   wrap.append(meta);return wrap;
@@ -402,6 +436,13 @@ function showView(view){
 function closeSidebar(){$("shell").classList.remove("sidebar-open")}
 
 // --- Memory: records, claims, revalidation and provenance --------------------------------------------------------
+// A request that changes the vault (ADR-0008 §6.2). A 4xx answer is a refusal and the vault is unchanged: invalid
+// deletions and restores are refused, never partly applied (ADR-0006 D-B). Any other failure, including no answer at
+// all, leaves the outcome unknown, so the tab acts as if the change happened (fail closed) before the error is shown.
+async function vaultChange(url,options,ifUnknown){
+  try{return await api(url,options)}
+  catch(e){e.unknown=!(e.status>=400&&e.status<500);if(e.unknown)ifUnknown();throw e}
+}
 async function refresh(){
   const q=$("search").value.trim();
   const data=await api("/api/memories"+(q?"?q="+encodeURIComponent(q):""));
@@ -456,7 +497,7 @@ function drawClaims(){
     const foot=el("div","record-foot");const actions=el("div","record-actions");
     for(const action of CLAIM_ACTIONS[c.status]){const btn=el("button","",action[0].toUpperCase()+action.slice(1));btn.addEventListener("click",()=>claimAction(c,action));actions.append(btn)}
     if(c.integrity==="unconfirmed"&&CLAIM_ACTIONS[c.status].length){const btn=el("button","","Revalidate");btn.addEventListener("click",()=>openRevalidation(c));actions.append(btn)}
-    const del=el("button","","Delete");del.addEventListener("click",async()=>{if(!confirm("Delete this claim and its history? Its evidence is not affected."))return;try{await api(`/api/claims/${encodeURIComponent(c.id)}`,{method:"DELETE"});purgeForgotten(["claim:"+c.id],"claim");await refreshClaims()}catch(e){alert(e.message)}});
+    const del=el("button","","Delete");del.addEventListener("click",async()=>{if(!confirm("Delete this claim and its history? Its evidence is not affected."))return;try{await vaultChange(`/api/claims/${encodeURIComponent(c.id)}`,{method:"DELETE"},()=>purgeForgotten(["claim:"+c.id],"unknown"));purgeForgotten(["claim:"+c.id],"claim");await refreshClaims()}catch(e){alert(e.unknown?`The deletion's outcome is unknown (${e.message}): conversations in this tab that used this claim were cleared.`:e.message)}});
     const why=el("button","","Provenance");why.addEventListener("click",()=>openProvenance("claim",c.id));
     actions.append(why,del);foot.append(el("span","",displayDate(c.created_at)),actions);wrapper.append(foot);container.append(wrapper)
   }
@@ -502,10 +543,13 @@ function drawRecords(){
         const shown=plan.claims.slice(0,5).map(c=>`  • [${c.status}] ${c.text}`).join("\n");
         const rest=plan.claims_forgotten>5?`\n  …and ${plan.claims_forgotten-5} more`:"";
         if(!confirm(`Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\nThey are removed from the active vault and will not return on import or restore. In this tab's conversations, everything from the first message that used them onward is cleared. Backups and copies already sent to a provider may retain them.`))return;
-        const r=await api(`/api/memories/${encodeURIComponent(record.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"});
-        state.selected.delete(record.id);purgeForgotten([...r.record_ids.map(i=>"record:"+i),...r.claim_ids.map(i=>"claim:"+i)]);await refresh();
-        setStatus(`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s); conversations in this tab no longer show them. Backups and provider copies are not covered.`);
-      }catch(e){setStatus(e.message,true)}
+        const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id)];
+        const r=await vaultChange(`/api/memories/${encodeURIComponent(record.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"));
+        state.selected.delete(record.id);purgeForgotten([...r.record_ids.map(i=>"record:"+i),...r.claim_ids.map(i=>"claim:"+i)]);
+        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s); conversations in this tab no longer show them. Backups and provider copies are not covered.`;
+        try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}).`,true);return}
+        setStatus(done);
+      }catch(e){setStatus(e.unknown?`The Forget's outcome is unknown (${e.message}): conversations in this tab that used these items were cleared.`:e.message,true)}
     });
     const why=el("button","","Provenance");why.addEventListener("click",()=>openProvenance("record",record.id));
     actions.append(why,edit,remove);foot.append(t,created,actions);wrapper.append(foot);container.append(wrapper)
@@ -527,7 +571,7 @@ const REASON_LABEL={invalid_state:"record in an unrecognized state — never use
 function itemNode(x){
  const node=el("div","context-item"+(x.role?"":" excluded"));
  const kind=x.role==="approved_memory"?"◆ approved memory":x.role==="evidence"?"▤ evidence":`✕ ${REASON_LABEL[x.reason]||x.reason}`;
- const meta=[x.label?`${kind} [${x.label}]`:kind,x.type==="claim"?`claim ${x.id.slice(0,8)} · ${x.status} · recorded ${displayDate(x.created_at)} · evidence ${x.source_ids.map(i=>i.slice(0,8)).join(", ")}`:`source ${x.id.slice(0,8)} · ${displayDate(x.created_at)}`,x.sensitivity.toUpperCase()];
+ const meta=[x.label?`${kind} [${x.label}]`:kind,x.type==="claim"?`claim ${x.id.slice(0,8)} · ${x.status} · ${storedDate(x.created_at)?`recorded ${storedDate(x.created_at)}`:"recorded date not available"} · evidence ${x.source_ids.map(i=>i.slice(0,8)).join(", ")}`:`source ${x.id.slice(0,8)} · ${storedDate(x.created_at)||"date not available"}`,x.sensitivity.toUpperCase()];
  if(x.relevance.pinned)meta.push("PINNED");
  node.append(el("small","",meta.join(" · ")),document.createTextNode(x.content.length>280?x.content.slice(0,280)+"…":x.content));
  const why=el("button","text-button","Provenance ↗");why.type="button";why.addEventListener("click",()=>openProvenance(x.type==="claim"?"claim":"record",x.id));node.append(why);return node;
@@ -612,15 +656,20 @@ async function init(){
  $("reval-reconstruct").addEventListener("click",()=>{const c=state.reval;$("reval-dialog").close();claimAction(c,"correct")});
  $("export").addEventListener("click",()=>{window.location.href="/api/export"});
  const loadFile=async(trusted)=>{const file=$("import-file").files[0];if(!file){alert("Choose an export file first.");return}
-  try{const payload=JSON.parse(await file.text());
-   if(trusted&&!confirm("Trusted restore: only for your own Sovereign backup. It restores prior approvals and applies its deletions to this vault. Continue?"))return;
-   const r=trusted?await api("/api/restore",{method:"POST",body:JSON.stringify({confirm_trusted_restore:true,backup:payload})}):await api("/api/import",{method:"POST",body:JSON.stringify(payload)});
-   const skipped=r.records_skipped?` ${r.records_skipped} records were skipped because they would replace, resurrect or re-support existing evidence.`:"";
-   await refresh();
-   if(trusted&&((payload.tombstones||[]).length||(payload.claim_tombstones||[]).length||r.claims_forgotten))clearAllConversations("restore");
-   invalidateReviews("Your vault changed since this preview. Review the updated context before sending.");
-   setStatus((trusted?`Restored ${r.imported} records and ${r.claims_restored} claims (${r.approved_claims_restored} approved). Conversations in this tab that could depend on the backup's deletions were cleared.`:`Imported ${r.imported} records; ${r.claims_imported_as_proposed} claims arrived as unverified proposals.`)+skipped)}
-  catch(e){setStatus(e.message,true)}};
+  let payload,r;
+  try{payload=JSON.parse(await file.text())}catch(e){setStatus(e.message,true);return}
+  if(trusted&&!confirm("Trusted restore: only for your own Sovereign backup. It restores prior approvals and applies its deletions to this vault. Every conversation in this tab is cleared. Continue?"))return;
+  try{r=trusted?await vaultChange("/api/restore",{method:"POST",body:JSON.stringify({confirm_trusted_restore:true,backup:payload})},()=>clearAllConversations("unknown"))
+               :await api("/api/import",{method:"POST",body:JSON.stringify(payload)})}
+  catch(e){setStatus(e.unknown?`The restore's outcome is unknown (${e.message}): your vault may have changed, so every conversation in this tab was cleared.`:e.message,true);return}
+  // A committed restore is a vault-state boundary (F-4): it can change canonical state in ways this tab cannot trace,
+  // so every conversation is cleared now, synchronously, before the refresh or any other request can fail or wait.
+  if(trusted)clearAllConversations("restore");
+  invalidateReviews("Your vault changed since this preview. Review the updated context before sending.");
+  const skipped=r.records_skipped?` ${r.records_skipped} records were skipped because they would replace, resurrect or re-support existing evidence.`:"";
+  const done=(trusted?`Restored ${r.imported} records and ${r.claims_restored} claims (${r.approved_claims_restored} approved). Every conversation in this tab was cleared.`:`Imported ${r.imported} records; ${r.claims_imported_as_proposed} claims arrived as unverified proposals.`)+skipped;
+  try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
+  setStatus(done)};
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));
  drawChatList();drawChat();autosize();
  await refresh();

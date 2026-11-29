@@ -525,15 +525,16 @@ def test_a_local_search_with_no_match_does_not_claim_absence(page, server):
     expect(page.locator(".msg.local")).to_contain_text("can still exist")
 
 
-def test_a_reply_stays_traceable_after_an_earlier_forget_dropped_its_details(page, server):
+def test_a_reply_stays_traceable_after_an_earlier_forget_removed_an_item_it_only_listed(page, server):
     server["app"].state.vault.add("Lantern sensitive prototype note.", "sensitive")
     say(page, "How does Lantern store readings?", "kimi")
     expect(page.locator(".msg.review")).to_contain_text("Considered but not used")   # the sensitive note stays here
     approve(page)
     expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from kimi.")
-    forget(page, "Lantern sensitive prototype note.")       # the reply only listed it: its details go, the reply stays
+    forget(page, "Lantern sensitive prototype note.")       # the reply only listed it: the item goes, the reply stays
     expect(page.locator("#messages")).to_contain_text("Reply 1 from kimi.")
-    expect(page.locator("#messages")).to_contain_text("Memory details for this reply were removed")
+    expect(page.locator("#messages")).to_contain_text("1 item considered for this message was removed from this tab")
+    expect(page.locator(".msg.assistant").last.locator("button.cite").first).to_be_visible()   # used items stay
     expect(page.locator("#messages")).not_to_contain_text("Lantern sensitive prototype note.")
     forget(page, "Lantern stores readings in SQLite")       # the reply used this one, so it is cleared
     expect(page.locator(".msg.cleared")).to_have_count(1)
@@ -583,3 +584,335 @@ def test_phone_width_has_a_drawer_and_no_horizontal_scroll(browser, server):
         assert page.errors == []
     finally:
         page.context.close()
+
+
+# --- Remediation round 2 (Codex delta audit of cce666f) ----------------------------------------------------------
+
+EXCLUDED_CLAIM = "Azimuth EXCLUDED_LOCAL_751"
+SECRET = "Lantern SENSITIVE_EXCL_552 calibration secret."
+ORCHID = "Azimuth SYNTHETIC_ORCHID_739"
+
+
+def held_state(page) -> str:
+    """Everything this tab keeps about its conversations, as text."""
+    return page.evaluate("JSON.stringify(state.chats)")
+
+
+def reseed(page, add):
+    add()
+    page.reload()                                  # the library and claims are loaded at start; no conversation yet
+    expect(page.locator(".empty-state")).to_be_visible()
+
+
+def restore(page, backup):
+    page.click("button[data-view=memory]")
+    page.set_input_files("#import-file", files=[{"name": "backup.json", "mimeType": "application/json",
+                                                 "buffer": json.dumps(backup).encode()}])
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#restore")
+
+
+def without(server, record):
+    backup = server["app"].state.vault.export()
+    backup["records"] = [r for r in backup["records"] if r["id"] != record["id"]]
+    backup["tombstones"] = backup.get("tombstones", []) + [{"id": record["id"],
+                                                             "deleted_at": "2026-11-28T00:00:00+00:00"}]
+    return backup
+
+
+def delete_claim(page, text):
+    page.click("button[data-view=memory]")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator(".claim", has_text=text).get_by_role("button", name="Delete").click()
+    expect(page.locator(".claim", has_text=text)).to_have_count(0)
+    page.click("button[data-view=chat]")
+
+
+# F-4: a committed restore clears conversations before any other request, whatever happens next.
+
+def test_f4_a_restore_clears_conversations_even_when_the_refresh_fails(page, server):
+    calls = server["calls"]
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    cloud_turn(page, "Interesting, what follows from that?", 2)
+    assert STORAGE in payload_text(calls[1])
+    failing = {"on": False}                        # armed by the restore request itself: opening the Memory
+                                                   # view refreshes the library too, and that one must succeed
+
+    def memories(route):
+        if failing["on"] and route.request.method == "GET":
+            failing["on"] = False
+            return route.fulfill(status=503, content_type="application/json", body='{"detail": "unavailable"}')
+        return route.continue_()
+    page.route("**/api/memories*", memories)
+    page.route("**/api/restore", lambda route: (failing.update(on=True), route.continue_()))
+    with page.expect_response(lambda r: r.url.endswith("/api/memories") and r.status == 503):
+        restore(page, without(server, server["storage"]))
+    page.wait_for_timeout(300)
+    assert server["storage"]["id"] not in {r["id"] for r in server["app"].state.vault.export()["records"]}
+    page.click("button[data-view=chat]")
+    for gone in ("Reply 1 from", "Reply 2 from", STORAGE, "How does Lantern", "Interesting, what follows"):
+        expect(page.locator("#messages")).not_to_contain_text(gone)
+    assert STORAGE not in held_state(page) and "Reply 1 from" not in held_state(page)
+    expect(page.locator(".msg.cleared")).to_contain_text("trusted restore")
+    expect(page.locator("#capture-status")).to_contain_text("could not be refreshed")
+    page.unroute("**/api/memories*")
+    say(page, "Continue.", "openai")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 3 from openai.")
+    assert STORAGE not in payload_text(calls[2]) and "Reply 1 from" not in payload_text(calls[2])
+    assert [m["role"] for m in calls[2]["messages"]] == ["system", "user"]
+
+
+def test_f4_conversations_are_cleared_before_a_delayed_refresh_answers(page, server):
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    held, armed = [], []
+    page.route("**/api/memories*", lambda route: held.append(route) if armed and route.request.method == "GET"
+               and not held else route.continue_())
+    page.route("**/api/restore", lambda route: (armed.append(True), route.continue_()))
+    restore(page, without(server, server["storage"]))
+    deadline = time.time() + 10
+    while not held:
+        assert time.time() < deadline, "the refresh never started"
+        page.wait_for_timeout(50)
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.cleared")).to_contain_text("trusted restore")   # while the refresh is still held
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+    held[0].continue_()
+    expect(page.locator("#capture-status")).to_contain_text("Restored")
+    expect(page.locator(".msg.cleared")).to_have_count(1)
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+
+
+def test_f4_any_restore_drops_a_reply_still_in_flight(page, server):
+    gate = server["provider_gate"]
+    say(page, "How does Lantern store readings?", "kimi")
+    gate.arm()
+    page.locator(".msg.review").get_by_role("button", name="Approve & send").click()
+    assert gate.entered.wait(10)
+    restore(page, server["app"].state.vault.export())                       # a restore that deletes nothing
+    expect(page.locator("#capture-status")).to_contain_text("Restored")
+    with page.expect_response("**/api/ask"):
+        gate.release()
+    page.wait_for_timeout(300)
+    page.click("button[data-view=chat]")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+    expect(page.locator(".msg.cleared")).to_contain_text("trusted restore")
+    assert "Reply 1 from" not in held_state(page)
+
+
+def test_f4_a_restore_drops_a_local_search_still_in_flight(page, server):
+    gate = server["compile_gate"]
+    gate.arm()
+    say(page, "Where does Lantern store readings?", "local")
+    assert gate.entered.wait(10)
+    restore(page, server["app"].state.vault.export())
+    expect(page.locator("#capture-status")).to_contain_text("Restored")
+    with page.expect_response("**/api/ask"):
+        gate.release()
+    page.wait_for_timeout(300)
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.local")).to_have_count(0)
+    expect(page.locator(".msg.cleared")).to_have_count(1)
+    assert STORAGE not in held_state(page)
+
+
+def test_f4_a_restore_closes_an_open_review(page, server):
+    say(page, "How does Lantern store readings?", "kimi")
+    expect(page.locator(".msg.review")).to_be_visible()
+    restore(page, server["app"].state.vault.export())
+    expect(page.locator("#capture-status")).to_contain_text("Restored")
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.review")).to_have_count(0)
+    expect(page.locator(".msg.cleared")).to_have_count(1)
+    expect(page.locator("#send")).to_be_enabled()
+    assert server["calls"] == []
+
+
+def test_f4_repeated_restores_and_a_later_turn_to_another_provider(page, server):
+    calls = server["calls"]
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    restore(page, without(server, server["storage"]))
+    expect(page.locator("#capture-status")).to_contain_text("Restored")
+    restore(page, server["app"].state.vault.export())
+    expect(page.locator("#capture-status")).to_contain_text("Restored")
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.cleared")).to_have_count(1)
+    say(page, "Summarise where we are.", "openai")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from openai.")
+    assert STORAGE not in payload_text(calls[1]) and [m["role"] for m in calls[1]["messages"]] == ["system", "user"]
+    restore(page, server["app"].state.vault.export())
+    expect(page.locator("#capture-status")).to_contain_text("Restored")
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.cleared")).to_have_count(1)
+    expect(page.locator(".msg.cleared")).to_contain_text("2 messages")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 2 from")
+
+
+def test_f4_an_unknown_restore_outcome_fails_closed_and_a_refusal_keeps_conversations(page, server):
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    restore(page, {"format": "not a Sovereign backup"})                     # a definite refusal: nothing changed
+    expect(page.locator("#capture-status")).not_to_contain_text("Restored")
+    page.wait_for_timeout(300)
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.cleared")).to_have_count(0)
+    expect(page.locator("#messages")).to_contain_text("Reply 1 from kimi.")
+    page.route("**/api/restore", lambda route: route.abort())               # no answer: the vault may have changed
+    restore(page, server["app"].state.vault.export())
+    expect(page.locator("#capture-status")).to_contain_text("outcome is unknown")
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.cleared")).to_contain_text("could not confirm")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+
+
+# F-5: a deletion of an item a turn only listed keeps the turn but removes the item from everything it keeps.
+
+def add_excluded_claim(server):
+    vault = server["app"].state.vault
+    evidence = vault.add("Survey sheet 751, field notes.")
+    vault.add_claim(EXCLUDED_CLAIM, [evidence["id"]], "human")                # proposed: listed, never used
+
+
+def test_f5_deleting_a_claim_a_local_search_only_listed_keeps_the_result_stable(page, server):
+    reseed(page, lambda: add_excluded_claim(server))
+    say(page, "Azimuth", "local")
+    local = page.locator(".msg.local")
+    expect(local).to_contain_text("EXCLUDED_LOCAL_751")                      # considered, not used
+    delete_claim(page, EXCLUDED_CLAIM)
+    expect(local).to_be_visible()
+    expect(local).to_contain_text("No eligible record matched")              # the result itself is kept
+    expect(page.locator("#messages")).not_to_contain_text("EXCLUDED_LOCAL_751")
+    assert "EXCLUDED_LOCAL_751" not in held_state(page)
+    assert page.errors == []
+
+
+def test_f5_a_late_local_result_cannot_bring_back_a_deleted_claim(page, server):
+    reseed(page, lambda: add_excluded_claim(server))
+    gate = server["compile_gate"]
+    gate.arm()
+    say(page, "Azimuth", "local")
+    assert gate.entered.wait(10)                                              # compiled while the claim existed
+    delete_claim(page, EXCLUDED_CLAIM)
+    with page.expect_response("**/api/ask"):
+        gate.release()
+    page.wait_for_timeout(300)
+    expect(page.locator(".msg.local")).to_be_visible()
+    expect(page.locator("#messages")).not_to_contain_text("EXCLUDED_LOCAL_751")
+    assert "EXCLUDED_LOCAL_751" not in held_state(page)
+
+
+def test_f5_a_late_cloud_reply_cannot_recache_a_forgotten_excluded_record(page, server):
+    calls, gate = server["calls"], server["provider_gate"]
+    reseed(page, lambda: server["app"].state.vault.add(SECRET, "sensitive"))
+    say(page, "How does Lantern store readings?", "kimi")
+    card = page.locator(".msg.review")
+    expect(card).to_contain_text("SENSITIVE_EXCL_552")                       # listed as not sendable
+    gate.arm()
+    card.get_by_role("button", name="Approve & send").click()
+    assert gate.entered.wait(10)
+    forget(page, "SENSITIVE_EXCL_552")
+    assert "SENSITIVE_EXCL_552" not in held_state(page)                      # not even in the approved preview kept
+    with page.expect_response("**/api/ask"):                                 # while the request is in flight
+        gate.release()
+    page.wait_for_timeout(300)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from kimi.")   # kept: it never used it
+    expect(page.locator("#messages")).not_to_contain_text("SENSITIVE_EXCL_552")
+    assert "SENSITIVE_EXCL_552" not in held_state(page)
+    assert "SENSITIVE_EXCL_552" not in payload_text(calls[0])                # and it was never sent
+
+
+def test_f5_listed_only_deletions_keep_the_turn_and_a_later_forget_of_a_used_record_still_clears(page, server):
+    def add():
+        vault = server["app"].state.vault
+        vault.add(SECRET, "sensitive")
+        vault.add_claim("Lantern PROPOSED_THOUGHT_318 might matter.", [server["battery"]["id"]], "human")
+    reseed(page, add)
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    assert "SENSITIVE_EXCL_552" in held_state(page) and "PROPOSED_THOUGHT_318" in held_state(page)
+    forget(page, "SENSITIVE_EXCL_552")
+    delete_claim(page, "Lantern PROPOSED_THOUGHT_318")
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from kimi.")
+    expect(page.locator(".msg.cleared")).to_have_count(0)
+    held = held_state(page)
+    assert "SENSITIVE_EXCL_552" not in held and "PROPOSED_THOUGHT_318" not in held
+    page.locator(".msg.assistant").last.locator("button.cite").first.click()   # the kept details still work
+    expect(page.locator("#prov-dialog")).to_be_visible()
+    page.click("#prov-close")
+    forget(page, "Lantern stores readings in SQLite")                         # a used record: the turn is cleared
+    expect(page.locator(".msg.cleared")).to_contain_text("1 message")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+    assert STORAGE not in held_state(page)
+    assert page.errors == []
+
+
+# F-6: a title derived from a cleared message is cleared with it.
+
+def test_f6_clearing_the_first_message_clears_the_title_everywhere(page, server):
+    reseed(page, lambda: server["app"].state.vault.add(ORCHID))
+    cloud_turn(page, ORCHID, 1, "kimi")
+    expect(page.locator("#chat-title")).to_have_text(ORCHID)
+    forget(page, "SYNTHETIC_ORCHID_739")
+    expect(page.locator("#chat-title")).to_have_text("Conversation cleared")
+    expect(page.locator("#chat-list")).not_to_contain_text("ORCHID")
+    assert "ORCHID" not in (page.locator(".chat-delete").get_attribute("aria-label") or "")
+    assert "ORCHID" not in (page.locator(".chat-open").get_attribute("title") or "")
+    page.fill("#chat-search", "ORCHID")
+    expect(page.locator("#chat-list")).to_contain_text("No conversation matches.")
+    page.fill("#chat-search", "")
+    assert "ORCHID" not in held_state(page)
+    say(page, "Harbor sync interval", "local")                                # a new message names it again
+    expect(page.locator("#chat-title")).to_have_text("Harbor sync interval")
+
+
+def test_f6_a_kept_first_message_keeps_its_title_and_a_late_reply_cannot_restore_a_cleared_one(page, server):
+    gate = server["provider_gate"]
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    cloud_turn(page, "How does Lantern store readings?", 2)
+    forget(page, "Lantern stores readings in SQLite")
+    expect(page.locator("#chat-title")).to_have_text("Tell me about Harbor sync.")   # its first message is kept
+    page.click("#new-chat")
+    say(page, "How long does the Lantern battery last?", "kimi")
+    gate.arm()
+    page.locator(".msg.review").get_by_role("button", name="Approve & send").click()
+    assert gate.entered.wait(10)
+    forget(page, "Lantern battery lasts about 14 days")
+    with page.expect_response("**/api/ask"):
+        gate.release()
+    page.wait_for_timeout(300)
+    expect(page.locator("#chat-title")).to_have_text("Conversation cleared")
+    expect(page.locator("#chat-list")).not_to_contain_text("Lantern battery")
+    assert "How long does the Lantern battery" not in held_state(page)
+
+
+STORED_DATES = """() => Object.fromEntries([
+  "2026-11-28T03:00:00+00:00", "2024-02-29T10:00:00+00:00", "2026-01-31T23:59:59Z", "2026-07-01T12:00:00.250000+02:00",
+  "2026-02-30T00:00:00Z", "2026-99-99INVALID", "２０２６-０２-３０", "2025-02-29T10:00:00+00:00", "2026-11-28T24:00:00+00:00",
+  "2026-11-28T10:00:00+25:00", "2026-11-28", "2026-11-28T10:00:00+00:00 and more", "0050-01-01T00:00:00+00:00", 7,
+].map(v => [String(v), storedDate(v)]))"""
+
+
+def test_f8_the_ui_shows_a_date_only_for_a_valid_stored_timestamp(page):
+    shown = page.evaluate(STORED_DATES)
+    assert shown.pop("2026-11-28T03:00:00+00:00") == "2026-11-28 03:00"
+    assert shown.pop("2024-02-29T10:00:00+00:00") == "2024-02-29 10:00"
+    assert shown.pop("2026-01-31T23:59:59Z") == "2026-01-31 23:59"
+    assert shown.pop("2026-07-01T12:00:00.250000+02:00") == "2026-07-01 12:00"
+    assert all(value is None for value in shown.values()), shown
+
+
+TOO_LONG = """() => {
+  const big = "sovereigncontext".repeat(1000);           // valid (16,000 code points) but 31,000 once quoted
+  const chat = {id: "too-long", turns: [{id: "big", message: big, provider: "kimi", pins: [], status: "done",
+    reply: big, used: [], listed: [], seq: 1}], updated: Date.now()};
+  state.chats.unshift(chat); state.activeId = chat.id; drawChatList(); drawChat();
+}"""
+
+
+def test_f7_a_history_too_long_once_quoted_is_refused_visibly_and_sends_nothing(page, server):
+    page.evaluate(TOO_LONG)
+    say(page, "Where are we now?", "kimi")
+    failed = page.locator(".msg.failed")
+    expect(failed).to_contain_text("longer than the conversation history budget")
+    expect(failed).not_to_contain_text("sovereigncontext")
+    expect(failed.get_by_role("button", name="Remove")).to_be_visible()
+    assert server["calls"] == []
