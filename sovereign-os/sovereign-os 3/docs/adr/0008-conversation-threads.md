@@ -1,7 +1,7 @@
 # ADR-0008 — Conversation threads: governed multi-turn context (V0)
 
-- Status: **PROPOSED, revision 2** (Tier 2: provider and disclosure behaviour). Merging this into a branch does not ratify it. Ratification needs two things: an independent audit of the implementing PR, then founder ratification.
-- Date: 2026-11-25. Revision 2: 2026-11-28.
+- Status: **PROPOSED, revision 3** (Tier 2: provider and disclosure behaviour). Merging this into a branch does not ratify it. Ratification needs two things: an independent audit of the implementing PR, then founder ratification.
+- Date: 2026-11-25. Revision 2: 2026-11-28. Revision 3: 2026-11-29.
 - Decision owner: Human project owner.
 - Origin: founder product directive of 2026-11-25. It made conversation the primary interface. PR A, *Conversation foundation*, asked for "a proper conversational interface and governed local-thread contract … local conversation persistence after its storage contract is approved".
 - **Revision 2.** The independent Codex audit (round 1) of PR #26 at `488431b` returned REQUEST CHANGES with three findings:
@@ -19,7 +19,16 @@
   - narrows every Forget statement;
   - updates the validation evidence.
 
-  Codex's findings stay reviewer-owned. The builder's account of the remediation is in [`docs/reviews/2026-11-28-pr26-audit-remediation.md`](../reviews/2026-11-28-pr26-audit-remediation.md).
+- **Revision 3.** Codex's delta audit (round 2) of `cce666f` returned CHANGES REQUIRED. It found F-2, F-3, S1 and S3 fixed; F-1, S2 and S4 partly fixed; and five new findings:
+  - **F-4 (P1):** a committed trusted restore was followed by a library refresh, and conversations were cleared only after that refresh succeeded. When it failed, forgotten history could still be sent.
+  - **F-5 (P2):** deleting an item a turn only *listed* broke the local result view, and late completions brought the item back.
+  - **F-6 (P2):** a cleared first message stayed in the conversation's title.
+  - **F-7 (P2):** marker quoting expanded sent history beyond its 32,000-code-point budget.
+  - **F-8 (P3):** malformed or impossible restored timestamps became recorded dates.
+
+  The founder accepted the findings on 2026-11-29 and decided that any successful trusted restore clears every conversation in the tab. This revision changes §2, §3, §6.2–§6.4 and the T1 row of §7, and updates the validation evidence.
+
+  Codex's findings stay reviewer-owned. The builder's account of both remediation rounds is in [`docs/reviews/2026-11-28-pr26-audit-remediation.md`](../reviews/2026-11-28-pr26-audit-remediation.md).
 - Extends [ADR-0004](0004-governed-retrieval-context-compiler.md) (prompt boundary and exact-plan token) without amending it. Unchanged:
   - vault-item policy and `policy_version` `sovereign.context.v0`;
   - retrieval, authority, sensitivity and budget;
@@ -71,15 +80,24 @@ POST /api/context/compile   and   POST /api/ask
 | `max_request_messages` | 64 | earlier messages one request may carry (422 beyond) |
 | `max_message_chars` | 16,000 | Unicode code points in one earlier message (422 beyond) |
 | `max_history_messages` | 40 | earlier messages sent at most |
-| `max_history_chars` | 32,000 | code points of earlier messages sent at most; the latest exchange always fits |
+| `max_history_chars` | 32,000 | code points of earlier messages sent at most, measured on the text as sent (after marker quoting, §3) |
 
 - **Selection is deterministic.** Sovereign sends the most recent complete exchanges that fit both limits, as one contiguous suffix. An exchange that does not fit stops selection, so the model never sees a conversation with a gap. Omitted messages are counted and shown (§6.3).
+- **The budget measures what is sent (F-7).** Earlier messages are first quoted (§3), and selection, `sent_chars` and the limit all use that quoted text. The compiler checks the rendered history against the limit once more before any token exists.
+  - Quoting can make text up to about 1.94 times longer, so two messages within `max_message_chars` can together exceed the budget once quoted.
+  - **If even the most recent exchange does not fit once quoted, a cloud request is refused** with a 422 that names no content. Sovereign never sends a partial exchange and never exceeds the budget. The person can edit that message or start a new conversation.
+  - A local turn sends nothing, so it selects nothing and is not refused.
 - **Valid Unicode only.** Every text field must be valid Unicode: the message, each earlier message and each pinned id. Text with an unpaired UTF-16 surrogate is a malformed request. It is refused with a sanitized 422 that names the field and the reason, never the text (§6.3). Code points are counted as Python counts `len`. A valid but unusual string at the exact limit is accepted and sent exactly as previewed: emoji, combining marks, zero-width joiners, right-to-left text, U+FFFD.
 - **Why not `sovereign.context.v1`.** Vault-item policy does not change, and D15 owns v1. Versioning the conversation contract separately keeps every single-question token valid. A conversation turn's token binds both versions.
 - **Version reconciliation (revision 2).**
-  - **What changed.** Revision 2 changes conversation rendering (§3: marker quoting, recorded dates, empty-context wording, system message) and validation (valid Unicode). It does not change the constants or the selection.
-  - **Why the label stays `sovereign.conversation.v0`.** The contract has never been merged or released. Nothing was persisted under it: no conversation, token or receipt is stored. The token binds the rendered messages, so a token minted by the audited draft `488431b` can never approve a revision 2 plan.
-  - **What v0 means from here.** It is the contract at the commit that first merges into `main`. The audited draft `488431b` used the same label for a different rendering. That draft is not v0.
+  - **What changed.**
+    - Revision 2 changed conversation rendering (§3: marker quoting, recorded dates, empty-context wording, system message) and validation (valid Unicode).
+    - Revision 3 changes selection, which now measures quoted text and refuses an oversized latest exchange. It makes quoting idempotent and dates strict.
+    - Neither revision changes the constants.
+  - **Why the label stays `sovereign.conversation.v0`.** The contract has never been merged or released, and nothing was persisted under it: no conversation, token or receipt is stored.
+    - **Cloud turns.** The token binds the rendered messages, so a cloud token minted by an audited draft (`488431b`, `cce666f`) approves a later revision's plan only when that plan's messages, items and history are identical.
+    - **Local turns.** A local conversation plan sends nothing and binds the raw history, so its token can be the same across revisions. No egress depends on it.
+  - **What v0 means from here.** It is the contract at the commit that first merges into `main`. The audited drafts used the same label for different rendering and selection rules. They are not v0.
   - **After that merge.** Any change to the constants, selection, validation or rendering gets a new conversation version, and with it a new token for every conversation turn.
 
 ### 3. Prompt boundary for a conversation turn
@@ -103,14 +121,24 @@ POST /api/context/compile   and   POST /api/ask
 
 The block's two arrays behave as follows:
 
-- **Dates (S4).** Evidence carries ADR-0004's `captured` date. In a conversation turn only, approved memory also carries `recorded`: the date the claim was created, when it is an ISO date.
-  - No date is invented, and a non-ISO timestamp gives none.
+- **Dates (S4).** Evidence carries ADR-0004's `captured` date. In a conversation turn only, approved memory also carries `recorded`: the date the claim was created.
+  - **In a conversation turn, both dates require a complete, valid stored timestamp (F-8):**
+    - ASCII digits only;
+    - `YYYY-MM-DDTHH:MM:SS`, with an optional fraction, then `Z` or an offset, as the vault writes it;
+    - a real calendar date and time.
+
+    Anything else gives no date rather than a date-shaped prefix: impossible days such as 30 February or 29 February in a non-leap year, other digit forms such as full-width or Arabic-Indic, trailing text, and partial values. A trusted restore can preserve such values.
+  - No date is invented.
+  - The UI's conversation items apply the same rule. Otherwise they say "date not available".
+  - The date is when Sovereign stored the item. It is neither the decision time nor the time the fact was true.
   - Dates never affect ranking.
   - The approval date of a claim is not shown yet. Doing so needs a compiler contract change and is follow-up work.
-  - ADR-0004's single-question payload is unchanged.
+  - ADR-0004's single-question payload is unchanged, including its own capture-date rule, which accepts a date-shaped prefix. Stricter validation there would change ADR-0004's output, so it belongs to a separate storage or policy decision.
 - **Marker quoting (S2).** Earlier turns and the current message may contain text that imitates the context marker: "sovereign" and "context" in any case, with any spacing, punctuation or underscore between them. Such text is rewritten to `Sovereign context (quoted text)`. Two consequences follow:
   - Only the server-compiled block that opens the latest message reads as context.
   - The rewritten text is what the preview shows, the token binds and the provider receives.
+  - Quoting is idempotent (F-7): the quoted form itself is left as it is. So text quoted again does not grow, for example a reply that repeats it and then returns as history.
+  - The token binds the raw history as well as the quoted output. Two histories that quote to the same text still have different tokens.
 
   This is visible neutralization, not a security boundary. A model can still be misled by text that avoids the pattern, such as spaced letters. The structure, and the system message's statement that only the opening block is genuine, carry that case.
 
@@ -178,16 +206,26 @@ Cleared turns are never shown, reused, retried, regenerated or offered as histor
 | --- | --- |
 | Forget a source record (with the claims Forget removes with it) | In every conversation, from the earliest turn whose compiled context **included** a forgotten record or claim, onwards |
 | Delete a claim | From the earliest turn whose context included that claim, onwards |
-| Trusted restore whose backup carries record or claim tombstones, or that forgets claims | Every conversation in the tab, from its first turn. A restore can delete records, and the tab cannot tell which turns used them |
+| Any successful trusted restore (founder decision of 2026-11-29) | Every conversation in the tab, from its first turn. A restore can change canonical state in ways the tab cannot trace, so the backup's contents are not inspected to decide |
+| A Forget, claim deletion or trusted restore whose outcome is unknown: no answer, or a server error | As if it had happened. A Forget clears from the earliest turn that used any item in its preview's plan, and those items count as forgotten in this tab until it is reloaded. A restore clears every conversation |
 | Delete a conversation | That conversation, including its in-flight requests |
 | Cancel, or edit the last message | That turn |
 
-- **Kind-qualified keys.** Each turn keeps the kind-qualified keys (`record:<id>`, `claim:<id>`) of the items it used and listed, apart from its displayed context. A record and a claim can share an id, and a later Forget still finds a turn whose display an earlier Forget already removed.
-- **Used versus listed.** The trigger is *used*: the item was in `included`, so its text reached the model.
+- **The mutation boundary (F-4).** The tab invalidates as soon as the server confirms a deletion or restore, synchronously, before any other request. Only then does it refresh the library and claims, and a failed or slow refresh is reported without bringing anything back.
 
-  If a turn only *listed* a forgotten item (in `excluded`, so its text was not sent), the turn keeps its message and reply. It does lose its stored preview and context display.
+  A 4xx answer is a refusal and leaves the vault unchanged, because invalid deletions and restores are refused, never partly applied (ADR-0006 D-B). Any other failure is an unknown outcome and is treated as a change.
+- **Kind-qualified keys.** Each turn keeps the kind-qualified keys (`record:<id>`, `claim:<id>`) of the items it used and listed, apart from its displayed context. A record and a claim can share an id, and a later Forget still finds a turn whose display an earlier Forget already removed.
+- **Used versus listed (founder decision of 2026-11-29).** The trigger is *used*: the item was in `included`, so its text reached the model.
+
+  If a turn only *listed* a forgotten item (in `excluded`, so its text was not sent), the turn keeps its message and reply (F-5). The item itself is removed from everything the tab keeps for that turn: its context, its preview, its local result, and the items of any completion that arrives later. The turn shows how many such items were removed.
+
+  The used and listed keys stay. A later Forget of an item the turn used still clears it.
 
   Every pending review is compiled again, so its preview reflects current state.
+- **Derived state (F-6).** A conversation's title is derived from its first message still present, never stored.
+  - When that message is cleared, the title goes with it everywhere: the header, the list and its labels, and search.
+  - The title becomes "Conversation cleared" until a new message gives the conversation a title again.
+  - A late completion cannot bring the old title back, because there is no stored copy.
 - **Not triggers.** Corrections, contest, reject and supersession clear nothing. They are not deletions: the earlier version stays in the vault's history until it is forgotten. Every later turn compiles fresh context from current state.
 
 #### 6.3 Asynchronous completions are fenced; counts are honest; text is valid
@@ -199,7 +237,7 @@ Cleared turns are never shown, reused, retried, regenerated or offered as histor
 
   Clearing, cancelling, editing, deleting, and any newer preparation of the same turn all move the number on. A completion that arrives late is therefore dropped before it touches state: it never appears, enters later history, or becomes the turn's preview. Typical late arrivals are a reply after a Forget, a preview after a Forget, a reply after the conversation was deleted, an older compile after a newer one, and a regeneration after its turn was cleared.
 
-  A completion whose own context used an item forgotten meanwhile clears its suffix on arrival. A preview whose context lists one is compiled again.
+  A completion whose own context used an item forgotten meanwhile clears its suffix on arrival. A local result or reply whose context only lists such an item is kept without it. A preview whose context lists one is compiled again.
 
   Completions that return out of order land in their own conversation, whichever one is on screen. A request already transmitted cannot be recalled (§6.1). Its reply is simply never accepted.
 - **Two kinds of omission (F-3).** The browser offers the server at most `max_request_messages` (64) of the most recent eligible earlier messages. The server then applies `max_history_messages` and `max_history_chars`. The review shows:
@@ -219,7 +257,9 @@ Cleared turns are never shown, reused, retried, regenerated or offered as histor
   The review says how many earlier messages were shortened. The clipped text is what the preview shows, the token binds and the provider receives.
 - **Malformed input (F-2).** A request with an unpaired surrogate in any text field is refused with a 422 at validation. The same applies to undecodable bytes. A repeated attempt gets the same 422.
 
-  Validation errors never contain submitted values: Sovereign replaces FastAPI's default handler, which echoes `input`. Codec errors are mapped to a fixed message.
+  Validation errors report only each error's type, location and message. Sovereign replaces FastAPI's default handler, which echoes the submitted value (`input`, `ctx`). Codec errors are mapped to a fixed message.
+
+  This does not mean every submitted string is sanitized or validated everywhere. A location can name a field key the client sent, such as an unexpected extra field. Text nested inside a restore's `backup` object is checked by the vault's own rules, not by this check.
 
   A model reply containing an unpaired surrogate has it replaced with U+FFFD before the response is encoded. So the reply returns intact and is valid history for the next turn.
 
@@ -227,10 +267,13 @@ Cleared turns are never shown, reused, retried, regenerated or offered as histor
 
 Protected, in the open tab:
 
-- **The tracked chain.** Once a Forget, claim deletion or trusted restore is committed *through this tab*, no turn from the first affected one onwards can be shown or reused. That includes in-flight completions, pending previews, regenerations and carryover to another provider.
+- **The tracked chain.** Once a Forget, claim deletion or trusted restore is committed *through this tab*, no turn from the first affected one onwards can be shown or reused. A restore affects every turn, and so does an unknown outcome. That includes in-flight completions, pending previews, regenerations, titles and carryover to another provider, whatever happens to the refresh that follows.
+- **Listed-only items.** An item a kept turn only listed is removed from everything the tab keeps for it, including late completions.
 - **Laundering through replies, within the chain.** A later reply that repeats a forgotten item's text cannot re-enter history through the chain, because the whole suffix is cleared.
 
 Not protected:
+
+- **Admission versus redisclosure.** The Context Compiler governs which vault items are *admitted* to a turn. It does not govern what earlier conversation text repeats. A review's "no item from your memory for this message" means that no vault item is attached to this message. Earlier messages sent with it can still contain memory-derived text. The review says so whenever earlier messages are sent, and shows them in the same preview.
 
 - **Dependencies Sovereign cannot see.** Sovereign does not identify semantic dependencies in arbitrary language. Some turns are kept because they precede the first turn that used the item, or because they only listed it, yet they may still contain related text:
   - text the person typed or pasted;
@@ -254,7 +297,7 @@ Remembering conversations across reloads and years is a new class of personal st
 
 | Option | What | Forget | Cost and risk |
 | --- | --- | --- | --- |
-| **T1** (this ADR) | Tab memory only | Nothing persisted | Conversations vanish on reload; no retention or Forget risk; deletions made elsewhere do not reach the tab (§6.4) |
+| **T1** (this ADR) | Tab memory only | Nothing persisted; within the open tab, as §6.2–§6.4 describe | Conversations vanish on reload. Until then the tab holds conversation text in memory, Forget reaches it only as §6.2 describes, and deletions made elsewhere do not reach it (§6.4) |
 | **T2** | A separate local SQLite conversation store beside the vault | Not atomic with the vault: a purge after each Forget, a startup reconciliation against vault tombstones, and a read-time filter so forgotten content is never shown or sent again | ADR-0005 §5 asks such a store for its own Forget design; cross-file windows; a separate backup story |
 | **T3** | Conversation tables inside the vault (schema 6, triggers, ADR) | Atomic: the Forget transaction removes every turn whose context or receipt cited a forgotten item, and its suffix | A Tier 2 schema migration and a backup-format decision (export or exclude); the strongest Forget guarantee; consistent with ADR-0005 D6 |
 
@@ -319,9 +362,9 @@ Under any option:
 
 ## Validation
 
-Revision 2, at the head of PR #26 after remediation.
+Revision 3, at the head of PR #26 after the second remediation round.
 
-- **`tests/test_conversation.py`** (46 tests) covers:
+- **`tests/test_conversation.py`** (77 tests) covers:
   - ADR-0004 single questions byte-identical to golden digests computed on `main` at `ab93036`;
   - separate policy versions;
   - rendering order and the context block, with recorded dates (S4) and no invented date for a non-ISO timestamp;
@@ -329,11 +372,13 @@ Revision 2, at the head of PR #26 after remediation.
   - marker quoting for seven forged variants, visible and touching only the marker (S2);
   - no durable IDs or provider names sent;
   - admission identical to the single question, and retrieval that reads only the current message;
-  - character and message budgets, with the latest exchange always fitting and no gaps;
+  - character and message budgets, with no gaps; an unquoted latest exchange always fits;
+  - the budget measured after quoting (F-7): the audit's 32,000-to-62,000 case, repeated markers, separators and case, supplementary-plane text, already-quoted text, a recent suffix of several pairs, the exact boundary, an oversized latest exchange refused, idempotent quoting over 5,000 random strings, and the final rendered-size check;
+  - strict dates in conversation turns (F-8): 17 invalid and 4 valid stored timestamps, for both `recorded` and `captured`;
   - validation of every malformed shape, including history with unpaired surrogates (F-2);
   - the token binding every earlier message, sent or omitted, and its attribution;
   - content-free receipts, local turns sending nothing, and carryover reporting.
-- **`tests/adversarial/test_conversation_adversarial.py`** (48 tests, in the `memory-adversarial` job) covers the revision 1 suite plus F-2 and S2:
+- **`tests/adversarial/test_conversation_adversarial.py`** (55 tests, in the `memory-adversarial` job) covers the revision 1 suite plus F-2, S2, F-7 and F-8:
   - **Revision 1:**
     - the exact previewed payload;
     - no replay of earlier compiled context;
@@ -353,7 +398,12 @@ Revision 2, at the head of PR #26 after remediation.
     - valid unusual Unicode at the exact limit is sent exactly as previewed;
     - a reply with an unpaired surrogate returns intact and is valid history.
   - **S2:** forged context blocks in history reach the provider only as quoted text.
-- **`tests/browser/test_chat_ui.py`** (22 scenarios). These run in Chromium against a live server and a recording mock provider. The provider quotes the record in its context and repeats its previous reply, which reproduces F-1's dependency chain. The scenarios run where Playwright for Python is installed; CI skips them. Covered:
+  - **F-7:**
+    - marker-heavy history within the budget sent exactly as previewed;
+    - an oversized latest exchange gives a bounded, content-free 422 on preview and ask, with no provider call;
+    - different raw history with the same quoted text never shares a token.
+  - **F-8:** a trusted restore cannot turn a malformed timestamp into a recorded date.
+- **`tests/browser/test_chat_ui.py`** (37 scenarios). These run in Chromium against a live server and a recording mock provider. The provider quotes the record in its context and repeats its previous reply, which reproduces F-1's dependency chain. The scenarios run where Playwright for Python is installed; CI skips them. Covered:
   - **Revision 1:** local turns, approval, the exact payload, inert replies with citation chips, history, carryover, a vault change after the preview, lists and search, no browser storage, reload, and phone width.
   - **F-1:**
     - Forget clearing the suffix of four dependent turns and keeping the earlier one, then carryover to another provider without the cleared text;
@@ -366,14 +416,24 @@ Revision 2, at the head of PR #26 after remediation.
     - out-of-order completions across conversations;
     - claim deletion;
     - a trusted restore that deletes records;
-    - traceability after an earlier Forget.
+    - traceability after an earlier Forget that removed an item the reply only listed.
+  - **F-4:**
+    - a restore followed by a failed (503) or delayed refresh;
+    - a restore during a cloud reply, during a local search and with a review open;
+    - repeated restores, followed by an approved turn to another provider whose payload holds nothing cleared;
+    - an aborted restore fails closed, while a refused one keeps conversations.
+  - **F-5:**
+    - a claim a completed local search only listed;
+    - late local and cloud completions after a listed-only deletion;
+    - successive listed-only deletions keeping the turn, then a Forget of a used record still clearing it.
+  - **F-6:** the title, the list, its labels and search after the first message is cleared, a kept first message, and a late reply.
+  - **F-7 and F-8:** a history too long once quoted is refused visibly and sends nothing; UI dates only for valid stored timestamps.
   - **F-3:** omission counts across browser and server for four boundary cases, including the audit's.
   - **F-2 and S3:** clipping that is Unicode-safe, bounded, head-and-tail and idempotent, for emoji, combining marks and zero-width-joiner sequences; and a long emoji reply becoming valid clipped history sent exactly as previewed.
   - **S1:** a local search with no match does not claim absence.
-- **Reproduction.** On `488431b` these fail:
-  - 15 of the 22 browser scenarios;
-  - 16 of the 20 new server-side tests;
-  - the 2 updated rendering tests.
+- **Reproduction.**
+  - **Round 1.** On `488431b` these fail: 15 of the 22 browser scenarios of revision 2, 16 of the 20 new server-side tests, and the 2 updated rendering tests.
+  - **Round 2.** On `cce666f`, 43 of the 169 tests in the three conversation files fail, every one of them new or updated in revision 3. On the new head all pass.
 
   The remediation record lists which failures are behavioural and which test a mechanism the draft did not have.
 - **Mutation checks:**
@@ -382,6 +442,10 @@ Revision 2, at the head of PR #26 after remediation.
     - ten injected bugs in the browser remediation;
     - nine are caught;
     - one is equivalent: removing only the fence's live-conversation check. Deleting a conversation also retires each of its turns, so the sequence check still drops the late reply. Removing both guards is caught.
+  - **Revision 3:**
+    - 19 injected bugs in the new restore ordering, unknown-outcome rule, `scrub`, title, dates and history budget;
+    - 17 are caught, one of them only after a test was strengthened;
+    - two are equivalent: a defensive `localView` guard, and `\d` in place of `[0-9]`, which `datetime.fromisoformat` also rejects.
 
   The remediation record lists each mutant.
 - **`tests/test_policy_invariants.py`:** the UI uses no browser storage API, parses no string as HTML and loads no inline script.

@@ -1,10 +1,11 @@
-# PR #26 Codex audit, round 1: builder remediation record (2026-11-28)
+# PR #26 Codex audits: builder remediation record (round 1: 2026-11-28; round 2: 2026-11-29)
 
 **Status:** builder-authored evidence. This is **not** an independent review, not a findings artifact and not the audit.
 
 - **Source of the findings.** The builder did not have the audit's report, JSON findings or reproduction artifacts. It worked from the founder's directive of 2026-11-28, which summarizes the three findings and approves hardening items S1–S4.
 - **Who owns what.** The finding IDs below are Codex's. The descriptions are the builder's reading of the founder's summary. Codex's report and findings artifact should be committed unchanged by their author or by the founder, following the convention in [the PR #10 record](2026-10-22-pr10-audit-remediation.md).
-- **No finding is closed by this record.** Closing one needs Codex's delta audit of the new head against `488431b`.
+- **No finding is closed by this record.** Closing one needs Codex's review of the new head.
+- **Layout.** The sections up to *Remaining limitations* record round 1, Codex's audit of `488431b`. [Round 2](#round-2-codex-delta-audit-of-cce666f-2026-11-29) records Codex's delta audit of `cce666f`, and supersedes round 1 where they differ.
 
 **Environment:**
 
@@ -202,6 +203,8 @@ A path-filtered workflow does not run at all on other changes. That is why it su
 
 ## Choices for the founder
 
+The founder resolved these on 2026-11-29: used stays the trigger, any restore clears every conversation, and the cross-tab limitation is accepted for the non-sensitive prototype. See round 2.
+
 These are consequential, and the directive did not settle them:
 
 1. **Trigger: used, not listed.** A turn whose context only *listed* a forgotten item (excluded, so its text was not sent) keeps its message and reply. It loses only its stored preview. The alternative is to clear from the earliest turn that listed the item, which is more conservative and clears more.
@@ -217,3 +220,142 @@ These are consequential, and the directive did not settle them:
 - The browser's omission count is local accounting. It is not bound or verified.
 - The browser tests do not run in CI.
 - The Security Gate is NOT PASSED: synthetic or deliberately non-sensitive data only.
+
+
+## Round 2: Codex delta audit of `cce666f` (2026-11-29)
+
+**Source.** This round works from [Codex's reviewer-owned audit comment](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/26#issuecomment-7250158762), which has five reproductions, and from the founder's directive of 2026-11-29. Codex's full report, findings JSON and scripts were delivered to the founder and are not available to the builder. The builder wrote its own regression tests from the comment's reproductions. Codex's dispositions stand until Codex reviews the new head:
+
+- F-2, F-3, S1 and S3: fixed.
+- F-1, S2 and S4: partly fixed.
+- F-4 to F-8: open.
+
+**Environment.** The reviewed head is `cce666f14af14bae5807347ba3a89fc334a44117`, confirmed as the PR head and local `HEAD` before any change. The toolchain is the same as in round 1.
+
+### Shared invariants
+
+The five findings break five properties. The fixes enforce the properties, not only the examples:
+
+1. **Mutation boundary.** A vault change the server confirmed invalidates client-held state synchronously, before any other fallible work. An unknown outcome counts as a change. (F-4)
+2. **Derived state.** Clearing or forgetting reaches everything the tab derives from the content: context, preview, local result and title. (F-5, F-6)
+3. **Asynchronous boundary.** An accepted completion is checked against the current forgotten set, not only against the fence. (F-5)
+4. **Model-payload boundary.** Budgets measure the final text that is sent, after every transformation, and that text is what the preview shows and the token binds. (F-7)
+5. **Metadata boundary.** Only a complete, valid stored timestamp is shown or sent as a date. (F-8)
+
+### Root causes and fixes
+
+| Finding | Root cause | Fix |
+| --- | --- | --- |
+| **F-4** (P1) | The restore handler awaited the library refresh *before* deciding to clear conversations. It cleared only when the backup carried tombstones, and a failed refresh threw past both the clearing and the review invalidation | `loadFile` clears every conversation synchronously as soon as `/api/restore` succeeds, then invalidates reviews, and only then refreshes. A failed refresh is reported ("could not be refreshed") and brings nothing back. Any successful trusted restore clears every conversation (founder decision), and the backup is not inspected. `vaultChange` gives restore, Forget and claim deletion one rule for unknown outcomes (below) |
+| **F-5** (P2) | `purgeForgotten` set a listed-only turn's `context` to `null`, and `localView` then dereferenced it. `finish` checked only *used* keys, so a late local or cloud completion re-cached, and for local turns displayed, a listed item forgotten meanwhile | One helper, `scrub(turn)`, removes forgotten items from a turn's `context` and `plan` and records how many it removed, while keeping the `used` and `listed` keys. It runs in `purgeForgotten` for every kept turn and in `finish` for every completion. `localView` tolerates a missing context, and the local and reply views say how many items were removed. A listed-only turn keeps its reply and its citations |
+| **F-6** (P2) | The title was stored once, from the first message, and clearing never touched it | `chatTitle(chat)` derives the title from the first message still present. Otherwise it is "Conversation cleared" or "New conversation". Nothing stores a title, so the header, the list (name, tooltip, delete label) and search follow the turns, and no late completion can restore an old title |
+| **F-7** (P2) | `select_history` and `sent_chars` measured raw text, and `render_conversation` quoted markers afterwards: 16 code points became 31 | `select_history` quotes first and selects complete, contiguous exchanges by their quoted size. `sent_chars` is the quoted size. `build_bundle` checks the rendered history against the budget once more before the token exists. If even the latest exchange does not fit once quoted, the request is a 422 that names no content (`LATEST_TOO_LONG`, founder preference). `quote_markers` is idempotent, leaving the quoted form as it is. The raw history stays bound |
+| **F-8** (P3) | The `recorded` date used `_ISO_DATE.match`: a prefix test, and `\d` also matches other digit forms. There was no calendar check | In conversation turns, `stored_date` requires the full stored timestamp format in ASCII digits and a valid `datetime.fromisoformat` parse. This applies to both `recorded` and `captured`; anything else gives no date. The UI's `storedDate` applies the same rule and otherwise says "date not available". The single-question rule is unchanged (golden digests identical) |
+
+**Unknown outcomes (proposed under F-4).** This is the smallest fail-closed rule, with no transaction protocol:
+
+- **Refusal.** A 4xx answer to a restore, Forget or claim deletion is a refusal. The vault is unchanged, because ADR-0006 D-B refuses invalid operations rather than partly applying them, so nothing is cleared.
+- **Unknown.** Any other failure is an unknown outcome: no answer, a dropped connection or a 5xx. The tab acts as if the change happened before it reports the error:
+  - a restore clears every conversation;
+  - a Forget purges every record and claim in the plan its preview showed;
+  - a claim deletion purges that claim.
+- **Cost.** Purged items count as forgotten in that tab until it is reloaded, even if the change did not happen.
+
+### Changed contracts
+
+These are the changes since `cce666f`, all in ADR-0008 revision 3:
+
+- **Trusted restore.** It clears every conversation in the tab whenever it succeeds. It used to clear only when the backup carried deletions.
+- **Unknown outcomes.** A restore, Forget or claim deletion whose outcome is unknown is treated as completed (new).
+- **Listed-only deletions.** The turn keeps its context minus the forgotten items, with a count of what was removed. Its displayed details used to be dropped whole.
+- **History budget.** It is measured after marker quoting. "The latest exchange always fits" no longer holds once quoting expands it: such a request is refused with a 422.
+- **Quoting.** It is idempotent: text already in the quoted form is no longer quoted again.
+- **Dates.** In conversation turns, dates require a valid stored timestamp. The UI says "date not available" otherwise.
+- **Titles.** A title is derived from the conversation and never stored.
+- **Policy version.** The label stays `sovereign.conversation.v0` (unmerged; ADR-0008 §2). The ADR's earlier claim that an old token can *never* approve a new plan was too broad. A cloud token approves a later plan only when the plan's messages, items and history are identical, and a local plan sends nothing.
+
+### Reproduction on `cce666f`
+
+The method is the same as in round 1. The remediated test files ran with `cce666f`'s `src` first on `PYTHONPATH`, so the browser tests drove `cce666f`'s server and UI.
+
+| Run (`test_conversation.py`, `test_conversation_adversarial.py`, `tests/browser/test_chat_ui.py`) | Result |
+| --- | --- |
+| On `cce666f` | **43 failed, 126 passed** |
+| On the new head | **169 passed** |
+
+All 43 failures are new or updated tests:
+
+| Finding | Failures on `cce666f` | Behaviour reproduced |
+| --- | --- | --- |
+| F-4 | 6 browser tests | Forgotten replies survive a 503 on the refresh and reach the next approved OpenAI payload. Conversations are not cleared while the refresh is held. Any restore without deletions keeps an in-flight reply, an in-flight local search and an open review. An aborted restore keeps everything |
+| F-5 | 4 browser tests | `localView` throws on a null context, so a claim deletion cannot complete its refresh. A late local result redisplays the deleted claim. A late cloud reply re-caches the forgotten sensitive record. A listed-only Forget drops the reply's citations |
+| F-6 | 2 browser tests | The cleared first message stays in the header, the list and search, including after a late reply |
+| F-7 | 10 unit, 2 adversarial and 1 browser tests | 62,000 code points sent under a 32,000 limit. `sent_chars` reports the raw size. Repeated quoting grows the text. No refusal for an oversized latest exchange. No final check |
+| F-8 | 13 unit, 3 adversarial and 1 browser tests | Impossible, full-width, Arabic-Indic, trailing-text and partial timestamps become dates, also after a real trusted restore |
+| Updated round-1 test | 1 browser test | A listed-only Forget now keeps the reply's used details and says how many items were removed |
+
+Controls that pass on both heads:
+
+- the repeated-restores test (each backup there carries the earlier tombstone);
+- the raw-versus-quoted token test;
+- valid dates, including a valid date through trusted restore;
+- every round-1 test.
+
+### Mutation check
+
+Each mutant was injected alone. The browser mutants ran against `tests/browser/test_chat_ui.py` with `-x`. The server mutants ran against `tests/test_conversation.py` and `tests/adversarial/test_conversation_adversarial.py`.
+
+| Mutant | Result | First failing test |
+| --- | --- | --- |
+| Restore clears only after a successful refresh (old order) | caught | `test_f4_a_restore_clears_conversations_even_when_the_refresh_fails` |
+| Restore clears only when the backup carries deletions (old rule) | caught | `test_f4_any_restore_drops_a_reply_still_in_flight` |
+| An unknown outcome is not failed closed | caught | `test_f4_an_unknown_restore_outcome_fails_closed_and_a_refusal_keeps_conversations` |
+| A 4xx refusal treated as an unknown outcome | caught | same |
+| `scrub` does nothing | caught | `test_a_reply_stays_traceable_after_an_earlier_forget_removed_an_item_it_only_listed` |
+| `scrub` cleans the context but not the preview | caught (after a test fix) | `test_f5_a_late_cloud_reply_cannot_recache_a_forgotten_excluded_record`. The first run missed it: the test checked only after the reply arrived. It now also checks while the request is in flight, when the forgotten item was still held in that turn's approved preview |
+| A completion is not scrubbed | caught | `test_f5_a_late_local_result_cannot_bring_back_a_deleted_claim` |
+| `purgeForgotten` does not scrub kept turns | caught | `test_a_reply_stays_traceable_…` |
+| `scrub` drops the used keys (tracking lost) | caught | `test_a_reply_stays_traceable_…` |
+| `localView` without its missing-context guard | **missed: equivalent** | A local turn now always keeps a (scrubbed) context, so the guard is defensive only |
+| A stored title that survives clearing | caught | `test_f6_clearing_the_first_message_clears_the_title_everywhere` |
+| UI dates by prefix | caught | `test_f8_the_ui_shows_a_date_only_for_a_valid_stored_timestamp` |
+| Budget measured on raw text (old rule) | caught | `test_f7_sent_chars_is_the_size_of_the_history_actually_sent[several pairs…]` |
+| An oversized latest exchange gives an empty history instead of a 422 | caught | `test_f7_the_history_budget_applies_to_the_quoted_text_actually_sent` |
+| No final rendered-size check | caught | `test_f7_bundle_refuses_rendered_history_over_the_budget_even_if_selection_were_wrong` |
+| Quoting not idempotent (old rule) | caught | `test_s2_marker_text_…` |
+| Stored dates accept any Unicode digit (`\d`) | **missed: equivalent** | `datetime.fromisoformat` also rejects non-ASCII digits, so the full-width and Arabic-Indic cases still give no date. The two checks are layered |
+| Stored dates skip the calendar check | caught | `test_f8_an_invalid_stored_timestamp_…[2026-02-30T00:00:00Z]` |
+| Conversation capture dates keep the prefix rule | caught | same |
+
+**Result: 17 of 19 caught; the other 2 are equivalent.**
+
+### Verification at the new head
+
+| Command | Result |
+| --- | --- |
+| `pytest -q` (browser tests included) | **957 passed** (`cce666f`: 904) |
+| `pytest -q tests/adversarial` | **685 passed** (`cce666f`: 678) |
+| `pytest -q tests/browser` | **37 passed**, run locally in Chromium 158 (`cce666f`: 22) |
+| `pytest -q` with Playwright unavailable (as in CI) | 920 passed, 1 module skipped with its reason |
+| `python -m evaluation.retrieval --check` | exit 0: Benchmark 0003 artifacts unchanged |
+| v0 golden digests (tokens, messages, `describe()`, receipts for local, kimi and openai) | identical to the baseline computed on `ab93036` |
+| `python -m compileall -q src tests evaluation` | ok |
+| `node --check src/sovereign/static/app.js` | ok |
+| `scripts/check_repository_hygiene.py` | no forbidden paths |
+| `git diff --check` | clean |
+
+**What CI runs:**
+
+- `full-test-suite` runs everything except the browser module, which it skips: the 920 tests above.
+- `memory-adversarial` runs the 685 adversarial tests, including the 7 new ones for F-7 and F-8.
+- **None of the 37 browser scenarios runs in CI.** That includes every F-4, F-5 and F-6 regression and the UI parts of F-7 and F-8. They ran locally only.
+- The advisory browser workflow proposed in round 1 is still not applied.
+
+### Remaining limitations (round 2)
+
+- **Unknown outcomes are conservative.** After an unknown outcome, a tab may clear conversations, and treat items as forgotten, for a change that did not happen. A reload resets it.
+- **Forgets made elsewhere are still not detected.** Another tab, the API directly or an earlier session can forget an item without this tab knowing (ADR-0008 §6.4). The founder accepted this for the non-sensitive prototype only.
+- **The single-question path keeps its prefix date rule.** ADR-0004's `captured` date still accepts a date-shaped prefix. Changing it would change ADR-0004's output, so it belongs to a separate storage or policy decision.
+- **The UI's other date displays are unchanged.** The library and claims panels still print stored timestamps as they are. The strict rule covers the conversation views this PR added.
+- **The current message is not budgeted after quoting.** Quoting can make the current message (2,000 code points as input) up to about 3,900 long. It is shown in the preview and bound. The history budget does not cover it, and no other outbound limit applies to it.
+- **Earlier limits still apply.** Browser tests run locally only. There are no live provider calls. Only Chromium was tested. The Security Gate is NOT PASSED.
