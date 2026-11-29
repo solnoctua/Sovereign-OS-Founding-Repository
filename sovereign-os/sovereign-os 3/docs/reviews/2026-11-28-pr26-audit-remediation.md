@@ -1,11 +1,11 @@
-# PR #26 Codex audits: builder remediation record (round 1: 2026-11-28; round 2: 2026-11-29)
+# PR #26 Codex audits: builder remediation record (round 1: 2026-11-28; rounds 2 and 3: 2026-11-29)
 
 **Status:** builder-authored evidence. This is **not** an independent review, not a findings artifact and not the audit.
 
 - **Source of the findings.** The builder did not have the audit's report, JSON findings or reproduction artifacts. It worked from the founder's directive of 2026-11-28, which summarizes the three findings and approves hardening items S1–S4.
 - **Who owns what.** The finding IDs below are Codex's. The descriptions are the builder's reading of the founder's summary. Codex's report and findings artifact should be committed unchanged by their author or by the founder, following the convention in [the PR #10 record](2026-10-22-pr10-audit-remediation.md).
 - **No finding is closed by this record.** Closing one needs Codex's review of the new head.
-- **Layout.** The sections up to *Remaining limitations* record round 1, Codex's audit of `488431b`. [Round 2](#round-2-codex-delta-audit-of-cce666f-2026-11-29) records Codex's delta audit of `cce666f`, and supersedes round 1 where they differ.
+- **Layout.** The sections up to *Remaining limitations* record round 1, Codex's audit of `488431b`. [Round 2](#round-2-codex-delta-audit-of-cce666f-2026-11-29) records Codex's delta audit of `cce666f`. [Round 3](#round-3-codex-audit-of-d0f0b5b-2026-11-29) records Codex's audit of `d0f0b5b`. A later round supersedes an earlier one where they differ, and superseded statements are marked.
 
 **Environment:**
 
@@ -79,9 +79,9 @@ The full policy text is ADR-0008 revision 2, §2, §3 and §6.1–§6.4.
 - **F-1, conservative suffix invalidation** (`static/app.js`). Turns are cleared in every conversation, from the earliest turn whose compiled context included the item, onwards. That covers the person's messages, replies, stored context, previews, pending approvals and requests in flight. It happens on:
   - a Forget through this tab (with the claims Forget removes);
   - a claim deletion;
-  - a trusted restore whose backup carries tombstones or that forgets claims. A restore clears every conversation, because the tab cannot tell which turns used the deleted records.
+  - a trusted restore whose backup carries tombstones or that forgets claims. A restore clears every conversation, because the tab cannot tell which turns used the deleted records. *(Superseded in round 2: any successful restore clears every conversation, before the refresh.)*
 
-  Earlier turns stay. One notice takes the cleared turns' place. It gives the count and the reason, says that later text cannot be traced, and says that provider copies are outside Sovereign's control. Turns keep kind-qualified keys (`record:<id>`, `claim:<id>`) for the items they used and listed. A turn that only listed a forgotten item loses its stored preview, and every pending review is compiled again.
+  Earlier turns stay. One notice takes the cleared turns' place. It gives the count and the reason, says that later text cannot be traced, and says that provider copies are outside Sovereign's control. Turns keep kind-qualified keys (`record:<id>`, `claim:<id>`) for the items they used and listed. A turn that only listed a forgotten item loses its stored preview, and every pending review is compiled again. *(Superseded in round 2: the item is removed from what the turn keeps, and the turn keeps its other details.)*
 - **F-1, fences** (`static/app.js`):
   - Every local search, preview and model request a turn starts carries the turn's sequence number (`begin`).
   - A completion is accepted only while three things hold (`current`): the conversation exists, it holds the turn, and the number is unchanged.
@@ -250,7 +250,7 @@ The five findings break five properties. The fixes enforce the properties, not o
 | **F-5** (P2) | `purgeForgotten` set a listed-only turn's `context` to `null`, and `localView` then dereferenced it. `finish` checked only *used* keys, so a late local or cloud completion re-cached, and for local turns displayed, a listed item forgotten meanwhile | One helper, `scrub(turn)`, removes forgotten items from a turn's `context` and `plan` and records how many it removed, while keeping the `used` and `listed` keys. It runs in `purgeForgotten` for every kept turn and in `finish` for every completion. `localView` tolerates a missing context, and the local and reply views say how many items were removed. A listed-only turn keeps its reply and its citations |
 | **F-6** (P2) | The title was stored once, from the first message, and clearing never touched it | `chatTitle(chat)` derives the title from the first message still present. Otherwise it is "Conversation cleared" or "New conversation". Nothing stores a title, so the header, the list (name, tooltip, delete label) and search follow the turns, and no late completion can restore an old title |
 | **F-7** (P2) | `select_history` and `sent_chars` measured raw text, and `render_conversation` quoted markers afterwards: 16 code points became 31 | `select_history` quotes first and selects complete, contiguous exchanges by their quoted size. `sent_chars` is the quoted size. `build_bundle` checks the rendered history against the budget once more before the token exists. If even the latest exchange does not fit once quoted, the request is a 422 that names no content (`LATEST_TOO_LONG`, founder preference). `quote_markers` is idempotent, leaving the quoted form as it is. The raw history stays bound |
-| **F-8** (P3) | The `recorded` date used `_ISO_DATE.match`: a prefix test, and `\d` also matches other digit forms. There was no calendar check | In conversation turns, `stored_date` requires the full stored timestamp format in ASCII digits and a valid `datetime.fromisoformat` parse. This applies to both `recorded` and `captured`; anything else gives no date. The UI's `storedDate` applies the same rule and otherwise says "date not available". The single-question rule is unchanged (golden digests identical) |
+| **F-8** (P3) | The `recorded` date used `_ISO_DATE.match`: a prefix test, and `\d` also matches other digit forms. There was no calendar check | In conversation turns, `stored_date` requires the full stored timestamp format in ASCII digits and a valid `datetime.fromisoformat` parse. This applies to both `recorded` and `captured`; anything else gives no date. The UI's `storedDate` applies the same rule and otherwise says "date not available". The single-question rule is unchanged (golden digests identical). *(Superseded in round 3: `fromisoformat` normalised malformed offsets, and `Date.UTC` remapped early years. Both checks now validate every field explicitly.)* |
 
 **Unknown outcomes (proposed under F-4).** This is the smallest fail-closed rule, with no transaction protocol:
 
@@ -260,6 +260,7 @@ The five findings break five properties. The fixes enforce the properties, not o
   - a Forget purges every record and claim in the plan its preview showed;
   - a claim deletion purges that claim.
 - **Cost.** Purged items count as forgotten in that tab until it is reloaded, even if the change did not happen.
+- *(Round 3, F-9: a preview that still lists such an item now ends in a stable, content-free error. It no longer recompiles without end.)*
 
 ### Changed contracts
 
@@ -323,7 +324,7 @@ Each mutant was injected alone. The browser mutants ran against `tests/browser/t
 | An oversized latest exchange gives an empty history instead of a 422 | caught | `test_f7_the_history_budget_applies_to_the_quoted_text_actually_sent` |
 | No final rendered-size check | caught | `test_f7_bundle_refuses_rendered_history_over_the_budget_even_if_selection_were_wrong` |
 | Quoting not idempotent (old rule) | caught | `test_s2_marker_text_…` |
-| Stored dates accept any Unicode digit (`\d`) | **missed: equivalent** | `datetime.fromisoformat` also rejects non-ASCII digits, so the full-width and Arabic-Indic cases still give no date. The two checks are layered |
+| Stored dates accept any Unicode digit (`\d`) | **missed: equivalent** *(superseded in round 3: without `fromisoformat`, `[0-9]` is the only guard, and this mutant is re-run there)* | `datetime.fromisoformat` also rejects non-ASCII digits, so the full-width and Arabic-Indic cases still give no date. The two checks are layered |
 | Stored dates skip the calendar check | caught | `test_f8_an_invalid_stored_timestamp_…[2026-02-30T00:00:00Z]` |
 | Conversation capture dates keep the prefix rule | caught | same |
 
@@ -359,3 +360,97 @@ Each mutant was injected alone. The browser mutants ran against `tests/browser/t
 - **The UI's other date displays are unchanged.** The library and claims panels still print stored timestamps as they are. The strict rule covers the conversation views this PR added.
 - **The current message is not budgeted after quoting.** Quoting can make the current message (2,000 code points as input) up to about 3,900 long. It is shown in the preview and bound. The history budget does not cover it, and no other outbound limit applies to it.
 - **Earlier limits still apply.** Browser tests run locally only. There are no live provider calls. Only Chromium was tested. The Security Gate is NOT PASSED.
+
+## Round 3: Codex audit of `d0f0b5b` (2026-11-29)
+
+**Source.** This round works from [Codex's reviewer-owned round-3 comment](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/26#issuecomment-7250765509). Codex's report, findings JSON and evidence archive were delivered to the founder and are not available to the builder. Codex's dispositions stand until Codex reviews the new head:
+
+- F-4, F-5, F-6 and F-7: fixed.
+- F-8: partly fixed.
+- F-9: open.
+
+**Environment.** The reviewed head is `d0f0b5b3dad1658ce8b59ef982c8276c723e45ca`, confirmed as the PR head and local `HEAD` before any change. The toolchain is the same as in round 1.
+
+### Root causes and fixes
+
+| Finding | Root cause | Fix |
+| --- | --- | --- |
+| **F-9** (P2) | An unknown-outcome deletion records the item as forgotten while the server may still hold it. `prepare()` recompiled whenever a plan listed a forgotten item, so it looped without end: 427 to 496 compiles in three seconds in the builder's tests. The turn never settled and the composer stayed blocked | A plan that lists an item the tab treats as forgotten now ends the turn in a stable, content-free error (`STILL_HELD`). The plan, request and item keys are discarded. Nothing is approvable, the turn is never recompiled on its own, and *Try again* and *Remove* are offered. The tab does not drop its record of the deletion: repeating the deletion, or reloading, resolves it. The round-1 "compile once more" retry was removed because it is unreachable for a confirmed Forget. Every compile pending at that moment is re-prepared by the purge, and its older result is dropped by the fence, so a plan that still lists the item can only come from a server that still holds it |
+| **F-8** (P3), residue | `stored_date` trusted `datetime.fromisoformat`, which normalises offset minutes and hours (`+00:60`, `-12:99`). The UI's `storedDate` used `Date.UTC`, which maps years 0–99 to 1900–1999, so it refused valid years 0001–0099. The round-2 UI test wrongly listed 0050 as invalid | Both now check every field explicitly, with no parser normalisation: ASCII digits, year 0001–9999, a real day under the Gregorian leap-year rule, hour at most 23, minutes and seconds at most 59, and offset hours at most 23 and minutes at most 59. The server's calendar check is `datetime.date(y, m, d)`. A browser test checks that the UI and the compiler give the same verdict and date for all 38 cases. The 0050 expectation is corrected. The single-question rule is unchanged |
+
+### Changed contracts
+
+These are the changes since `d0f0b5b`, all in ADR-0008 revision 4:
+
+- A preview that still lists an item this tab treats as forgotten is not offered. It ends in a stable error, where it used to recompile.
+- A stored timestamp with a malformed offset gives no date, and valid years 0001–0099 are dated in the UI as on the server.
+- ADR-0008 §6.4 now says that an unknown *restore* outcome affects every turn, while an unknown Forget or claim deletion clears the dependent suffix.
+
+The uncertain-outcome rule itself is unchanged. It is listed in the founder decision register as part of revision 4 for ratification, not as an approved decision.
+
+### Reproduction on `d0f0b5b`
+
+The remediated test files ran with `d0f0b5b`'s `src` first on `PYTHONPATH`.
+
+| Run (the three conversation test files) | Result |
+| --- | --- |
+| On `d0f0b5b` | **9 failed, 182 passed** |
+| On the new head | **191 passed** |
+
+The 9 failures are exactly the new round-3 tests:
+
+- **F-9:** three browser tests (an aborted and a 503 claim deletion, and an unknown Forget of a used record). Each counted 427 to 496 compile requests within three seconds.
+- **F-8:** five server tests and one browser test, covering the `+00:60` and `-12:99` offsets (also through a real trusted restore and an approved provider payload) and the UI–compiler agreement.
+
+### Mutation check
+
+| Mutant | Result | First failing test |
+| --- | --- | --- |
+| A still-listed item recompiles (round-2 rule) | caught | `test_f9_…[abort]` |
+| The end state keeps the content-bearing plan | caught | `test_f9_…[abort]` |
+| A still-listed item stays approvable | caught | `test_f9_…[abort]` |
+| UI dates accept any offset | caught | `test_f8_the_ui_shows_a_date_only_for_a_valid_stored_timestamp` |
+| UI dates accept year 0000 | caught | `test_f8_the_ui_and_the_compiler_agree_on_every_stored_timestamp` |
+| UI leap year every fourth year | caught | same |
+| UI dates by `Date.UTC` (round-2 rule) | caught | same |
+| Server offsets unchecked (round-2 behaviour) | caught | `test_f8_an_invalid_stored_timestamp_…[…+25:00]` |
+| Server times unchecked | caught | `test_f8_…[…T24:00:00+00:00]` |
+| Server calendar unchecked | caught | `test_f8_…[2026-02-30T00:00:00Z]` |
+| Server dates accept any Unicode digit (`\d`; equivalent in round 2) | caught | `test_f8_…[full-width]`. Without `fromisoformat`, `[0-9]` is the only guard, because Python's `int()` accepts other digit forms |
+
+**Result: 11 of 11 caught.**
+
+### Verification at the new head
+
+| Command | Result |
+| --- | --- |
+| `pytest -q` (browser tests included) | **979 passed** (`d0f0b5b`: 957) |
+| `pytest -q tests/adversarial` | **689 passed** (`d0f0b5b`: 685) |
+| `pytest -q tests/browser` | **41 passed**, run locally in Chromium 158 (`d0f0b5b`: 37) |
+| `pytest -q` with Playwright unavailable (as in CI) | 938 passed, 1 module skipped with its reason |
+| `python -m evaluation.retrieval --check` | exit 0: Benchmark 0003 artifacts unchanged |
+| v0 golden digests | identical to the baseline computed on `ab93036` |
+| `compileall`, `node --check`, repository hygiene, `git diff --check` | ok / clean |
+
+**What CI runs:**
+
+- `full-test-suite`: the 938 tests above.
+- `memory-adversarial`: the 689 adversarial tests.
+- **None of the 41 browser scenarios runs in CI.** That includes the three F-9 tests and the UI–compiler date agreement test.
+
+### Remaining limitations (round 3)
+
+- **Recovering an unknown outcome is manual.** A conversation whose message matches an item still held after an unknown-outcome deletion cannot be sent until that deletion is repeated or the page is reloaded. That is the intended fail-closed cost.
+- **Local searches clear on arrival.** A local search whose result uses such an item is cleared when it arrives, with the generic Forget notice.
+- **Earlier limits still apply:**
+  - Forgets made outside the tab are not detected;
+  - the single-question date rule and the Memory panels' date displays are unchanged;
+  - the current message is not budgeted after quoting;
+  - browser tests run locally only;
+  - there are no live providers, and only Chromium was tested;
+  - the Security Gate is NOT PASSED.
+- **Browser CI.** Codex recommends executed browser evidence for future conversation UI changes, through a separate, always-starting required check in its own workflow PR. The round-1 proposal needs these changes first:
+  - pin the OS image, actions and dependencies;
+  - widen the path filters to include `store.py`, `claims.py`, `providers.py`, dependency files, shared fixtures and the workflow itself.
+
+  It does not block these runtime fixes.
