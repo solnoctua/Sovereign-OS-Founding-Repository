@@ -1,0 +1,42 @@
+{
+  "reviewer": "Independent delegated Codex frontend reviewer (separate review session; no cross-provider review claim)",
+  "date": "2026-12-01",
+  "subject": "Operational V1 conversation frontend, ADR-0011 and inherited ADR-0008 fences",
+  "base_commit": "a412d9371eb47e1c2d4c716959ec25c171db33e8",
+  "head_commit": "e0ee3a13f025c63796b86220ea3ea416ea576277",
+  "scope": "src/sovereign/static/app.js, index.html, style.css, render.js, vendor assets/manifest; browser tests; ADR-0011 vs ADR-0008. Source-only consideration of server streaming framing. No backend acceptance verdict, live provider call, sensitive data or persistent-conversation approval.",
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P1",
+      "title": "Interrupted-stream retry retains stale dependencies and lets forgotten text return",
+      "summary": "A stream start stores context on the turn even when generation subsequently fails. Retrying calls prepare without clearing that context; remember prefers it over the newly compiled plan. The new preview can therefore include record B while the turn still tracks only record A. If B is forgotten after dispatch but before a delayed start is parsed, purgeForgotten does not retire the sending turn. The late start and deltas are accepted without an immediate forgotten-item check, and a subsequent stream failure leaves B text visible in the interrupted reply and B context retained. This violates ADR-0008 in-flight Forget fences.",
+      "evidence": [
+        "src/sovereign/static/app.js:107-109: remember selects turn.context || turn.plan.",
+        "src/sovereign/static/app.js:170-178: prepare clears plan/request but preserves old context, then remember records stale dependencies.",
+        "src/sovereign/static/app.js:222-233: start assigns context and remembers without checking usesForgotten/scrubbing; later delta and error can display forgotten text.",
+        "src/sovereign/static/app.js:267-285: purgeForgotten relies on tracked used keys and reparses only review/blocked/preparing, not the missed sending turn.",
+        "Isolated Chromium harness using actual frontend functions: top-level work/conversation-review-harness/frontend_harness.py, run with the canonical directory as cwd.",
+        "Observed first interrupted attempt used record:A. Fresh retry preview included B but used remained [record:A]. After purgeForgotten([record:B]), turn remained sending and present. Delayed start(B), delta(FORGOTTEN B REAPPEARED), error left status interrupted, present true, reply FORGOTTEN B REAPPEARED, context [B], used [record:B]."
+      ],
+      "reproduction": "With canonical review-worktree directory as cwd, run the top-level work/venv/bin/python against top-level work/conversation-review-harness/frontend_harness.py. Harness loads the exact vendored scripts and app.js minus init into Chromium, stubs only drawing and transport, performs approve/start(A)/delta/error, prepare fresh plan(B), approve retry, purgeForgotten(B), delayed start(B)/delta/error. It invokes real prepare, remember, approve, streamReply, purgeForgotten and fences. Synthetic data only; no server port or provider.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [],
+      "independent_disposition": "pending"
+    }
+  ],
+  "checks": [
+    "PYTHONPATH=src work/venv/bin/python -m pytest -q tests/test_render_vendor.py tests/test_policy_invariants.py: 8 passed.",
+    "git diff --check: passed.",
+    "Isolated Chromium frontend retry/Forget harness: reproduced F-1.",
+    "Isolated Chromium renderer resource sample: 10,000 simple formulas / 40,000 chars produced 120,001 descendants in about 56 ms; no confirmed resource-bound defect.",
+    "Source review found no other confirmed XSS, live link/image, browser-storage, export authority or target-retargeting defect."
+  ],
+  "limitations": [
+    "Port 8765 reserved for parent full browser run; this reviewer did not independently run repository browser fixtures at initial head.",
+    "No npm registry re-fetch or external vulnerability audit performed. Local manifest hashes and package inventory tests passed; trust:false, strict:error, fresh macros and bounds inspected in source.",
+    "Security Gate remains NOT PASSED. Persistent conversation storage remains outside approved scope. Proposed ADR-0011 and founder approval are not ratified by this review."
+  ]
+}

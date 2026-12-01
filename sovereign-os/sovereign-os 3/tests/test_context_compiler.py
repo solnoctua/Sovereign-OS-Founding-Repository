@@ -22,7 +22,7 @@ def cloud(monkeypatch):
     """A configured, mocked cloud provider that records exactly what it receives."""
     seen = []
     monkeypatch.setattr(providers, "available", lambda: [{"id": "local", "ready": True}, {"id": "kimi", "ready": True}])
-    monkeypatch.setattr(providers, "generate", lambda p, m: seen.append((p, m)) or "Mocked answer")
+    monkeypatch.setattr(providers, "generate", lambda p, m, **kwargs: seen.append((p, m)) or "Mocked answer")
     return seen
 
 
@@ -361,7 +361,9 @@ def test_bundle_contract_shape(client, acceptance):
     plan = compile_(client, provider="kimi")
     assert set(plan) == {"policy_version", "question", "target", "retrieval", "included", "excluded", "budget",
                          "disclosure", "outbound", "context_token"}
-    assert plan["policy_version"] == context.POLICY_VERSION and plan["target"] == {"provider": "kimi", "boundary": "cloud"}
+    assert plan["policy_version"] == context.POLICY_VERSION
+    assert plan["target"] == {"provider": "kimi", "boundary": "cloud", "model": None,
+                              "profile": providers.resolve_profile("kimi")}
     assert set(plan["included"][0]) >= {"id", "type", "role", "reason", "content", "source_ids", "status", "support",
                                         "sensitivity", "relevance", "rank"}
     assert set(plan["excluded"][0]) >= {"id", "type", "reason", "reasons", "relevance"}

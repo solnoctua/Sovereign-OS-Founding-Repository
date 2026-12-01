@@ -358,7 +358,7 @@ def test_claims_are_never_sent_to_cloud(client,monkeypatch):
     act(client,c["id"],"approve")
     seen=[]
     monkeypatch.setattr(providers,"available",lambda:[{"id":"kimi","ready":True}])
-    monkeypatch.setattr(providers,"generate",lambda p,m:seen.append(m) or "ok")
+    monkeypatch.setattr(providers,"generate",lambda p,m, **kwargs:seen.append(m) or "ok")
     assert client.post("/api/ask",json={"question":"Q","provider":"kimi","source_ids":[c["id"]],"approve_cloud_disclosure":True}).status_code==422
     payload={"question":"Q","provider":"kimi","source_ids":[rec["id"]]}
     assert client.post("/api/ask",json={**payload,"approve_cloud_disclosure":True}).status_code==428 and not seen
@@ -372,7 +372,7 @@ def test_cloud_restrictions_intact_with_approved_claims(client,monkeypatch):
     act(client,c["id"],"approve")
     seen=[]
     monkeypatch.setattr(providers,"available",lambda:[{"id":"kimi","ready":True}])
-    monkeypatch.setattr(providers,"generate",lambda p,m:seen.append(m) or "ok")
+    monkeypatch.setattr(providers,"generate",lambda p,m, **kwargs:seen.append(m) or "ok")
     payload={"question":"Q","provider":"kimi","source_ids":[secret["id"]]}
     assert client.post("/api/ask",json=payload).status_code==403
     assert client.post("/api/ask",json={**payload,"approve_cloud_disclosure":True}).status_code==403

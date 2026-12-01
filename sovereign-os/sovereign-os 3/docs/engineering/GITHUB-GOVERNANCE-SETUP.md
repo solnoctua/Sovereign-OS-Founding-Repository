@@ -1,12 +1,18 @@
 # GitHub governance setup: separate agent identity and enforced review (founder decision D-F)
 
-**Status:** applied on 2026-10-27, except step 6 (in progress). The founder approved D-F in principle on 2026-10-22:
+**Status:** historical setup record with a current 2026-12-01 exception snapshot below. Steps describe the 2026-10-27 configuration; step 6 status is historical. The founder approved D-F in principle on 2026-10-22:
 - separate the coding agents' GitHub identity and credentials from the founder's account;
 - enforce human review and Code Owner requirements through effective GitHub rulesets.
 
 Only the founder changes accounts, permissions and repository settings. No agent has changed any of them. Writing these steps down enforces nothing. Only the verification commands below show what GitHub actually enforces.
 
-## Current state (verified through the REST API on 2026-10-27)
+## Current snapshot — 2026-12-01
+
+The repository is **public**. Ruleset `25374786` is active and retains PR/review/check rules, but the live response includes `actor_type: RepositoryRole`, `actor_id: 5`, `bypass_mode: always`. The 2026-10-27 no-bypass claim below is historical, not the present enforcement state. PR #26's merge commit explicitly authorized a **one-time** review-rule bypass; a persistent role bypass is broader. The founder must reconcile or remove it and verify effective rules. Agents change no settings and make no private pushes.
+
+PR #21 merged (`3740119`), PR #13 merged proposal text (`ab93036`), and PR #26 merged (`f8457a4`). PR #12 remains a candidate. A live identity check is still required before any authorized agent push; a prior session's identity is not proof for this one. Only read-only GitHub inspection and local branches are used in this reconciliation.
+
+## Historical state (verified through the REST API on 2026-10-27)
 
 **Identities.**
 - Coding agents act as `owlbuilder`, the account connected at <https://claude.ai/connect-github> (`GET /user` in a Claude Code session). It has Write access, without Maintain or Admin, and cannot bypass the ruleset.
@@ -50,8 +56,8 @@ Steps 1–5 are done. They stay here as the record of what was set up, in order.
 6. **Re-open the founder-authored PRs under the agent identity. In progress.** `solnoctua` cannot approve PRs that `solnoctua` authored. `owlbuilder` opens a new PR from each existing branch, with the same commits and no rewrite. The old PR is closed with a link to its replacement once the founder authorizes it.
    - #9 was replaced by #18 (merged 2026-10-27), and #8 by #19 (merged 2026-10-31). GitHub shows #9 and #8 as merged too, because their head commits reached `main`.
    - #10 was replaced by #20 (merged 2026-11-02). GitHub shows #10 as merged too.
-   - #11 is replaced by #21 (opened 2026-11-02; a candidate, not merged).
-   - Still authored by `solnoctua` on 2026-11-02: #11, #12 and #13. #7 is closed.
+   - Historical November 2 status: #11 was replaced by candidate #21; #21 subsequently merged on November 3 (`3740119`).
+   - Historical November 2 author snapshot: #11, #12 and #13 were authored by `solnoctua`. #7 was closed; current merge status is recorded above.
    - Rejected: a temporary bypass for `solnoctua`, which is recorded but weakens the gate; merging those PRs before the ruleset applied, which would have left them unenforced.
 
 ## Verification
@@ -68,3 +74,13 @@ Steps 1–5 are done. They stay here as the record of what was set up, in order.
 ## Before D-F (verified through the REST API on 2026-10-22)
 
 Claude Code sessions acted as `solnoctua`, the founder's own account, which was also the author of every open PR and the only code owner. Ruleset `25374786` required a pull request, resolved threads, both strict checks and blocked force-push and deletion. It required no approving review and no Code Owner review, left stale-approval dismissal and last-push approval off, and allowed all three merge methods. Nothing in GitHub distinguished an agent's merge from the founder's.
+
+## Publication checkpoint — 2026-12-01 reconciliation
+
+Fresh connector inspection confirmed public visibility, `main` at `f8457a4`, the required review/check rules and the persistent always-bypass RepositoryRole actor_id 5. This session's connector identifies as `solnoctua`; the local HTTPS helper supplied no usable agent identity. A read-only default SSH authentication check also identified `solnoctua`, so it is not an alternative agent publication path. The historical “done” entries above are not proof that this session uses `owlbuilder`.
+
+The founder has authorized committing/publishing this reconciliation through the established process. Prepare reviewed commits and a draft PR, then publish as `owlbuilder`; do not substitute founder credentials or treat Git author metadata as authenticated identity. No settings change, new bypass or merge is authorized. [Current inventory and report](REPOSITORY-RECONCILIATION-2026-12-01.md).
+
+### Subsequent founder instruction
+
+On 2026-12-01 the founder explicitly authorized using `solnoctua` temporarily to publish this workstream, and prohibited final merges. This is a session-scoped publication exception to D-F, not a new default identity, settings change, CI/review waiver or permission to use the ruleset bypass for a merge. Founder-authored PR approval limitations remain unresolved before any future merge. The earlier identity block is resolved for this publication only. No setting or bypass was changed or exercised to merge.

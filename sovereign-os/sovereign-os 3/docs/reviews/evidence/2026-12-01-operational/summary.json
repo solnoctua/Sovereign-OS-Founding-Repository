@@ -1,0 +1,466 @@
+{
+  "date": "2026-12-01",
+  "author": "Reconciliation builder evidence index; not a reviewer-owned finding or independent acceptance",
+  "source_candidate": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+  "source_build_digest": "6bf9793f1cd5a5583fa2643ed6be89ecfe3ce4b1e4ac5c2bccb9c70310ac848a",
+  "operational_tests": {
+    "full_suite": 1118,
+    "includes_browser": true,
+    "adversarial_separate_run": 689,
+    "warning": "one Starlette TestClient deprecation warning"
+  },
+  "reconciliation_checks": {
+    "backend_suite": 1040,
+    "browser_suite": "not rerun against occupied8765; operational78 browser tests and independent frontend probes remain prior evidence",
+    "note": "Final candidate checks and exact-head independent review are separate, in the reconciliation handoff. No live API calls or private database access.",
+    "adversarial_plus_registry_vendor": 702,
+    "adversarial_count_within_combined": 689,
+    "compileall": "passed src/tests/evaluation",
+    "active_document_link_targets": "passed",
+    "archive_provenance": "20 blobs byte-identical to source commit",
+    "credential_pattern_scan": "no matches in159 changed/new files; not a full historical certification"
+  },
+  "live_connectivity": {
+    "openai": {
+      "current": "working_user_confirmed",
+      "assistant_observed": "two authentication/permission failures",
+      "successful_model": null,
+      "user_confirmation_date": "2026-12-01"
+    },
+    "anthropic": {
+      "current": "one authorized synthetic success",
+      "model": "claude-sonnet-5-5",
+      "input_tokens": 584,
+      "output_tokens": 18
+    },
+    "kimi": {
+      "current": "one authorized synthetic success",
+      "model": "kimi-k3.1-pro",
+      "input_tokens": 475,
+      "output_tokens": 32,
+      "limitation": "single-turn only"
+    },
+    "authorized_total_usd": 1,
+    "reserved_usd": 0.6,
+    "actual_billed_usd": null,
+    "assistant_requests": 4,
+    "remaining_test_authorization": false
+  },
+  "ui_candidate": {
+    "branch": "codex/generative-ui-model-registry",
+    "sha": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+    "reviewed_source": "87521814db6ca2774d13280ec450a40b9bf1a579",
+    "joined_core": "2cf2dc1d7d43ce1f424a6d784a55675a536da3d7",
+    "reported_tests": {
+      "backend": 1054,
+      "browser": 108,
+      "native": 6
+    },
+    "independent_review": "CONDITIONAL PASS for isolated synthetic acceptance, exact-head attestation; later core join separately reviewed",
+    "evidence_index": "ui-handoff.json",
+    "live_tests": 0
+  },
+  "builder_proof": {
+    "C": "bfaa19e049d3b9029f414c21ef12b60b8e786ef1",
+    "D2": "14d5c6c6d203dcf747c452e736966fa0ab109a08",
+    "status": "READY_FOR_FOUNDER, not accepted or integrated",
+    "A": "decision hold",
+    "B": "blocked on A",
+    "D": "cancelled original contract retained",
+    "native_tests": 29,
+    "independent_delta_probes": 6,
+    "autonomous_adapter": "blocked"
+  },
+  "symphony": {
+    "baseline": "be10a1b79df723d6d7612b5651c8522704dafb2e",
+    "repair": "a0030ed1c585ae6f1ebde332c4324806fa62b01f",
+    "independent_tests": "64 passed,1 excluded; full upstream make target unavailable",
+    "adopted": false
+  },
+  "artifacts": [
+    {
+      "name": "2026-11-05-pr24-round4-findings.json",
+      "sha256": "87811dba85a4d9d2fa6c12a2566cd78fb66c95e3a598159e6d2a34b401daf0e9",
+      "bytes": 20516,
+      "source_group": "original-builder1-review-history",
+      "publication": "hash index only; original retained locally, not edited or republished",
+      "head_commit": "9c2715b783ae5c9545c1f5002cfd02742043c807",
+      "base_commit": "374011976b210f8624d1155e13e5e244bba2c0b6",
+      "verdict": "FAIL",
+      "reviewer": "Codex; independent review session for founder solgarcia-atance; not owlbuilder",
+      "subject": "PR #24, independent Tier 2 revision-4 delta audit"
+    },
+    {
+      "name": "2026-11-05-pr24-round4-report.md",
+      "sha256": "4133671251c1219bca32a38e2493b83a9cc32726e4344418bd182bf958e1a480",
+      "bytes": 17584,
+      "source_group": "original-builder1-review-history",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "pr24-round4-review-evidence.zip",
+      "sha256": "a181c3af97805a9728b7ebd8c8f54543310403aa83f8cc8d74d161c8d375a7cb",
+      "bytes": 6397143,
+      "source_group": "original-builder1-review-history",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "2026-11-03-pr24-findings.json",
+      "sha256": "4c9ac059aa846fed5ebe27703e2639ef24603cee22b59282f19b49db02195eed",
+      "bytes": 20800,
+      "source_group": "original-builder1-review-history",
+      "publication": "hash index only; original retained locally, not edited or republished",
+      "head_commit": "ed7776d26fbcdf147e60e642f43c87c4eec2b3ba",
+      "base_commit": "99f302637d95f3d78cdd26a9f75d7a8ca336be99",
+      "verdict": "FAIL",
+      "reviewer": "Codex independent Tier 2 reviewer; operator: solnoctua; separate session from owlbuilder",
+      "subject": "PR #24 \u2014 Builder 1 specification"
+    },
+    {
+      "name": "2026-11-03-pr24-review.md",
+      "sha256": "72e4cccbeb6e4d1b36c56b55ad13fae1af4df4efa4fef7ebb1f98ff4ada8fadc",
+      "bytes": 37162,
+      "source_group": "original-builder1-review-history",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "2026-11-03-pr24-round2-findings.json",
+      "sha256": "f68057a2fb12ede5f58905f97f52e021a84d841245538ca4bee9ff12ea0490ee",
+      "bytes": 19694,
+      "source_group": "original-builder1-review-history",
+      "publication": "hash index only; original retained locally, not edited or republished",
+      "head_commit": "a03c5245e3adfa092a033d80050e3eba2ac10b41",
+      "base_commit": "374011976b210f8624d1155e13e5e244bba2c0b6",
+      "verdict": "FAIL",
+      "reviewer": "Codex independent Tier 2 reviewer; operator: solnoctua; separate from owlbuilder",
+      "subject": "PR #24 \u2014 Builder 1 independent round-2 re-audit"
+    },
+    {
+      "name": "2026-11-03-pr24-round2-review.md",
+      "sha256": "4049dc41ade5f4a7494571ca0d20b77082e6562105ec1bf7569f1a9bdd94b0b7",
+      "bytes": 20358,
+      "source_group": "original-builder1-review-history",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "2026-11-03-pr24-round3-findings.json",
+      "sha256": "93d8c747bcafc25dc37d84ce5ec5a9d3dd91087806b1154ab495daba35aeaba0",
+      "bytes": 24359,
+      "source_group": "original-builder1-review-history",
+      "publication": "hash index only; original retained locally, not edited or republished",
+      "head_commit": "5304b5b37371c926e69415b8094a505f83c97cde",
+      "base_commit": "374011976b210f8624d1155e13e5e244bba2c0b6",
+      "verdict": "FAIL",
+      "reviewer": "Codex independent Tier 2 reviewer; operator: solnoctua; separate from owlbuilder",
+      "subject": "PR #24 \u2014 final independent revision-3 specification audit"
+    },
+    {
+      "name": "2026-11-03-pr24-round3-report.md",
+      "sha256": "6fed0386382fd7f42272727ef078f5f37f9dc40a34ebf6a9abd025485811c2d1",
+      "bytes": 21209,
+      "source_group": "original-builder1-review-history",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "benchmark-run-template.json",
+      "sha256": "4cf5652cba2eb0d11f36340484664979b02983bb70c1dc2fc8d91f0701e00e2a",
+      "bytes": 8289,
+      "source_group": "original-builder1-review-history",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "LIVE-CONNECTION-RESULTS.json",
+      "sha256": "e4adfaaf8d45f21e24fb73f176f8b259a6a270608d68b41bdb38339a567a5925",
+      "bytes": 3763,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "adversarial-tests-d59c1c8.log",
+      "sha256": "90c0e5bcbf56ec78051523bb5f85dd34f78b3bf2370d7ae18dbbfdee1b0b576b",
+      "bytes": 1392,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "full-tests-d59c1c8.log",
+      "sha256": "e12e0318dac105b9db32bc5bb6aa5663f254ecc7f611af6cb6c6ae62d0f0b937",
+      "bytes": 1884,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "C-envelope.json",
+      "sha256": "bb45d55a0e124cee79364d58efc83513c2dc7db77705b4166dff0e14c4393e0d",
+      "bytes": 166,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/builder/C-envelope.json",
+      "verdict": "PASS",
+      "reviewer": "codex:/root/builder_review"
+    },
+    {
+      "name": "C-report.json",
+      "sha256": "377880f49a85fad6668474a39fb7340c063d5c1b2701977ce8b9164b47a43e87",
+      "bytes": 1259,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/builder/C-report.json",
+      "head_commit": "bfaa19e049d3b9029f414c21ef12b60b8e786ef1",
+      "base_commit": "795b27f55d9bc1442284d384b01007bd7f53c093",
+      "verdict": "PASS",
+      "reviewer": "codex:/root/builder_review",
+      "subject": "Actual synthetic task C"
+    },
+    {
+      "name": "D2-envelope.json",
+      "sha256": "11c6679af8b49df2f3822f828ae3d1e94b838b1dd77ca911936209b3072b8b4e",
+      "bytes": 166,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/builder/D2-envelope.json",
+      "verdict": "PASS",
+      "reviewer": "codex:/root/builder_review"
+    },
+    {
+      "name": "D2-report.json",
+      "sha256": "ffe953411183ef38c54cdaef6308046af997307fa979734dad5eb1a479db32c6",
+      "bytes": 1205,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/builder/D2-report.json",
+      "head_commit": "14d5c6c6d203dcf747c452e736966fa0ab109a08",
+      "base_commit": "28797f2411dddc6d5c66e12db3d55c70ac916296",
+      "verdict": "PASS",
+      "reviewer": "codex:/root/builder_review",
+      "subject": "Actual synthetic task D2"
+    },
+    {
+      "name": "builder-8bb18b3-envelope.json",
+      "sha256": "d61dc937494b978c28ed11dbbc26e74bf31643b6c2ad27df380c371a41d57c13",
+      "bytes": 4673,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/builder/builder-8bb18b3-envelope.json",
+      "verdict": "CHANGES_REQUIRED",
+      "reviewer": "codex:/root/builder_review"
+    },
+    {
+      "name": "builder-8bb18b3-report.json",
+      "sha256": "4da030f400824240422aead9b6a064f49abceef6ffe0cd0a37e96449ba5c30da",
+      "bytes": 12603,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished",
+      "head_commit": "8bb18b3923a91935f1b900a6981a6b26031b3080",
+      "base_commit": "a412d9371eb47e1c2d4c716959ec25c171db33e8",
+      "verdict": "FAIL",
+      "reviewer": "codex:/root/builder_review",
+      "subject": "Tier 2 bounded Builder proof implementation"
+    },
+    {
+      "name": "builder-d59c1c8-delta-runtime-reviewer.SHA256SUMS.txt",
+      "sha256": "2637eff056fc8ba2d3fea2064f540f0f7b80d193cad50072b3357de4980fda50",
+      "bytes": 218,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "builder-d59c1c8-delta-runtime-reviewer.json",
+      "sha256": "756e761c48e358e79d2128f87025e3bd43cba3051f9d201e47a02d4cdaae1776",
+      "bytes": 3164,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/builder/builder-d59c1c8-delta-runtime-reviewer.json",
+      "head_commit": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+      "base_commit": "8bb18b3923a91935f1b900a6981a6b26031b3080",
+      "verdict": "PASS",
+      "reviewer": "Independent Codex runtime_review session, reassigned Builder delta audit; not a Builder implementation session",
+      "subject": "Independent final-head Builder F-1/F-2 remediation delta audit"
+    },
+    {
+      "name": "builder-d59c1c8-delta-runtime-reviewer.md",
+      "sha256": "568b49a26dbfabd25859b77a931cb23b41bef2495d5e64d76abf0d4a5ffb1862",
+      "bytes": 2534,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "d59c1c8-browser-checks.log",
+      "sha256": "785c72588c655c5c9235838313b6ad53f4eec569769e1a041299c4541b5a2ae5",
+      "bytes": 99,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "d59c1c8-frontend-final-findings.json",
+      "sha256": "4fcd0cc5a6e2c53c71e9863489083b0defec1264707f3cab9b82a4a63c74e94f",
+      "bytes": 7161,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/conversation/d59c1c8-frontend-final-findings.json",
+      "head_commit": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+      "base_commit": "a412d9371eb47e1c2d4c716959ec25c171db33e8",
+      "verdict": "PASS",
+      "reviewer": "Independent delegated Codex frontend reviewer (separate review session; no cross-provider review claim)",
+      "subject": "Final exact-head independent frontend review and F-1 repair disposition"
+    },
+    {
+      "name": "d59c1c8-protocol-checks.json",
+      "sha256": "741316efe4c432b57dc8da66d614d35c94015ef0ece34dd2fd2eb7bebd77ca8a",
+      "bytes": 2392,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/conversation/d59c1c8-protocol-checks.json"
+    },
+    {
+      "name": "d59c1c8-reproduction.json",
+      "sha256": "91a5aa806a9085d0fdbf1c72d0dc1cb461a1fb72758bdce5da5e259500f20c37",
+      "bytes": 511,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/conversation/d59c1c8-reproduction.json"
+    },
+    {
+      "name": "e0ee3a1-frontend-findings.json",
+      "sha256": "5ed4ef4662d3a8e8d6e3e46c29b701d6d95b5b5685bf23bafdd16b77af75361a",
+      "bytes": 4415,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/conversation/e0ee3a1-frontend-findings.json",
+      "head_commit": "e0ee3a13f025c63796b86220ea3ea416ea576277",
+      "base_commit": "a412d9371eb47e1c2d4c716959ec25c171db33e8",
+      "verdict": "FAIL",
+      "reviewer": "Independent delegated Codex frontend reviewer (separate review session; no cross-provider review claim)",
+      "subject": "Operational V1 conversation frontend, ADR-0011 and inherited ADR-0008 fences"
+    },
+    {
+      "name": "e0ee3a1-reproduction.json",
+      "sha256": "233c6be83d3fc2074874ef5ea938ecdbec6317b903a8230777902b27b1aba48e",
+      "bytes": 552,
+      "source_group": "operational-v1",
+      "publication": "original copied unchanged",
+      "repository_path": "docs/reviews/evidence/2026-12-01-operational/conversation/e0ee3a1-reproduction.json"
+    },
+    {
+      "name": "8bb18b3-runtime-SHA256SUMS.txt",
+      "sha256": "caad5cce3e5c7150529bb4244c89d1f9d7a4961e890e61fbb3a8969ed5635f04",
+      "bytes": 380,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "8bb18b3-runtime-findings.json",
+      "sha256": "5c61318c0e6f55346acd988af799ed20a53cbfed360731f4dc32209fac69e751",
+      "bytes": 5245,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished",
+      "head_commit": "8bb18b3923a91935f1b900a6981a6b26031b3080",
+      "base_commit": "a412d9371eb47e1c2d4c716959ec25c171db33e8",
+      "verdict": "FAIL",
+      "reviewer": "Independent Codex runtime_review reviewer session; implementation not modified",
+      "subject": "Operational v1 runtime/provider/local-launcher Tier 2 audit"
+    },
+    {
+      "name": "8bb18b3-runtime-probe-results.txt",
+      "sha256": "44b2d7b870f4dfa47229074e74305c060f6dc014367d08f073a8c439e80b7406",
+      "bytes": 7084,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "8bb18b3-runtime-probes.py",
+      "sha256": "f717afce537e23480f4c10a4a04377b097f7654992c036caa39e0f946f1619a4",
+      "bytes": 5856,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "8bb18b3-runtime-review.md",
+      "sha256": "c4d31d758d4b141ddca32a1b161085e1f48c7780b2f20c78b13bd0854f06c665",
+      "bytes": 6772,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "d59c1c8-runtime-SHA256SUMS.txt",
+      "sha256": "2a8105b0128ed3a0b846ef83ca769e47df87bb954564a880c7ca06df60d7e26c",
+      "bytes": 691,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "d59c1c8-runtime-builder-delta-probes.py",
+      "sha256": "ff33360ec9a2c3d8b6b9366b72a88b1ffa6d40ff7861774ce7540b984e97aff3",
+      "bytes": 6716,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "d59c1c8-runtime-check-results.json",
+      "sha256": "31348dcbbd0ef885fa678b2764593edc8b40368087102633a015036ef8c9c7f6",
+      "bytes": 3874,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "d59c1c8-runtime-checks.txt",
+      "sha256": "8239338ce9cd116da61559dc15cac1792d1d75cd9dfe1807fdad7293466d1535",
+      "bytes": 3259,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "d59c1c8-runtime-findings.json",
+      "sha256": "f1064a7320445af957aaa7270dd368a8fa2fdf7e3b009ac214ab363f3084a385",
+      "bytes": 5917,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished",
+      "head_commit": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+      "base_commit": "8bb18b3923a91935f1b900a6981a6b26031b3080",
+      "verdict": "PASS",
+      "reviewer": "Independent Codex runtime_review session; no implementation edits",
+      "subject": "Final integrated runtime/provider/launcher delta audit"
+    },
+    {
+      "name": "d59c1c8-runtime-integration-probe.py",
+      "sha256": "84590a23f58d04d01384e67e92bbf4e7fc55a98af29123b261429168b8f1db4f",
+      "bytes": 5416,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "d59c1c8-runtime-review.md",
+      "sha256": "54cce608f29fe64aa5277949a9a87a00b3a19c131dbbb8d63e01d4c1c11fc126",
+      "bytes": 3217,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    },
+    {
+      "name": "d59c1c8-runtime-wheel-result.json",
+      "sha256": "7fa105cdf2bca5d2bba072abbf043279c2ec60c10113d654cf7a03d01fdd0b7d",
+      "bytes": 261,
+      "source_group": "operational-v1",
+      "publication": "hash index only; original retained locally, not edited or republished"
+    }
+  ],
+  "limits": [
+    "Original reviewer artifacts are never rewritten. A hash-only entry preserves attribution and lookup without publishing personal local paths.",
+    "A filename/hash alone does not authenticate reviewer ownership; independent operational import remains a trusted-operator procedure.",
+    "Model and usage identifiers describe observations, not current universal provider availability.",
+    "Security Gate remains NOT PASSED; Constitution and proposed ADRs are not ratified.",
+    "No runtime ledger, personal database, credentials or screenshots are copied into this evidence directory."
+  ],
+  "ui_previous_handoff": {
+    "branch": "codex/generative-ui-model-registry",
+    "sha": "2ed535797ad345d20ba0b9da9c0899960d8ffa4c",
+    "reported_tests": {
+      "backend": 1047,
+      "browser": 95,
+      "node": 6
+    },
+    "review": "conditional earlier review; no final-head PASS; not integrated",
+    "coordination_update": "Previous tested handoff only. Owner subsequently reported user-authorized further consolidation; new handoff/tests/exact-head review awaited. No integration or merge.",
+    "status": "historical first handoff, superseded by b8d3ddc"
+  },
+  "launcher_ci": "launcher-ci.json"
+}

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from importlib.resources import files
 import json
+import asyncio
 import os
 import sqlite3
 from pathlib import Path
@@ -10,7 +11,8 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -80,7 +82,7 @@ class HistoryMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: Text = Field(min_length=1, max_length=context.CONVERSATION.max_message_chars)
     # A reply names the cloud provider that wrote it; the person's own messages name none (checked by the compiler).
-    provider: Literal["kimi", "openai"] | None = None
+    provider: Literal["kimi", "openai", "anthropic"] | None = None
 
 
 class ConversationIn(BaseModel):
@@ -94,7 +96,9 @@ class CompileIn(BaseModel):
     # extra="forbid": a client cannot smuggle context, roles, authority or messages into a request.
     model_config = ConfigDict(extra="forbid")
     question: Text = Field(min_length=1, max_length=2000)
-    provider: Literal["local", "kimi", "openai"] = "local"
+    provider: Literal["local", "kimi", "openai", "anthropic"] = "local"
+    model: str | None = Field(default=None, min_length=1, max_length=128)
+    stream: bool = False
     # Pinned evidence: high-priority candidates that still pass every compiler policy.
     source_ids: list[Text] = Field(default_factory=list, max_length=8)
     # Present only for a conversation turn (ADR-0008). Absent, the request is ADR-0004's single question, unchanged.
@@ -136,7 +140,16 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 return JSONResponse({"detail": "Content-Length required"}, status_code=411)
             if int(length) > store.MAX_BACKUP_BYTES + 4096:   # room for the restore wrapper only
                 return JSONResponse({"detail": "Backup exceeds the V0 single-file size limit"}, status_code=413)
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; connect-src 'self'; "
+            "img-src 'none'; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+            "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    app.mount("/assets", StaticFiles(directory=str(files("sovereign").joinpath("static"))), name="assets")
 
     @app.get("/", response_class=HTMLResponse)
     def home():
@@ -155,11 +168,19 @@ def create_app(db_path: str | None = None) -> FastAPI:
     @app.get("/api/status")
     def status():
         # `conversation`: the bounds a client must respect when it sends earlier turns (ADR-0008); nothing is stored.
-        return {"mode": "prototype", "local": True, "providers": providers.available(),
+        return {"mode": "prototype", "local": True, "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
+                "providers": providers.available(),
                 "conversation": {"policy_version": context.CONVERSATION.version,
                                  "max_message_chars": context.CONVERSATION.max_message_chars,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
+
+    @app.get("/api/health")
+    def health():
+        # A tiny local read verifies the configured disposable database is accessible.
+        vault.search("", 1)
+        return {"status": "ok", "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
+                "security_gate": "NOT PASSED"}
 
     @app.get("/api/memories")
     def list_memories(q: str = ""):
@@ -309,7 +330,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def compiled(body: CompileIn, previewed: bool = False):
         history = None if body.conversation is None else [m.model_dump() for m in body.conversation.history]
         try:
-            return context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history)
+            profile = providers.resolve_profile(body.provider, body.model, body.stream)
+            bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history)
+            wire = providers.payload(profile, [dict(m) for m in bundle.messages]) if profile else None
+            return context.bind_provider(bundle, profile, wire)
         except context.PinnedSourceForgotten as exc:
             # After a preview, a pin forgotten since then means the approved plan no longer holds.
             raise HTTPException(409 if previewed else 422, context.CHANGED if previewed else str(exc))
@@ -355,23 +379,54 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                      "plan: context_token is required for cloud requests.")
         if question.context_token != bundle.context_token:
             raise HTTPException(409, context.CHANGED)   # no provider call: the plan the human approved no longer holds
-        try:
-            # The provider receives the approved bundle's messages and nothing else; its reply is returned as text
-            # and never written to memory.
-            answer = providers.generate(question.provider, [dict(m) for m in bundle.messages])
-        except Exception as exc:
-            # Never expose provider exceptions, request bodies, or secret-bearing error objects to browser.
-            raise HTTPException(502, "The model request failed. Check server logs/configuration.") from None
-        # A reply with an unpaired surrogate would fail when the response is encoded, after the disclosure; replace
-        # such code units so the reply returns intact and can be sent back as valid history (F-2).
-        answer = answer.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
-        disclosed = {"provider": question.provider, "question_included": True,
+        disclosed = {"provider": question.provider, "model": bundle.provider_profile["model"], "question_included": True,
                      "items": [{"id": i.candidate.id, "type": i.candidate.type, "role": i.role} for i in bundle.included]}
         if bundle.conversation is not None:
             disclosed["earlier_messages"] = bundle.conversation["sent_messages"]
-        return {"answer": answer, "provider": question.provider, "sources": evidence, "cloud_disclosure": True,
-                "context": bundle.describe(), "receipt": bundle.receipt(transmitted=True).describe(),
-                "disclosed": disclosed}
+        common = {"provider": question.provider, "model": bundle.provider_profile["model"], "sources": evidence,
+                  "cloud_disclosure": True, "context": bundle.describe(),
+                  "receipt": bundle.receipt(transmitted=True).describe(), "disclosed": disclosed}
+        try:
+            # The single reviewed dispatch receives exactly the approved messages and execution profile.
+            result = providers.generate(question.provider, [dict(m) for m in bundle.messages],
+                                        profile=bundle.provider_profile, stream=question.stream)
+        except providers.ProviderError as exc:
+            raise HTTPException(502, {"code": exc.code, "message": str(exc)}) from None
+        except Exception:
+            raise HTTPException(502, "The model request failed. Review provider configuration.") from None
+        if question.stream:
+            async def events():
+                # A start receipt means approved/attempted disclosure, not successful generation. Only done
+                # may enter history. The browser abort cancels this iterator and closes the upstream socket.
+                try:
+                    yield json.dumps({"type": "start", **common, "receipt": bundle.receipt(transmitted=False).describe(),
+                                      "disclosure_status": "approved_not_confirmed"}) + "\n"
+                    completed = None
+                    async for event in result:
+                        if completed is not None:
+                            raise providers.ProviderError("protocol")
+                        if event["type"] == "done":
+                            completed = {**event, "receipt": bundle.receipt(transmitted=True).describe(),
+                                         "disclosure_status": "transmitted"}
+                        else:
+                            yield json.dumps(event) + "\n"
+                    if completed is None:
+                        raise providers.ProviderError("incomplete")
+                    # Only publish completion after upstream iteration and resource cleanup succeeded.
+                    yield json.dumps(completed) + "\n"
+                except asyncio.CancelledError:
+                    raise
+                except providers.ProviderError as exc:
+                    yield json.dumps({**exc.event(), "disclosure_status": "unknown"}) + "\n"
+                except Exception:
+                    yield json.dumps({**providers.ProviderError("unavailable").event(), "disclosure_status": "unknown"}) + "\n"
+                finally:
+                    await result.aclose()
+            return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+        # Legacy non-stream callers keep their JSON response. Test doubles may return a plain string.
+        answer = result.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+        metadata = getattr(result, "metadata", {})
+        return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}}
 
     return app
 

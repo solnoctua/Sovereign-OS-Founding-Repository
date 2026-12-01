@@ -243,7 +243,7 @@ def test_sensitive_evidence_cannot_become_cloud_disclosable(tmp_path, monkeypatc
     db.close()
     seen = []
     monkeypatch.setattr(providers, "available", lambda: [{"id": "kimi", "ready": True}])
-    monkeypatch.setattr(providers, "generate", lambda p, m: seen.append(m) or "ok")
+    monkeypatch.setattr(providers, "generate", lambda p, m, **kwargs: seen.append(m) or "ok")
     resp = client.post("/api/ask", json={"question": "Q", "provider": "kimi", "source_ids": [secret["id"]], "approve_cloud_disclosure": True})
     assert resp.status_code in (403, 422) and not seen
 

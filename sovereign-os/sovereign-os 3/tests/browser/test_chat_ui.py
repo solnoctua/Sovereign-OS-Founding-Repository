@@ -35,10 +35,12 @@ class Gate:
     """Holds the next call at one point until the test releases it (one-shot), to order asynchronous events."""
     def __init__(self):
         self._armed, self.entered, self._release = False, threading.Event(), threading.Event()
+        self.resumed = threading.Event()
 
     def arm(self):
         self._armed = True
         self.entered.clear()
+        self.resumed.clear()
         self._release.clear()
 
     def pause(self):
@@ -46,6 +48,7 @@ class Gate:
             self._armed = False
             self.entered.set()
             assert self._release.wait(30), "gate never released"
+            self.resumed.set()
 
     def release(self):
         self._release.set()
@@ -55,7 +58,7 @@ def fake_generate(calls, gate):
     """A recording provider whose replies carry content forward the way a real model can: it quotes the record
     labelled E1 when one is in the context, and repeats the first line of its previous reply, so a later reply can
     contain a record's text without that record being in its own context (the F-1 dependency chain)."""
-    def generate(provider, messages):
+    def generate(provider, messages, **kwargs):
         calls.append({"provider": provider, "messages": messages})
         gate.pause()
         quoted = _E1.search(messages[-1]["content"])
@@ -293,8 +296,8 @@ def test_a_reply_in_flight_when_its_chain_is_forgotten_never_appears(page, serve
     card.get_by_role("button", name="Approve & send").click()
     assert gate.entered.wait(10)                                              # transmitted; the reply is held
     forget(page, "Lantern stores readings in SQLite")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator("#messages")).not_to_contain_text("Reply 2 from")     # the late reply stays discarded
     expect(page.locator("#messages")).not_to_contain_text(STORAGE)
@@ -368,8 +371,8 @@ def test_a_regeneration_completing_after_invalidation_does_not_reintroduce_conte
     card.get_by_role("button", name="Approve & send").click()
     assert gate.entered.wait(10)
     forget(page, "Lantern stores readings in SQLite")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     for gone in ("Reply 1 from", "Reply 2 from", STORAGE):
         expect(page.locator("#messages")).not_to_contain_text(gone)
@@ -386,8 +389,8 @@ def test_deleting_a_conversation_during_a_pending_reply_keeps_it_deleted(page, s
     page.once("dialog", lambda dialog: dialog.accept())
     page.locator(".chat-item").first.locator(".chat-delete").click()
     expect(page.locator(".chat-item")).to_have_count(0)
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator(".chat-item")).to_have_count(0)
     expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
@@ -404,8 +407,8 @@ def test_out_of_order_completions_land_in_their_own_conversations(page, server):
     page.click("#new-chat")
     say(page, "Harbor sync interval", "local")                               # completes first
     expect(page.locator(".msg.local")).to_contain_text("Harbor syncs every 5 minutes.")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")    # not in the conversation on screen
     page.locator(".chat-open", has_text="How does Lantern").click()
@@ -691,8 +694,8 @@ def test_f4_any_restore_drops_a_reply_still_in_flight(page, server):
     assert gate.entered.wait(10)
     restore(page, server["app"].state.vault.export())                       # a restore that deletes nothing
     expect(page.locator("#capture-status")).to_contain_text("Restored")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     page.click("button[data-view=chat]")
     expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
@@ -707,8 +710,8 @@ def test_f4_a_restore_drops_a_local_search_still_in_flight(page, server):
     assert gate.entered.wait(10)
     restore(page, server["app"].state.vault.export())
     expect(page.locator("#capture-status")).to_contain_text("Restored")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     page.click("button[data-view=chat]")
     expect(page.locator(".msg.local")).to_have_count(0)
@@ -793,8 +796,8 @@ def test_f5_a_late_local_result_cannot_bring_back_a_deleted_claim(page, server):
     say(page, "Azimuth", "local")
     assert gate.entered.wait(10)                                              # compiled while the claim existed
     delete_claim(page, EXCLUDED_CLAIM)
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator(".msg.local")).to_be_visible()
     expect(page.locator("#messages")).not_to_contain_text("EXCLUDED_LOCAL_751")
@@ -812,8 +815,8 @@ def test_f5_a_late_cloud_reply_cannot_recache_a_forgotten_excluded_record(page, 
     assert gate.entered.wait(10)
     forget(page, "SENSITIVE_EXCL_552")
     assert "SENSITIVE_EXCL_552" not in held_state(page)                      # not even in the approved preview kept
-    with page.expect_response("**/api/ask"):                                 # while the request is in flight
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from kimi.")   # kept: it never used it
     expect(page.locator("#messages")).not_to_contain_text("SENSITIVE_EXCL_552")
@@ -876,8 +879,8 @@ def test_f6_a_kept_first_message_keeps_its_title_and_a_late_reply_cannot_restore
     page.locator(".msg.review").get_by_role("button", name="Approve & send").click()
     assert gate.entered.wait(10)
     forget(page, "Lantern battery lasts about 14 days")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator("#chat-title")).to_have_text("Conversation cleared")
     expect(page.locator("#chat-list")).not_to_contain_text("Lantern battery")
@@ -1001,3 +1004,273 @@ def test_f9_an_uncertain_forget_of_a_used_record_clears_and_offers_nothing_that_
     expect(page.locator(".msg.failed")).to_contain_text("still holds")
     expect(page.locator(".msg.review")).to_have_count(0)
     assert STORAGE not in held_state(page) and len(calls) == 1
+
+
+# --- Post-merge corrections (automated Codex review of a939e2e, 2026-12-01) ------------------------------------
+# PM-1: a vault change whose success response cannot be read is an unknown outcome, never an empty success.
+# PM-2: a failed regeneration cannot be retried once the conversation has moved on.
+
+UNREADABLE = {"empty": "", "truncated": '{"records_forgotten": 1, "record_ids": ["', "not json": "<html>gateway</html>"}
+
+
+def unreadable(body):
+    """Let a mutation really reach the server (and commit), then deliver a success status with a broken body."""
+    def handle(route):
+        if route.request.method not in ("DELETE", "POST"):
+            return route.continue_()
+        response = route.fetch()
+        return route.fulfill(status=response.status, headers={"content-type": "application/json"}, body=body)
+    return handle
+
+
+@pytest.mark.parametrize("body", sorted(UNREADABLE))
+def test_pm1_a_committed_forget_whose_response_cannot_be_read_still_clears_its_chain(page, server, body):
+    calls = server["calls"]
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    cloud_turn(page, "Interesting, what follows from that?", 2)
+    page.route("**/api/memories/*", unreadable(UNREADABLE[body]))
+    page.click("button[data-view=memory]")
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_response(lambda r: r.request.method == "DELETE"):
+        page.locator(".record", has_text="Lantern stores readings in SQLite").get_by_role("button", name="Forget").click()
+    page.wait_for_timeout(300)
+    page.unroute("**/api/memories/*")
+    assert server["storage"]["id"] not in {r["id"] for r in server["app"].state.vault.export()["records"]}  # committed
+    page.click("button[data-view=chat]")
+    for gone in ("Reply 1 from", "Reply 2 from", STORAGE):
+        expect(page.locator("#messages")).not_to_contain_text(gone)
+    assert STORAGE not in held_state(page) and "Reply 1 from" not in held_state(page)
+    say(page, "Continue.", "openai")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 3 from openai.")
+    assert STORAGE not in payload_text(calls[2]) and "Reply 2 from" not in payload_text(calls[2])
+    expect(page.locator(".msg.cleared")).to_contain_text("could not confirm")
+    page.click("button[data-view=memory]")
+    expect(page.locator("#capture-status")).to_contain_text("outcome is unknown")
+    expect(page.locator("#capture-status")).not_to_contain_text("record_ids")             # names no body content
+
+
+def test_pm1_a_committed_restore_whose_response_cannot_be_read_clears_without_a_script_error(page, server):
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    page.route("**/api/restore", unreadable("{"))
+    restore(page, without(server, server["storage"]))
+    page.wait_for_timeout(500)
+    page.click("button[data-view=chat]")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+    expect(page.locator(".msg.cleared")).to_have_count(1)
+    assert page.errors == []
+    page.click("button[data-view=memory]")
+    expect(page.locator("#capture-status")).to_contain_text("outcome is unknown")
+
+
+def test_pm1_a_committed_claim_deletion_whose_response_cannot_be_read_clears_its_chain(page, server):
+    cloud_turn(page, "How long does the Lantern battery last?", 1, "kimi")    # uses the approved claim
+    page.route("**/api/claims/*", unreadable("not json"))
+    page.click("button[data-view=memory]")
+    alerts = []
+    page.on("dialog", lambda dialog: (alerts.append(dialog.message), dialog.accept()))
+    with page.expect_response(lambda r: r.request.method == "DELETE"):
+        page.locator(".claim", has_text="Lantern battery lasts about two weeks").get_by_role("button", name="Delete").click()
+    page.wait_for_timeout(300)
+    page.unroute("**/api/claims/*")
+    page.click("button[data-view=chat]")
+    assert any("outcome is unknown" in a for a in alerts), alerts             # reported as unknown, not as success
+    assert not any(c["id"] == server["claim"]["id"] for c in server["app"].state.vault.export()["claims"])
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+    expect(page.locator(".msg.cleared")).to_have_count(1)
+    assert "Reply 1 from" not in held_state(page)
+
+
+def test_pm1_an_unreadable_preview_is_a_sanitised_error_and_sends_nothing(page, server):
+    page.route("**/api/context/compile", lambda route: route.fulfill(
+        status=200, content_type="application/json", body='{"outbound": {"messages": "PRIVATE-FRAGMENT'))
+    say(page, "How does Lantern store readings?", "kimi")
+    failed = page.locator(".msg.failed")
+    expect(failed).to_contain_text("could not be read")
+    expect(failed).not_to_contain_text("PRIVATE-FRAGMENT")
+    expect(page.locator("#send")).to_be_enabled()
+    assert server["calls"] == [] and page.errors == []
+
+
+def test_pm2_a_failed_regeneration_cannot_be_retried_after_the_conversation_moved_on(page, server):
+    calls, vault = server["calls"], server["app"].state.vault
+    claim_key = f"claim:{server['claim']['id']}"
+    cloud_turn(page, "How long does the Lantern battery last?", 1, "kimi")     # uses the approved claim (M1)
+    assert claim_key in page.evaluate("state.chats[0].turns[0].used")
+    page.select_option("#provider", "openai")                                    # regenerate with another provider,
+    page.route("**/api/ask", lambda route: route.fulfill(status=502, content_type="application/json",
+                                                        body='{"detail": "The model request failed."}'))
+    page.locator(".msg.assistant").last.get_by_role("button", name="Regenerate with OpenAI").click()
+    approve(page)
+    expect(page.locator(".msg.failed")).to_be_visible()                          # which fails
+    page.unroute("**/api/ask")
+    cloud_turn(page, "Interesting, what follows from that?", 2, "kimi")         # the conversation moves on,
+    assert "Reply 1 from kimi." in payload_text(calls[1])                       # carrying the original reply
+    vault.transition_claim(server["claim"]["id"], "contested", "synthetic test", "approved")
+    retry = page.get_by_role("button", name="Try again")
+    if retry.count():                                                            # an old retry would now replace
+        retry.first.click()                                                      # the exchange that used the claim
+        approve(page)
+        expect(page.locator(".msg.assistant", has_text="Reply 3 from openai.")).to_have_count(1)
+    delete_claim(page, "Lantern battery lasts about two weeks")
+    for gone in ("Reply 1 from", "Reply 2 from"):                               # the downstream reply goes too
+        expect(page.locator("#messages")).not_to_contain_text(gone)
+    assert "Reply 2 from" not in held_state(page)
+    say(page, "Summarise where we are.", "openai")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("from openai.")
+    assert "Reply 2 from" not in payload_text(calls[-1]) and "Reply 1 from" not in payload_text(calls[-1])
+    expect(page.get_by_role("button", name="Try again")).to_have_count(0)
+
+
+def test_pm2_a_failed_regeneration_can_still_be_retried_or_removed_while_it_is_the_last_exchange(page, server):
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    page.route("**/api/ask", lambda route: route.fulfill(status=502, content_type="application/json",
+                                                        body='{"detail": "The model request failed."}'))
+    page.locator(".msg.assistant").last.get_by_role("button", name="Regenerate").click()
+    approve(page)
+    failed = page.locator(".msg.failed")
+    expect(failed).to_be_visible()
+    page.unroute("**/api/ask")
+    failed.get_by_role("button", name="Try again").click()                      # still the last exchange: allowed
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from kimi.")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")        # it replaced the original
+    expect(page.locator(".msg.user")).to_have_count(1)
+
+
+@pytest.mark.parametrize("corruption", ["object", "null", "array", "empty_ids", "wrong_id", "duplicate_id", "wrong_count", "not_removed", "missing_claims"])
+def test_forget_valid_json_must_match_the_confirmed_impact_before_history_survives(page, server, corruption):
+    """F-1: valid JSON is not evidence that a successful mutation's result can be trusted."""
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+
+    def corrupt_success(route):
+        if route.request.method != "DELETE":
+            return route.continue_()
+        response = route.fetch()  # actually commit, then corrupt only the receipt
+        result = response.json()
+        assert response.status == 200 and result["removed"] is True
+        if corruption == "object":
+            result = {}
+        elif corruption == "null":
+            result = None
+        elif corruption == "array":
+            result = []
+        elif corruption == "empty_ids":
+            result.update(record_ids=[], claim_ids=[], records_forgotten=0, claims_forgotten=0)
+        elif corruption == "wrong_id":
+            result["record_ids"] = ["different-record"]
+        elif corruption == "duplicate_id":
+            result["record_ids"] *= 2
+            result["records_forgotten"] *= 2
+        elif corruption == "wrong_count":
+            result["records_forgotten"] = "1"
+        elif corruption == "not_removed":
+            result["removed"] = False
+        elif corruption == "missing_claims":
+            del result["claim_ids"]
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(result))
+
+    page.route("**/api/memories/*", corrupt_success)
+    page.click("button[data-view=memory]")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator(".record", has_text=STORAGE).get_by_role("button", name="Forget", exact=True).click()
+    expect(page.locator("#capture-status")).to_contain_text("outcome is unknown")
+    expect(page.locator("#capture-status")).to_contain_text("response could not be verified")
+    assert server["storage"]["id"] not in {r["id"] for r in server["app"].state.vault.export()["records"]}
+    page.unroute("**/api/memories/*")
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.cleared")).to_be_visible()
+    assert STORAGE not in held_state(page)
+    say(page, "Continue.", "openai")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from openai.")
+    assert STORAGE not in payload_text(server["calls"][-1])
+
+
+@pytest.mark.parametrize("label,phrase", [
+    ("Explain a concept", "Explain the intuition"),
+    ("Ask me questions", "one question at a time"),
+    ("Guide a solution", "one hint at a time"),
+    ("Practice independently", "without the solution"),
+    ("Challenge my reasoning", "look for counterexamples"),
+    ("Synthesize sources", "Do not imply that you browsed"),
+])
+def test_study_starters_are_editable_and_send_only_the_exact_approved_preview(page, server, label, phrase):
+    expect(page.locator("#count")).to_have_text("3 shown")
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    page.locator("#study-starters summary").click()
+    page.get_by_role("button", name=label, exact=True).click()
+    message = page.locator("#message")
+    expect(message).to_be_focused()
+    original = message.input_value()
+    assert phrase in original
+    selection = message.evaluate("t => t.value.slice(t.selectionStart, t.selectionEnd)")
+    assert selection.startswith("[") and selection.endswith("]")
+    assert requests == [] and server["calls"] == []
+    # Replace the selected placeholder, leaving the complete instruction visible and editable.
+    page.keyboard.insert_text("numerical integration")
+    edited = message.input_value()
+    assert edited == original.replace(selection, "numerical integration")
+    if label == "Explain a concept":
+        shot(page, "study-starters-desktop")
+    page.press("#message", "Enter")
+    card = page.locator(".msg.review")
+    expect(card).to_be_visible()
+    card.locator("summary", has_text="Exact payload").click()
+    expect(card.locator(".payload pre")).to_contain_text(edited)
+    preview = page.evaluate("activeChat().turns.at(-1).plan.outbound.messages")
+    assert server["calls"] == []
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from kimi.")
+    assert server["calls"][0]["messages"] == preview
+
+
+@pytest.mark.parametrize("draft", ["Keep my existing proof attempt.", " \n "])
+def test_study_starter_never_overwrites_an_existing_draft(page, server, draft):
+    page.fill("#message", draft)
+    page.locator("#study-starters summary").click()
+    page.get_by_role("button", name="Guide a solution", exact=True).click()
+    expect(page.locator("#message")).to_have_value(draft)
+    expect(page.locator("#message")).to_be_focused()
+    expect(page.locator("#study-status")).to_contain_text("Your draft is unchanged")
+    assert server["calls"] == []
+
+
+def test_study_starters_are_disabled_while_a_preview_is_pending(page, server):
+    page.locator("#study-starters summary").click()
+    say(page, "Explain numerical integration", "kimi")
+    expect(page.locator(".msg.review")).to_be_visible()
+    for button in page.locator("#study-options button").all():
+        expect(button).to_be_disabled()
+    expect(page.locator("#study-status")).to_contain_text("Approve or cancel")
+    page.locator(".msg.review").get_by_role("button", name="Cancel", exact=True).click()
+    expect(page.get_by_role("button", name="Guide a solution", exact=True)).to_be_enabled()
+    expect(page.locator("#message")).to_have_value("Explain numerical integration")
+    assert server["calls"] == []
+
+
+def test_study_starters_keyboard_phone_and_reload_without_persistence(page, server):
+    page.emulate_media(reduced_motion="reduce")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.select_option("#provider", "local")
+    summary = page.locator("#study-starters summary")
+    summary.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("button", name="Explain a concept", exact=True)).to_be_visible()
+    expect(page.locator("#study-starters")).to_contain_text("Local mode searches records only; it cannot tutor")
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Explain a concept", exact=True)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#message")).to_be_focused()
+    page.keyboard.insert_text("the trapezoidal rule")
+    assert "the trapezoidal rule" in page.input_value("#message")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    shot(page, "study-starters-phone")
+    assert server["calls"] == []
+    page.reload()
+    expect(page.locator(".empty-state")).to_be_visible()
+    expect(page.locator("#message")).to_have_value("")
+    assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
+    assert server["calls"] == []

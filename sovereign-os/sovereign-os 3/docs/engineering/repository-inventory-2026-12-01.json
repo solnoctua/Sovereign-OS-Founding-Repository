@@ -1,0 +1,3735 @@
+{
+  "recorded_date": "2026-12-01",
+  "scope": "35 Sovereign checkouts in 15 Git stores found under the local Codex workspace; excludes unrelated personal directories. Paths are pseudonymized; working files and cached refs preserved. This is a point-in-time audit, not a promise that other work cannot advance.",
+  "main": "f8457a468d820cac9d158b1accf584f85772213e",
+  "operational": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+  "counts": {
+    "checkouts": 35,
+    "stores": 15
+  },
+  "checkouts": [
+    {
+      "checkout_id": "checkout-01",
+      "store": "store-15",
+      "label": "sovereign",
+      "date_group": "2026-12-01",
+      "head": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+      "branch": "codex/generative-ui-model-registry",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-02",
+      "store": "store-15",
+      "label": "conversation-v1",
+      "date_group": "2026-12-01",
+      "head": "087f44c609c2c7f28a44e69ac92c500ee061dbee",
+      "branch": "codex/conversation-workspace",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-03",
+      "store": "store-15",
+      "label": "reconciliation-candidate",
+      "date_group": "2026-12-01",
+      "head": "d87a265cefb0e88c6d6f8b1a3248cdcefe5eda7d",
+      "branch": "codex/reconcile-operational-sequence",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-04",
+      "store": "store-15",
+      "label": "integration-candidate",
+      "date_group": "2026-12-01",
+      "head": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+      "branch": "codex/operational-integration",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-05",
+      "store": "store-15",
+      "label": "operational-review",
+      "date_group": "2026-12-01",
+      "head": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-06",
+      "store": "store-15",
+      "label": "safety-delta",
+      "date_group": "2026-12-01",
+      "head": "f945c27702ed320049d18adec86ca7c894dc9207",
+      "branch": null,
+      "dirty_paths": [
+        "?? \"sovereign-os/sovereign-os 3/work/\""
+      ],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-07",
+      "store": "store-15",
+      "label": "study-review",
+      "date_group": "2026-12-01",
+      "head": "ae03b3f3595039df2591b5b98ca4a94699947227",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-08",
+      "store": "store-15",
+      "label": "safety-review",
+      "date_group": "2026-12-01",
+      "head": "a50d4853015178e12e535135b92d15c03360325d",
+      "branch": null,
+      "dirty_paths": [
+        "?? \"sovereign-os/sovereign-os 3/work/\""
+      ],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-09",
+      "store": "store-15",
+      "label": "sovereign",
+      "date_group": "2026-12-01",
+      "head": "ae03b3f3595039df2591b5b98ca4a94699947227",
+      "branch": "codex/operational-study-starters",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-10",
+      "store": "store-15",
+      "label": "safety-repair",
+      "date_group": "2026-12-01",
+      "head": "f945c27702ed320049d18adec86ca7c894dc9207",
+      "branch": "codex/forget-result-validation",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-11",
+      "store": "store-15",
+      "label": "conversation-review",
+      "date_group": "2026-12-01",
+      "head": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-12",
+      "store": "store-15",
+      "label": "launch-v1",
+      "date_group": "2026-12-01",
+      "head": "defd17c6f55f1c3d0490fb9e1e9fee4de748fe96",
+      "branch": "codex/local-launch",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-13",
+      "store": "store-15",
+      "label": "builder-v1",
+      "date_group": "2026-12-01",
+      "head": "07aee7d7916af55fc0b6def94cb234472cb21cba",
+      "branch": "codex/builder-execution",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-14",
+      "store": "store-15",
+      "label": "providers-v1",
+      "date_group": "2026-12-01",
+      "head": "5eeb2203b27038fcd8809bf4e565036135df44dc",
+      "branch": "codex/provider-streaming",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-15",
+      "store": "store-15",
+      "label": "reconciliation-final",
+      "date_group": "2026-12-01",
+      "head": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
+      "branch": "codex/repository-reconciliation-20261201",
+      "dirty_paths": [
+        " M README.md",
+        " M \"sovereign-os/sovereign-os 3/ARCHITECTURE.md\"",
+        " M \"sovereign-os/sovereign-os 3/README.md\"",
+        " M \"sovereign-os/sovereign-os 3/ROADMAP.md\"",
+        " M \"sovereign-os/sovereign-os 3/docs/FOUNDER-DECISIONS.md\"",
+        " M \"sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md\"",
+        " M \"sovereign-os/sovereign-os 3/docs/engineering/BUILD-AND-INTEGRATION-PLAN.md\"",
+        " M \"sovereign-os/sovereign-os 3/docs/engineering/BUILDER-CAPABILITY-MATRIX.md\"",
+        " M \"sovereign-os/sovereign-os 3/docs/engineering/BUILDER-HISTORY.md\"",
+        " M \"sovereign-os/sovereign-os 3/docs/engineering/GENERATIVE-UI-INTEGRATION.md\"",
+        " M \"sovereign-os/sovereign-os 3/docs/engineering/REPOSITORY-RECONCILIATION-2026-12-01.md\"",
+        "?? \"sovereign-os/sovereign-os 3/docs/reviews/2026-12-01-launcher-identity-findings.json\"",
+        "?? \"sovereign-os/sovereign-os 3/docs/reviews/2026-12-01-launcher-identity-review.md\"",
+        "?? \"sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-01-operational/ui-handoff.json\"",
+        "?? \"sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-01-operational/ui/\""
+      ],
+      "note": "Reconciliation authoring state; final tip is recorded in publication handoff."
+    },
+    {
+      "checkout_id": "checkout-16",
+      "store": "store-01",
+      "label": "sovereign-audit",
+      "date_group": "2026-10-18",
+      "head": "708e9de111c707987c7fd9c8ef3c3b1e29a7c6f3",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-17",
+      "store": "store-04",
+      "label": "repository",
+      "date_group": "2026-10-20",
+      "head": "11b2f4b6e91726d6e9f31465e22dfcbc676690f6",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-18",
+      "store": "store-03",
+      "label": "sovereign-research",
+      "date_group": "2026-10-20",
+      "head": "4fbecbefd0c0bd0f3b159111fb48902b21cf4171",
+      "branch": "main",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-19",
+      "store": "store-05",
+      "label": "audit-repo",
+      "date_group": "2026-10-21",
+      "head": "eeed753311382047fb2042515a5d2d0f68e94b04",
+      "branch": "main",
+      "dirty_paths": [
+        "D  .github/workflows/sovereign-ci.yml",
+        "D  AGENTS.md",
+        "D  CLAUDE.md",
+        "D  README.md",
+        "D  \"sovereign-os/sovereign-os 3/AGENTS.md\"",
+        "D  \"sovereign-os/sovereign-os 3/ARCHITECTURE.md\"",
+        "D  \"sovereign-os/sovereign-os 3/CLAUDE.md\"",
+        "D  \"sovereign-os/sovereign-os 3/CONSTITUTION.md\"",
+        "D  \"sovereign-os/sovereign-os 3/OPEN-QUESTIONS.md\"",
+        "D  \"sovereign-os/sovereign-os 3/README.md\"",
+        "D  \"sovereign-os/sovereign-os 3/ROADMAP.md\"",
+        "D  \"sovereign-os/sovereign-os 3/data/sovereign.db\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/DEVELOPMENT.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/SOURCE-NOTES.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/SOURCE-RECONCILIATION.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0000-template.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0001-founding-choices.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0002-first-vertical-slice.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0003-memory-claim-authority.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0004-governed-retrieval-context-compiler.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0005-governed-second-brain-architecture.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/benchmarks/0001-builder-memory-claims.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/benchmarks/0002-context-compiler-governed-retrieval.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/benchmarks/0003-retrieval-evaluation.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/founding-review-2026-10-16.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/reviews/2026-10-19-second-brain-architecture-review.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/reviews/2026-10-20-codex-audit-remediation.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/LEVELS-AND-OBSIDIAN.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/OBSIDIAN-PROJECTION.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/SECOND-BRAIN-VALIDATION.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/.obsidian/graph.json\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/.sovereign-export.json\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Claims/Harbor syncs every 5 minutes (c-hr5ebnrp).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Claims/Lantern battery lasts about 14 days (c-7h2xuih2).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Concepts/Local-first storage (k-xobntd5u).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Concepts/PostgreSQL (k-knp5642d).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Decisions/Lantern stores readings in PostgreSQL (c-igermtp3).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Decisions/Lantern stores readings in SQLite on device (c-i4wgm7lh).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Projects/Project Harbor (p-f5pxkhbo).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Projects/Project Lantern (p-2hlcbxdj).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Relationships/Project Harbor depends on Project Lantern (r-urfcpc5x).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Relationships/Project Harbor uses PostgreSQL (r-5bpwiiwh).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Feature request from the Harbor beta list (s-45q4l4lw).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Field test log (s-4mfnn4hw).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Harbor design memo (s-bnpxlmya).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Harbor design memo (s-g4xykl2z).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Harbor planning call (s-6qv5nso4).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Lantern kickoff note (s-w2b6dk4e).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Lantern storage review (s-xqxhnmf4).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/_Navigation/Claims by status.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/_Navigation/Start Here.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/_Navigation/Timeline.md\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/__init__.py\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/__init__.py\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/__main__.py\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/aliases.json\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/corpus.json\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/harness.py\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/queries.json\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/report.md\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/results.json\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/retrievers.py\"",
+        "D  \"sovereign-os/sovereign-os 3/pyproject.toml\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__init__.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__main__.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__pycache__/__init__.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__pycache__/__main__.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__pycache__/app.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__pycache__/providers.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__pycache__/store.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/app.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/claims.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/context.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/providers.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/static/app.js\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/static/index.html\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/static/style.css\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/store.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/__pycache__/test_first_loop.cpython-313-pytest-9.0.2.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/__pycache__/test_first_loop.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/adversarial/test_context_compiler_adversarial.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/adversarial/test_memory_claims_audit1.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/adversarial/test_memory_claims_audit2.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/adversarial/test_memory_claims_blocker_probes.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/adversarial/test_memory_claims_codex_review.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/conftest.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/test_context_compiler.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/test_first_loop.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/test_memory_claims.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/test_retrieval_evaluation.py\""
+      ],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-20",
+      "store": "store-02",
+      "label": "repo",
+      "date_group": "2026-10-19",
+      "head": "b17b6a263199c4c0aa0544a96adaacc78ddacbc7",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-21",
+      "store": "store-07",
+      "label": "review-artifact",
+      "date_group": "2026-11-02",
+      "head": "55f3fa5dc979df14f86bc915c69f6744aee031b9",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-22",
+      "store": "store-07",
+      "label": "repo",
+      "date_group": "2026-11-02",
+      "head": "4c34317c402bac2cdef8a2b9381b02ce760e9b63",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-23",
+      "store": "store-07",
+      "label": "base",
+      "date_group": "2026-11-02",
+      "head": "99f302637d95f3d78cdd26a9f75d7a8ca336be99",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-24",
+      "store": "store-08",
+      "label": "round2",
+      "date_group": "2026-11-02",
+      "head": "2bc2daac3ac1b4d82c96dff18833ea7e2b75c185",
+      "branch": "review/pr24-builder1-round2-a03c524",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-25",
+      "store": "store-08",
+      "label": "repo",
+      "date_group": "2026-11-02",
+      "head": "d2a76d46a3298736c548bf9399420d774c09d99e",
+      "branch": "review/pr24-builder1-ed7776d",
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-26",
+      "store": "store-10",
+      "label": "repo",
+      "date_group": "2026-11-05",
+      "head": "11affa3c0d58ea288af9d3fcd9366981c0a61626",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-27",
+      "store": "store-12",
+      "label": "repo",
+      "date_group": "2026-11-05",
+      "head": "8f7576c7fa2071eb9c04609935c489f67ce8b845",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-28",
+      "store": "store-11",
+      "label": "repo",
+      "date_group": "2026-11-05",
+      "head": "9c2715b783ae5c9545c1f5002cfd02742043c807",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-29",
+      "store": "store-09",
+      "label": "repository",
+      "date_group": "2026-11-03",
+      "head": "5304b5b37371c926e69415b8094a505f83c97cde",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-30",
+      "store": "store-06",
+      "label": "repo",
+      "date_group": "2026-10-22",
+      "head": "eeed753311382047fb2042515a5d2d0f68e94b04",
+      "branch": "main",
+      "dirty_paths": [
+        "D  .github/workflows/sovereign-ci.yml",
+        "D  AGENTS.md",
+        "D  CLAUDE.md",
+        "D  README.md",
+        "D  \"sovereign-os/sovereign-os 3/AGENTS.md\"",
+        "D  \"sovereign-os/sovereign-os 3/ARCHITECTURE.md\"",
+        "D  \"sovereign-os/sovereign-os 3/CLAUDE.md\"",
+        "D  \"sovereign-os/sovereign-os 3/CONSTITUTION.md\"",
+        "D  \"sovereign-os/sovereign-os 3/OPEN-QUESTIONS.md\"",
+        "D  \"sovereign-os/sovereign-os 3/README.md\"",
+        "D  \"sovereign-os/sovereign-os 3/ROADMAP.md\"",
+        "D  \"sovereign-os/sovereign-os 3/data/sovereign.db\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/DEVELOPMENT.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/SOURCE-NOTES.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/SOURCE-RECONCILIATION.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0000-template.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0001-founding-choices.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0002-first-vertical-slice.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0003-memory-claim-authority.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0004-governed-retrieval-context-compiler.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/adr/0005-governed-second-brain-architecture.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/benchmarks/0001-builder-memory-claims.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/benchmarks/0002-context-compiler-governed-retrieval.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/benchmarks/0003-retrieval-evaluation.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/founding-review-2026-10-16.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/reviews/2026-10-19-second-brain-architecture-review.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/reviews/2026-10-20-codex-audit-remediation.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/LEVELS-AND-OBSIDIAN.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/OBSIDIAN-PROJECTION.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/SECOND-BRAIN-VALIDATION.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/.obsidian/graph.json\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/.sovereign-export.json\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Claims/Harbor syncs every 5 minutes (c-hr5ebnrp).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Claims/Lantern battery lasts about 14 days (c-7h2xuih2).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Concepts/Local-first storage (k-xobntd5u).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Concepts/PostgreSQL (k-knp5642d).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Decisions/Lantern stores readings in PostgreSQL (c-igermtp3).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Decisions/Lantern stores readings in SQLite on device (c-i4wgm7lh).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Projects/Project Harbor (p-f5pxkhbo).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Projects/Project Lantern (p-2hlcbxdj).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Relationships/Project Harbor depends on Project Lantern (r-urfcpc5x).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Relationships/Project Harbor uses PostgreSQL (r-5bpwiiwh).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Feature request from the Harbor beta list (s-45q4l4lw).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Field test log (s-4mfnn4hw).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Harbor design memo (s-bnpxlmya).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Harbor design memo (s-g4xykl2z).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Harbor planning call (s-6qv5nso4).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Lantern kickoff note (s-w2b6dk4e).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/Sources/Lantern storage review (s-xqxhnmf4).md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/_Navigation/Claims by status.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/_Navigation/Start Here.md\"",
+        "D  \"sovereign-os/sovereign-os 3/docs/second-brain/obsidian-demo-vault/_Navigation/Timeline.md\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/__init__.py\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/__init__.py\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/__main__.py\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/aliases.json\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/corpus.json\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/harness.py\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/queries.json\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/report.md\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/results.json\"",
+        "D  \"sovereign-os/sovereign-os 3/evaluation/retrieval/retrievers.py\"",
+        "D  \"sovereign-os/sovereign-os 3/pyproject.toml\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__init__.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__main__.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__pycache__/__init__.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__pycache__/__main__.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__pycache__/app.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__pycache__/providers.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/__pycache__/store.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/app.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/claims.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/context.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/providers.py\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/static/app.js\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/static/index.html\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/static/style.css\"",
+        "D  \"sovereign-os/sovereign-os 3/src/sovereign/store.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/__pycache__/test_first_loop.cpython-313-pytest-9.0.2.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/__pycache__/test_first_loop.cpython-313.pyc\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/adversarial/test_context_compiler_adversarial.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/adversarial/test_memory_claims_audit1.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/adversarial/test_memory_claims_audit2.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/adversarial/test_memory_claims_blocker_probes.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/adversarial/test_memory_claims_codex_review.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/conftest.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/test_context_compiler.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/test_first_loop.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/test_memory_claims.py\"",
+        "D  \"sovereign-os/sovereign-os 3/tests/test_retrieval_evaluation.py\""
+      ],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-31",
+      "store": "store-13",
+      "label": "pr13-audit",
+      "date_group": "2026-11-06",
+      "head": "6f47380e590d62e2260efc49ea1272a66c46dd8e",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-32",
+      "store": "store-14",
+      "label": "pr26-r2-audit",
+      "date_group": "2026-11-06",
+      "head": "cce666f14af14bae5807347ba3a89fc334a44117",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-33",
+      "store": "store-14",
+      "label": "pr26-audit",
+      "date_group": "2026-11-06",
+      "head": "488431b0f3ae1a960e91c53e0fa5a6b9ad26fb51",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-34",
+      "store": "store-14",
+      "label": "pr26-r4-audit",
+      "date_group": "2026-11-06",
+      "head": "a939e2e7003bbaadefd08d8ea884ef2cc20611df",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    },
+    {
+      "checkout_id": "checkout-35",
+      "store": "store-14",
+      "label": "pr26-r3-audit",
+      "date_group": "2026-11-06",
+      "head": "d0f0b5b3dad1658ce8b59ef982c8276c723e45ca",
+      "branch": null,
+      "dirty_paths": [],
+      "note": "Read-only inspection; no reset, cleanup or merge."
+    }
+  ],
+  "git_stores": [
+    {
+      "id": "store-01",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "e82f692d56e7b53ea8d2e2f0cfc37b2269a73758",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "e82f692d56e7b53ea8d2e2f0cfc37b2269a73758",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "708e9de111c707987c7fd9c8ef3c3b1e29a7c6f3",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "e82f692d56e7b53ea8d2e2f0cfc37b2269a73758",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-02",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "4fbecbefd0c0bd0f3b159111fb48902b21cf4171",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "4fbecbefd0c0bd0f3b159111fb48902b21cf4171",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "3f1c8d72d363bfe95bc10ec74c0188e1fa6323c0",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "b17b6a263199c4c0aa0544a96adaacc78ddacbc7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "4fbecbefd0c0bd0f3b159111fb48902b21cf4171",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-03",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "4fbecbefd0c0bd0f3b159111fb48902b21cf4171",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "4fbecbefd0c0bd0f3b159111fb48902b21cf4171",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "da52ce92dbd8eafaee637c216ea8dab790d20fbd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "e8634a9400d9c2b3609a1d7f6997e78f39efbaa9",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "4fbecbefd0c0bd0f3b159111fb48902b21cf4171",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/pr3",
+          "sha": "e8634a9400d9c2b3609a1d7f6997e78f39efbaa9",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/pr4",
+          "sha": "da52ce92dbd8eafaee637c216ea8dab790d20fbd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-04",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "4fbecbefd0c0bd0f3b159111fb48902b21cf4171",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "4fbecbefd0c0bd0f3b159111fb48902b21cf4171",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "3f1c8d72d363bfe95bc10ec74c0188e1fa6323c0",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "11b2f4b6e91726d6e9f31465e22dfcbc676690f6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "4fbecbefd0c0bd0f3b159111fb48902b21cf4171",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/pr3-final",
+          "sha": "591c011027cddcd9383941bbde60075ec54c3935",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/pr4",
+          "sha": "3f1c8d72d363bfe95bc10ec74c0188e1fa6323c0",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/pr4-final",
+          "sha": "da52ce92dbd8eafaee637c216ea8dab790d20fbd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-05",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "eeed753311382047fb2042515a5d2d0f68e94b04",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "eeed753311382047fb2042515a5d2d0f68e94b04",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "7b851c7bfa73bcbe543a67015409dd2b861019e2",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "bc9a924c18d12fb5e430bd86fd738dc7bbf26785",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "94154475139fbc6c2c92239758f0249d31ba0748",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "b1d8d1428404118f4b4466086c8cfc54225d4426",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "35c7af64dce74eb12d6115e0ae62f9e2e2900300",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "04ba75ce7d59e62f7e2d021ac54cfa92e4303be1",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "eeed753311382047fb2042515a5d2d0f68e94b04",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-06",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "eeed753311382047fb2042515a5d2d0f68e94b04",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "eeed753311382047fb2042515a5d2d0f68e94b04",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "7b851c7bfa73bcbe543a67015409dd2b861019e2",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "bc9a924c18d12fb5e430bd86fd738dc7bbf26785",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "db1918d53d296c91b97b8a64d034386e98a4f376",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "2ee102cf36a5e991fe7b6753093f9082e624bc22",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "7b8dec8aa4c5d6d08d46a078d48de5b1541b9f03",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "eeed753311382047fb2042515a5d2d0f68e94b04",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/pr10",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/pr11",
+          "sha": "7b8dec8aa4c5d6d08d46a078d48de5b1541b9f03",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261022",
+          "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-07",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "99f302637d95f3d78cdd26a9f75d7a8ca336be99",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "99f302637d95f3d78cdd26a9f75d7a8ca336be99",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "bc9a924c18d12fb5e430bd86fd738dc7bbf26785",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation-replacement",
+          "sha": "9e156edf379348c229b9226419cfa1fb8253919d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0-replacement",
+          "sha": "f9ed9a2c15078eac1cdb583f4623d89829453c0b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation-replacement",
+          "sha": "4c34317c402bac2cdef8a2b9381b02ce760e9b63",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage-replacement",
+          "sha": "b631c78953fee58601ad36c526f7874345272b7d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "99f302637d95f3d78cdd26a9f75d7a8ca336be99",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/pr21",
+          "sha": "4c34317c402bac2cdef8a2b9381b02ce760e9b63",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261022",
+          "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261027",
+          "sha": "f2c5e80a9a20e78777aeaf594f34a3d1b0814569",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-08",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "99f302637d95f3d78cdd26a9f75d7a8ca336be99",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/heads/review/pr24-builder1-ed7776d",
+          "sha": "d2a76d46a3298736c548bf9399420d774c09d99e",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [
+            "d2a76d46a3298736c548bf9399420d774c09d99e"
+          ],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/heads/review/pr24-builder1-round2-a03c524",
+          "sha": "2bc2daac3ac1b4d82c96dff18833ea7e2b75c185",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [
+            "2bc2daac3ac1b4d82c96dff18833ea7e2b75c185"
+          ],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/builder1-spec",
+          "sha": "a03c5245e3adfa092a033d80050e3eba2ac10b41",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "bc9a924c18d12fb5e430bd86fd738dc7bbf26785",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation-replacement",
+          "sha": "9e156edf379348c229b9226419cfa1fb8253919d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0-replacement",
+          "sha": "f9ed9a2c15078eac1cdb583f4623d89829453c0b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation-replacement",
+          "sha": "b00a5b39dbca9673b273799c1e5e63b2912680e5",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage-replacement",
+          "sha": "b631c78953fee58601ad36c526f7874345272b7d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261022",
+          "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261027",
+          "sha": "f2c5e80a9a20e78777aeaf594f34a3d1b0814569",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-09",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/builder1-spec",
+          "sha": "5304b5b37371c926e69415b8094a505f83c97cde",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "bc9a924c18d12fb5e430bd86fd738dc7bbf26785",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation-replacement",
+          "sha": "9e156edf379348c229b9226419cfa1fb8253919d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0-replacement",
+          "sha": "f9ed9a2c15078eac1cdb583f4623d89829453c0b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation-replacement",
+          "sha": "b00a5b39dbca9673b273799c1e5e63b2912680e5",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage-replacement",
+          "sha": "b631c78953fee58601ad36c526f7874345272b7d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261022",
+          "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261027",
+          "sha": "f2c5e80a9a20e78777aeaf594f34a3d1b0814569",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-10",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/builder1-spec",
+          "sha": "11affa3c0d58ea288af9d3fcd9366981c0a61626",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "8f7576c7fa2071eb9c04609935c489f67ce8b845",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation-replacement",
+          "sha": "9e156edf379348c229b9226419cfa1fb8253919d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0-replacement",
+          "sha": "f9ed9a2c15078eac1cdb583f4623d89829453c0b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation-replacement",
+          "sha": "b00a5b39dbca9673b273799c1e5e63b2912680e5",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage-replacement",
+          "sha": "b631c78953fee58601ad36c526f7874345272b7d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261022",
+          "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261027",
+          "sha": "f2c5e80a9a20e78777aeaf594f34a3d1b0814569",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-11",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/builder1-spec",
+          "sha": "9c2715b783ae5c9545c1f5002cfd02742043c807",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "bc9a924c18d12fb5e430bd86fd738dc7bbf26785",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation-replacement",
+          "sha": "9e156edf379348c229b9226419cfa1fb8253919d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0-replacement",
+          "sha": "f9ed9a2c15078eac1cdb583f4623d89829453c0b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation-replacement",
+          "sha": "b00a5b39dbca9673b273799c1e5e63b2912680e5",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage-replacement",
+          "sha": "b631c78953fee58601ad36c526f7874345272b7d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261022",
+          "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261027",
+          "sha": "f2c5e80a9a20e78777aeaf594f34a3d1b0814569",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-12",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/builder1-spec",
+          "sha": "11affa3c0d58ea288af9d3fcd9366981c0a61626",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "8f7576c7fa2071eb9c04609935c489f67ce8b845",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation-replacement",
+          "sha": "9e156edf379348c229b9226419cfa1fb8253919d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0-replacement",
+          "sha": "f9ed9a2c15078eac1cdb583f4623d89829453c0b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation-replacement",
+          "sha": "b00a5b39dbca9673b273799c1e5e63b2912680e5",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage-replacement",
+          "sha": "b631c78953fee58601ad36c526f7874345272b7d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261022",
+          "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261027",
+          "sha": "f2c5e80a9a20e78777aeaf594f34a3d1b0814569",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-13",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/builder1-spec",
+          "sha": "11affa3c0d58ea288af9d3fcd9366981c0a61626",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "6f47380e590d62e2260efc49ea1272a66c46dd8e",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation-replacement",
+          "sha": "9e156edf379348c229b9226419cfa1fb8253919d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0-replacement",
+          "sha": "f9ed9a2c15078eac1cdb583f4623d89829453c0b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation-replacement",
+          "sha": "b00a5b39dbca9673b273799c1e5e63b2912680e5",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage-replacement",
+          "sha": "b631c78953fee58601ad36c526f7874345272b7d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "374011976b210f8624d1155e13e5e244bba2c0b6",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261022",
+          "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261027",
+          "sha": "f2c5e80a9a20e78777aeaf594f34a3d1b0814569",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-14",
+      "refs": [
+        {
+          "ref": "refs/heads/main",
+          "sha": "ab93036e90a352601c3ccab5196a75ff369bca5a",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Historical cached snapshot; not fetched or modified"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "ab93036e90a352601c3ccab5196a75ff369bca5a",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/builder1-spec",
+          "sha": "11affa3c0d58ea288af9d3fcd9366981c0a61626",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "140fb7611a607b9e09c03ae52dae1b5147cc13f1",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/second-brain-reference-review",
+          "sha": "6b210350fc2b1992e06861489fced90769a3d6db",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation-replacement",
+          "sha": "9e156edf379348c229b9226419cfa1fb8253919d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0-replacement",
+          "sha": "f9ed9a2c15078eac1cdb583f4623d89829453c0b",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/conversation-foundation",
+          "sha": "488431b0f3ae1a960e91c53e0fa5a6b9ad26fb51",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation-replacement",
+          "sha": "b00a5b39dbca9673b273799c1e5e63b2912680e5",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage-replacement",
+          "sha": "b631c78953fee58601ad36c526f7874345272b7d",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "ab93036e90a352601c3ccab5196a75ff369bca5a",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261022",
+          "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261027",
+          "sha": "f2c5e80a9a20e78777aeaf594f34a3d1b0814569",
+          "relation_to_remote_main": {
+            "status": "target_not_available_in_this_store"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store-15",
+      "refs": [
+        {
+          "ref": "refs/heads/codex/builder-execution",
+          "sha": "07aee7d7916af55fc0b6def94cb234472cb21cba",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 9
+          },
+          "commits_not_in_cached_remote_refs": [
+            "07aee7d7916af55fc0b6def94cb234472cb21cba"
+          ],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/heads/codex/conversation-workspace",
+          "sha": "087f44c609c2c7f28a44e69ac92c500ee061dbee",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 9
+          },
+          "commits_not_in_cached_remote_refs": [
+            "087f44c609c2c7f28a44e69ac92c500ee061dbee"
+          ],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/heads/codex/forget-result-validation",
+          "sha": "f945c27702ed320049d18adec86ca7c894dc9207",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 4
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/heads/codex/generative-ui-model-registry",
+          "sha": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 26
+          },
+          "commits_not_in_cached_remote_refs": [
+            "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+            "87521814db6ca2774d13280ec450a40b9bf1a579",
+            "5705cba9227c1b36e01570d7865a4abe6306b779",
+            "984c9751cba182c6104dadf16ca86bb24aff19a2",
+            "d927acae7572afc0ba6ec5b415b4d7581846ecbb",
+            "2ed535797ad345d20ba0b9da9c0899960d8ffa4c",
+            "3ede17865c5fa500f0e4203c654e97d66a8858f2",
+            "6bf8352a1cb84db999ec035377e0a6a02039cdd8"
+          ],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/heads/codex/local-launch",
+          "sha": "defd17c6f55f1c3d0490fb9e1e9fee4de748fe96",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 9
+          },
+          "commits_not_in_cached_remote_refs": [
+            "defd17c6f55f1c3d0490fb9e1e9fee4de748fe96"
+          ],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/heads/codex/operational-integration",
+          "sha": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 14
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/heads/codex/operational-study-starters",
+          "sha": "ae03b3f3595039df2591b5b98ca4a94699947227",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 2
+          },
+          "commits_not_in_cached_remote_refs": [
+            "ae03b3f3595039df2591b5b98ca4a94699947227",
+            "28721fba8144e4ebddda7642566abfb64c8016b3"
+          ],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/heads/codex/provider-streaming",
+          "sha": "5eeb2203b27038fcd8809bf4e565036135df44dc",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 9
+          },
+          "commits_not_in_cached_remote_refs": [
+            "5eeb2203b27038fcd8809bf4e565036135df44dc"
+          ],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/heads/codex/reconcile-operational-sequence",
+          "sha": "d87a265cefb0e88c6d6f8b1a3248cdcefe5eda7d",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 1
+          },
+          "commits_not_in_cached_remote_refs": [
+            "d87a265cefb0e88c6d6f8b1a3248cdcefe5eda7d"
+          ],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/heads/codex/repository-reconciliation-20261201",
+          "sha": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 21
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/heads/main",
+          "sha": "f8457a468d820cac9d158b1accf584f85772213e",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 0,
+            "branch_only_commits": 0
+          },
+          "commits_not_in_cached_remote_refs": [],
+          "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
+        },
+        {
+          "ref": "refs/remotes/origin/HEAD",
+          "sha": "f8457a468d820cac9d158b1accf584f85772213e",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 0,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/claude-memory-claims",
+          "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 112,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/bench/retrieval-evaluation-v0",
+          "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 73,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/chore/repo-hygiene-guards-20261021",
+          "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 68,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/codex/repository-reconciliation-20261201",
+          "sha": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 21
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/builder1-spec",
+          "sha": "11affa3c0d58ea288af9d3fcd9366981c0a61626",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 19,
+            "branch_only_commits": 8
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/d15-lineage-sensitivity-proposal",
+          "sha": "140fb7611a607b9e09c03ae52dae1b5147cc13f1",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 13,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/engineering-integration-plan-20261021",
+          "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 79,
+            "branch_only_commits": 2
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/governed-second-brain-and-obsidian",
+          "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 80,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/knowledge-bank-review",
+          "sha": "783e31276a8e6737eae4745210213b068eb8f8d3",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 12,
+            "branch_only_commits": 5
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/second-brain-reference-review",
+          "sha": "6b210350fc2b1992e06861489fced90769a3d6db",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 12,
+            "branch_only_commits": 2
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation",
+          "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 67,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp0-architecture-consolidation-replacement",
+          "sha": "9e156edf379348c229b9226419cfa1fb8253919d",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 53,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0",
+          "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 63,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/docs/wp1-builder0-replacement",
+          "sha": "f9ed9a2c15078eac1cdb583f4623d89829453c0b",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 62,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/eval/wp4-first-use-trial",
+          "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 72,
+            "branch_only_commits": 1
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/context-compiler-v0",
+          "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 106,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/conversation-foundation",
+          "sha": "a939e2e7003bbaadefd08d8ea884ef2cc20611df",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 1,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation",
+          "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 51,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/feat/sb2a-provenance-navigation-replacement",
+          "sha": "b00a5b39dbca9673b273799c1e5e63b2912680e5",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 20,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/conversation-postmerge-safety",
+          "sha": "a50d4853015178e12e535135b92d15c03360325d",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 2
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage",
+          "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 63,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/fix/issue-6-rowid-free-storage-replacement",
+          "sha": "b631c78953fee58601ad36c526f7874345272b7d",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 37,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/main",
+          "sha": "f8457a468d820cac9d158b1accf584f85772213e",
+          "relation_to_remote_main": {
+            "ancestor": true,
+            "target_only_commits": 0,
+            "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261022",
+          "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 44,
+            "branch_only_commits": 12
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/rehearsal/merge-sequence-20261027",
+          "sha": "f2c5e80a9a20e78777aeaf594f34a3d1b0814569",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 39,
+            "branch_only_commits": 12
+          }
+        }
+      ]
+    }
+  ],
+  "active_store_branch_reconciliation": [
+    {
+      "branch": "codex/builder-execution",
+      "sha": "07aee7d7916af55fc0b6def94cb234472cb21cba",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 9
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 6,
+        "branch_only_commits": 1
+      },
+      "patch_equivalent_to_operational": [
+        "07aee7d7916af55fc0b6def94cb234472cb21cba"
+      ],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "codex/conversation-workspace",
+      "sha": "087f44c609c2c7f28a44e69ac92c500ee061dbee",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 9
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 6,
+        "branch_only_commits": 1
+      },
+      "patch_equivalent_to_operational": [
+        "087f44c609c2c7f28a44e69ac92c500ee061dbee"
+      ],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "codex/forget-result-validation",
+      "sha": "f945c27702ed320049d18adec86ca7c894dc9207",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 4
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 10,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "codex/generative-ui-model-registry",
+      "sha": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 26
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 12
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": [
+        "6bf8352a1cb84db999ec035377e0a6a02039cdd8",
+        "3ede17865c5fa500f0e4203c654e97d66a8858f2",
+        "2ed535797ad345d20ba0b9da9c0899960d8ffa4c",
+        "62c2c813e1d05e6a1559f20d385d22319db27736",
+        "58aa2c3a9664de827820b199d2089358b0f1267c",
+        "390cb5376603e11e6d9313ab569e3d62d528c237",
+        "2cf2dc1d7d43ce1f424a6d784a55675a536da3d7",
+        "d927acae7572afc0ba6ec5b415b4d7581846ecbb",
+        "5705cba9227c1b36e01570d7865a4abe6306b779",
+        "87521814db6ca2774d13280ec450a40b9bf1a579",
+        "b8d3ddcdc5e945d7852ba71a9fe674570e918571"
+      ]
+    },
+    {
+      "branch": "codex/local-launch",
+      "sha": "defd17c6f55f1c3d0490fb9e1e9fee4de748fe96",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 9
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 6,
+        "branch_only_commits": 1
+      },
+      "patch_equivalent_to_operational": [
+        "defd17c6f55f1c3d0490fb9e1e9fee4de748fe96"
+      ],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "codex/operational-integration",
+      "sha": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 14
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 0,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "codex/operational-study-starters",
+      "sha": "ae03b3f3595039df2591b5b98ca4a94699947227",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 2
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 14,
+        "branch_only_commits": 2
+      },
+      "patch_equivalent_to_operational": [
+        "ae03b3f3595039df2591b5b98ca4a94699947227"
+      ],
+      "patch_not_equivalent_to_operational": [
+        "28721fba8144e4ebddda7642566abfb64c8016b3"
+      ]
+    },
+    {
+      "branch": "codex/provider-streaming",
+      "sha": "5eeb2203b27038fcd8809bf4e565036135df44dc",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 9
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 6,
+        "branch_only_commits": 1
+      },
+      "patch_equivalent_to_operational": [
+        "5eeb2203b27038fcd8809bf4e565036135df44dc"
+      ],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "codex/reconcile-operational-sequence",
+      "sha": "d87a265cefb0e88c6d6f8b1a3248cdcefe5eda7d",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 1
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 14,
+        "branch_only_commits": 1
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": [
+        "d87a265cefb0e88c6d6f8b1a3248cdcefe5eda7d"
+      ]
+    },
+    {
+      "branch": "codex/repository-reconciliation-20261201",
+      "sha": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 21
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 7
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": [
+        "62c2c813e1d05e6a1559f20d385d22319db27736",
+        "58aa2c3a9664de827820b199d2089358b0f1267c",
+        "390cb5376603e11e6d9313ab569e3d62d528c237",
+        "2cf2dc1d7d43ce1f424a6d784a55675a536da3d7",
+        "2215badd068425cb246b8f5ba25edf90ecb3a1d1",
+        "8cf749a13f978c0a8653a0db4bbbf9131a77deec",
+        "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe"
+      ]
+    },
+    {
+      "branch": "main",
+      "sha": "f8457a468d820cac9d158b1accf584f85772213e",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 0,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 14,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/HEAD",
+      "sha": "f8457a468d820cac9d158b1accf584f85772213e",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 0,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 14,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/bench/claude-memory-claims",
+      "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 112,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 126,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/bench/retrieval-evaluation-v0",
+      "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 73,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 87,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/chore/repo-hygiene-guards-20261021",
+      "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 68,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 82,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/codex/repository-reconciliation-20261201",
+      "sha": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 21
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 7
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": [
+        "62c2c813e1d05e6a1559f20d385d22319db27736",
+        "58aa2c3a9664de827820b199d2089358b0f1267c",
+        "390cb5376603e11e6d9313ab569e3d62d528c237",
+        "2cf2dc1d7d43ce1f424a6d784a55675a536da3d7",
+        "2215badd068425cb246b8f5ba25edf90ecb3a1d1",
+        "8cf749a13f978c0a8653a0db4bbbf9131a77deec",
+        "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe"
+      ]
+    },
+    {
+      "branch": "origin/docs/builder1-spec",
+      "sha": "11affa3c0d58ea288af9d3fcd9366981c0a61626",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 19,
+        "branch_only_commits": 8
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 33,
+        "branch_only_commits": 8
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": [
+        "ed7776d26fbcdf147e60e642f43c87c4eec2b3ba",
+        "404b5d418d9271090843b7a049111dbc79b96525",
+        "9aabbb7fe5abea07bd504a31601d2721ef31a74d",
+        "a03c5245e3adfa092a033d80050e3eba2ac10b41",
+        "5304b5b37371c926e69415b8094a505f83c97cde",
+        "9c2715b783ae5c9545c1f5002cfd02742043c807",
+        "11affa3c0d58ea288af9d3fcd9366981c0a61626"
+      ]
+    },
+    {
+      "branch": "origin/docs/d15-lineage-sensitivity-proposal",
+      "sha": "140fb7611a607b9e09c03ae52dae1b5147cc13f1",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 13,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 27,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/docs/engineering-integration-plan-20261021",
+      "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 79,
+        "branch_only_commits": 2
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 93,
+        "branch_only_commits": 2
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": [
+        "f72c9fe4c98fbed52a0bb49b5df094b00b2e7bf1",
+        "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261"
+      ]
+    },
+    {
+      "branch": "origin/docs/governed-second-brain-and-obsidian",
+      "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 80,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 94,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/docs/knowledge-bank-review",
+      "sha": "783e31276a8e6737eae4745210213b068eb8f8d3",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 12,
+        "branch_only_commits": 5
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 26,
+        "branch_only_commits": 5
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": [
+        "fa6ae4144b16326c674424d3cbb4a08ce3176980",
+        "6b7c2a56cf7b01f4ad004c4b8dc69d62443d03fb",
+        "4428e691c0cc4139fbfab20dd67cee89ae49f5b2",
+        "4699d4427d371503e334d7e7507302c3015505ca",
+        "783e31276a8e6737eae4745210213b068eb8f8d3"
+      ]
+    },
+    {
+      "branch": "origin/docs/second-brain-reference-review",
+      "sha": "6b210350fc2b1992e06861489fced90769a3d6db",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 12,
+        "branch_only_commits": 2
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 26,
+        "branch_only_commits": 2
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": [
+        "8f6da0d8cbb33e9db16cb3970702019c313b1517",
+        "6b210350fc2b1992e06861489fced90769a3d6db"
+      ]
+    },
+    {
+      "branch": "origin/docs/wp0-architecture-consolidation",
+      "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 67,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 81,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/docs/wp0-architecture-consolidation-replacement",
+      "sha": "9e156edf379348c229b9226419cfa1fb8253919d",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 53,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 67,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/docs/wp1-builder0",
+      "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 63,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 77,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/docs/wp1-builder0-replacement",
+      "sha": "f9ed9a2c15078eac1cdb583f4623d89829453c0b",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 62,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 76,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/eval/wp4-first-use-trial",
+      "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 72,
+        "branch_only_commits": 1
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 86,
+        "branch_only_commits": 1
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": [
+        "4a37f84da8a72a94aaaa71b4cabb71fab44e1128"
+      ]
+    },
+    {
+      "branch": "origin/feat/context-compiler-v0",
+      "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 106,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 120,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/feat/conversation-foundation",
+      "sha": "a939e2e7003bbaadefd08d8ea884ef2cc20611df",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 1,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 15,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/feat/sb2a-provenance-navigation",
+      "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 51,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 65,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/feat/sb2a-provenance-navigation-replacement",
+      "sha": "b00a5b39dbca9673b273799c1e5e63b2912680e5",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 20,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 34,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/fix/conversation-postmerge-safety",
+      "sha": "a50d4853015178e12e535135b92d15c03360325d",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 2
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 12,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/fix/issue-6-rowid-free-storage",
+      "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 63,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 77,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/fix/issue-6-rowid-free-storage-replacement",
+      "sha": "b631c78953fee58601ad36c526f7874345272b7d",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 37,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 51,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/main",
+      "sha": "f8457a468d820cac9d158b1accf584f85772213e",
+      "relative_to_main": {
+        "ancestor": true,
+        "target_only_commits": 0,
+        "branch_only_commits": 0
+      },
+      "relative_to_operational": {
+        "ancestor": true,
+        "target_only_commits": 14,
+        "branch_only_commits": 0
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/rehearsal/merge-sequence-20261022",
+      "sha": "85bda11a0d2dddf0ff387b28df64d5b8c9415168",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 44,
+        "branch_only_commits": 12
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 58,
+        "branch_only_commits": 12
+      },
+      "patch_equivalent_to_operational": [
+        "ae71559c8d194648aca3bbb4692aa67e97712ece"
+      ],
+      "patch_not_equivalent_to_operational": [
+        "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+        "d424ff4e5015bb6bfe10b7808bdd744a18e296f6",
+        "83f71290652649af5ffe9380485c5e9697567b12",
+        "85bda11a0d2dddf0ff387b28df64d5b8c9415168"
+      ]
+    },
+    {
+      "branch": "origin/rehearsal/merge-sequence-20261027",
+      "sha": "f2c5e80a9a20e78777aeaf594f34a3d1b0814569",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 39,
+        "branch_only_commits": 12
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 53,
+        "branch_only_commits": 12
+      },
+      "patch_equivalent_to_operational": [
+        "4c11ca81fba95311b0ed1de51dace031b046f264"
+      ],
+      "patch_not_equivalent_to_operational": [
+        "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+        "219aa59fde7e145eac181ae775f1fea234978010",
+        "e6391784c3ef556cf4de74f9071d2a3fa48f0d9e",
+        "f2c5e80a9a20e78777aeaf594f34a3d1b0814569"
+      ]
+    }
+  ],
+  "remote_snapshot": {
+    "date": "2026-12-01",
+    "repository": "solnoctua/Sovereign-OS-Founding-Repository",
+    "visibility": "public",
+    "connector_identity": "solnoctua",
+    "pr_collection": [
+      {
+        "number": 28,
+        "title": "docs: knowledge bank review and the founder decisions of 2026-11-28 (no implementation)",
+        "state": "open",
+        "draft": true,
+        "merged_at": null,
+        "head": "docs/knowledge-bank-review",
+        "sha": "783e31276a8e6737eae4745210213b068eb8f8d3",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/28"
+      },
+      {
+        "number": 27,
+        "title": "docs(research): external second-brain references, dense-retrieval pilot and adoption gates",
+        "state": "open",
+        "draft": true,
+        "merged_at": null,
+        "head": "docs/second-brain-reference-review",
+        "sha": "6b210350fc2b1992e06861489fced90769a3d6db",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/27"
+      },
+      {
+        "number": 26,
+        "title": "feat: conversation foundation: chat-first UI and governed multi-turn context (ADR-0008, PROPOSED)",
+        "state": "closed",
+        "draft": false,
+        "merged_at": "2026-12-01T19:47:59Z",
+        "head": "feat/conversation-foundation",
+        "sha": "a939e2e7003bbaadefd08d8ea884ef2cc20611df",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/26"
+      },
+      {
+        "number": 13,
+        "title": "docs: ADR-0007 revision 2 (PROPOSED), D15 effective lineage sensitivity for records and claims, fail closed [Tier 2 policy]",
+        "state": "closed",
+        "draft": false,
+        "merged_at": "2026-11-25T20:07:01Z",
+        "head": "docs/d15-lineage-sensitivity-proposal",
+        "sha": "140fb7611a607b9e09c03ae52dae1b5147cc13f1",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/13"
+      },
+      {
+        "number": 12,
+        "title": "eval: WP-4 first-use trial on non-sensitive project knowledge (lexical recall 9/9 own vocabulary, 1/6 paraphrase)",
+        "state": "open",
+        "draft": true,
+        "merged_at": null,
+        "head": "eval/wp4-first-use-trial",
+        "sha": "4a37f84da8a72a94aaaa71b4cabb71fab44e1128",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/12"
+      },
+      {
+        "number": 11,
+        "title": "feat(sb2a): provenance navigation computed on read, in the existing UI [Tier 2, awaiting audit]",
+        "state": "closed",
+        "draft": true,
+        "merged_at": null,
+        "head": "feat/sb2a-provenance-navigation",
+        "sha": "59272b882dfe7b9c7d5ac0027c199aaa95e9effb",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/11"
+      },
+      {
+        "number": 10,
+        "title": "fix(store): Issue #6 rowid-free canonical tables (schema 5) and no authority without evidence [Tier 2, awaiting audit]",
+        "state": "closed",
+        "draft": true,
+        "merged_at": "2026-11-02T21:01:45Z",
+        "head": "fix/issue-6-rowid-free-storage",
+        "sha": "8ea54b5e52a19e86b1239d83ee86416ece71c99d",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/10"
+      },
+      {
+        "number": 9,
+        "title": "docs: WP-1 Builder 0 loop, reviewer-owned findings, CODEOWNERS, policy tripwire tests",
+        "state": "closed",
+        "draft": true,
+        "merged_at": "2026-10-27T22:32:51Z",
+        "head": "docs/wp1-builder0",
+        "sha": "2875f35efca60a52e61b545a38dbce0b0b6a86fd",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/9"
+      },
+      {
+        "number": 8,
+        "title": "docs: WP-0 architecture consolidation, roadmap \u00a7H, enforcement kernel, research catalog, registry",
+        "state": "closed",
+        "draft": true,
+        "merged_at": "2026-10-31T22:15:33Z",
+        "head": "docs/wp0-architecture-consolidation",
+        "sha": "db3ddb093f386b2866b7fefedc72327ca06f1a29",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/8"
+      },
+      {
+        "number": 7,
+        "title": "docs: establish Sovereign-first engineering and integration execution plan",
+        "state": "closed",
+        "draft": true,
+        "merged_at": null,
+        "head": "docs/engineering-integration-plan-20261021",
+        "sha": "7d2493bc2022eb14e7b0b62ac9ef2a2dd80ae261",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/7"
+      },
+      {
+        "number": 5,
+        "title": "chore: untrack runtime vault artifacts and add repository hygiene gate",
+        "state": "closed",
+        "draft": false,
+        "merged_at": "2026-10-27T20:41:32Z",
+        "head": "chore/repo-hygiene-guards-20261021",
+        "sha": "dabb4bfc09e8f885050c8be71a17d6e6091c2b61",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/5"
+      },
+      {
+        "number": 4,
+        "title": "Benchmark 0003 (SB-1): retrieval evaluation, integrated with approved ADR-0005 \u2014 evaluation only (DO NOT MERGE)",
+        "state": "closed",
+        "draft": false,
+        "merged_at": "2026-10-22T00:07:51Z",
+        "head": "bench/retrieval-evaluation-v0",
+        "sha": "c28dab412fb2408a13f6706dc84133c95f82c6c7",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/4"
+      },
+      {
+        "number": 3,
+        "title": "docs: govern Level 3\u20134 second brain, Obsidian graph, and consolidate canonical docs",
+        "state": "closed",
+        "draft": false,
+        "merged_at": "2026-10-21T09:34:49Z",
+        "head": "docs/governed-second-brain-and-obsidian",
+        "sha": "7327fa8e1ceed2418b290c2f400cac70214c549b",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/3"
+      },
+      {
+        "number": 2,
+        "title": "Context Compiler V0: governed retrieval with exact-plan disclosure approval (Benchmark 0002)",
+        "state": "closed",
+        "draft": false,
+        "merged_at": "2026-10-19T23:25:45Z",
+        "head": "feat/context-compiler-v0",
+        "sha": "cee2c66baa9eb3649d5782c828a417c189797f42",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/2"
+      },
+      {
+        "number": 1,
+        "title": "MemoryClaim authority: source evidence vs. derived claims (Benchmark 0001)",
+        "state": "closed",
+        "draft": false,
+        "merged_at": "2026-10-19T07:49:02Z",
+        "head": "bench/claude-memory-claims",
+        "sha": "28690ecefb3d4d18a556e788e8070f0d9c5e4767",
+        "author": "solnoctua",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/1"
+      }
+    ],
+    "issues": [
+      {
+        "number": 25,
+        "title": "Future D16: governed declassification \u2014 affected-memory preview, scoped release decisions, category-aware local intelligence",
+        "state": "open",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/issues/25"
+      },
+      {
+        "number": 23,
+        "title": "SB-2a F-12 (P3): provenance UI cannot navigate imported '.' and '..' record IDs",
+        "state": "open",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/issues/23"
+      },
+      {
+        "number": 22,
+        "title": "Builder 1 (WP-5): Git-first development-context compiler \u2014 spec and benchmark",
+        "state": "open",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/issues/22"
+      },
+      {
+        "number": 17,
+        "title": "Import accepts unbounded timestamps and legacy metadata; one oversized value costs memory on every operation that touches it",
+        "state": "open",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/issues/17"
+      },
+      {
+        "number": 16,
+        "title": "Trusted restore is quadratic in legacy fan-in (many legacy records naming one predecessor)",
+        "state": "open",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/issues/16"
+      },
+      {
+        "number": 15,
+        "title": "Text that is not valid UTF-8 makes the memory list, Forget and export fail with 500 and puts content in the server log",
+        "state": "open",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/issues/15"
+      },
+      {
+        "number": 14,
+        "title": "GET /api/claims hydrates every claim's full decision history (unbounded response size)",
+        "state": "open",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/issues/14"
+      },
+      {
+        "number": 6,
+        "title": "P0 / Tier 2: close SQLite hidden-rowid REPLACE bypass before SB-2",
+        "state": "closed",
+        "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/issues/6"
+      }
+    ],
+    "rules": {
+      "id": 25374786,
+      "name": "Main branch protection",
+      "target": "branch",
+      "source_type": "Repository",
+      "source": "solnoctua/Sovereign-OS-Founding-Repository",
+      "enforcement": "active",
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "~DEFAULT_BRANCH"
+          ]
+        }
+      },
+      "rules": [
+        {
+          "type": "deletion"
+        },
+        {
+          "type": "pull_request",
+          "parameters": {
+            "required_approving_review_count": 1,
+            "dismiss_stale_reviews_on_push": true,
+            "required_reviewers": [],
+            "require_code_owner_review": true,
+            "require_last_push_approval": true,
+            "required_review_thread_resolution": true,
+            "require_extra_approval_for_unattributed_changes": false,
+            "allowed_merge_methods": [
+              "merge"
+            ]
+          }
+        },
+        {
+          "type": "non_fast_forward"
+        },
+        {
+          "type": "required_status_checks",
+          "parameters": {
+            "strict_required_status_checks_policy": true,
+            "do_not_enforce_on_create": false,
+            "required_status_checks": [
+              {
+                "context": "full-test-suite",
+                "integration_id": 15368
+              },
+              {
+                "context": "memory-adversarial",
+                "integration_id": 15368
+              }
+            ]
+          }
+        }
+      ],
+      "node_id": "RRS_lACqUmVwb3NpdG9yec5Uv2hbzgGDMEI",
+      "created_at": "2026-10-18T23:04:21.928-07:00",
+      "updated_at": "2026-11-25T12:06:24.318-08:00",
+      "bypass_actors": [
+        {
+          "actor_id": 5,
+          "actor_type": "RepositoryRole",
+          "bypass_mode": "always"
+        }
+      ],
+      "current_user_can_bypass": "always",
+      "_links": {
+        "self": {
+          "href": "https://api.github.com/repos/solnoctua/Sovereign-OS-Founding-Repository/rulesets/25374786"
+        },
+        "html": {
+          "href": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/rules/25374786"
+        }
+      }
+    },
+    "lookup_limits": "Collection and direct PR lookups omit/404 #18-21 and #24. Git history/docs preserve their historical references; current PR API status not independently confirmed."
+  },
+  "limitations": [
+    "Remote PR API omitted or returned404 for18,19,20,21,24; Git/historical records are preserved without inventing current API status.",
+    "Ancestry, patch equivalence and acceptance are distinct; a patch-equivalent old branch may still diverge in other files. No branch deleted.",
+    "An unpushed count in an old store is relative to its cached remotes, not proof of current GitHub absence. Fresh remote ref inventory is in active_store_branch_reconciliation.",
+    "Commit inventory is reachable branch/tag history; reflog/garbage/dangling objects were not treated as authoritative work.",
+    "Reconciliation branch tip/dirty authoring snapshot is superseded only by the final handoff exact commit."
+  ]
+}

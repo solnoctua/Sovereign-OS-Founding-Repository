@@ -20,7 +20,7 @@ and earlier turns' compiled context is never replayed. Without a conversation, b
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 import hashlib
 import json
@@ -192,6 +192,7 @@ class ContextReceipt:
     included: tuple[tuple[str, str, str], ...]      # (id, type, role)
     excluded: tuple[tuple[str, str, str], ...]      # (id, type, reason)
     conversation: dict | None = None                # conversation turns only: policy version and message counts
+    provider_profile: dict | None = None            # ADR-0010: content-free execution identity
 
     def describe(self) -> dict:
         out = {"policy_version": self.policy_version, "provider": self.provider, "boundary": self.boundary,
@@ -200,6 +201,8 @@ class ContextReceipt:
                "excluded": [{"id": i, "type": t, "reason": r} for i, t, r in self.excluded]}
         if self.conversation is not None:
             out["conversation"] = dict(self.conversation)
+        if self.provider_profile is not None:
+            out["provider_profile"] = copy.deepcopy(self.provider_profile)
         return out
 
 
@@ -219,6 +222,8 @@ class ContextBundle:
     messages: tuple[dict, ...] | None           # cloud only: the exact outbound payload
     context_token: str
     conversation: dict | None = None            # conversation turns only (ADR-0008): how earlier turns are used
+    provider_profile: dict | None = None        # ADR-0010: separately versioned execution contract
+    provider_request: dict | None = None        # exact JSON body; excludes credentials
 
     @property
     def outbound(self) -> dict | None:
@@ -230,17 +235,21 @@ class ContextBundle:
         """
         if self.boundary != "cloud":
             return None
-        return {"provider": self.provider, "question": self.question,
+        out = {"provider": self.provider, "question": self.question,
                 "items": [{"label": i.label, "type": i.candidate.type, "role": i.role,
                            "sensitivity": i.candidate.sensitivity} for i in self.included],
                 "messages": [dict(m) for m in self.messages]}
+        if self.provider_profile is not None:
+            out["profile"] = copy.deepcopy(self.provider_profile)
+            out["request"] = copy.deepcopy(self.provider_request)
+        return out
 
     def receipt(self, transmitted: bool) -> ContextReceipt:
         counts = None if self.conversation is None else {
             k: self.conversation[k] for k in ("policy_version", "sent_messages", "omitted_messages")}
         return ContextReceipt(self.policy.version, self.provider, self.boundary, self.context_token, transmitted,
                               tuple((i.candidate.id, i.candidate.type, i.role) for i in self.included),
-                              tuple((e.candidate.id, e.candidate.type, e.reason) for e in self.excluded), counts)
+                              tuple((e.candidate.id, e.candidate.type, e.reason) for e in self.excluded), counts, self.provider_profile)
 
     def describe(self) -> dict:
         cloud = self.boundary == "cloud"
@@ -262,7 +271,25 @@ class ContextBundle:
         }
         if self.conversation is not None:
             out["conversation"] = copy.deepcopy(self.conversation)
+        if self.provider_profile is not None:
+            out["target"].update({"model": self.provider_profile["model"], "profile": copy.deepcopy(self.provider_profile)})
         return out
+
+
+def bind_provider(bundle: ContextBundle, profile: dict | None, request: dict | None) -> ContextBundle:
+    """Extend the existing compiler token, never replace its full retrieval/history fingerprint.
+
+    The pure vault policy remains v0; every HTTP cloud plan also binds ADR-0010's provider
+    contract. A changed model, endpoint, transport, limit, allowlist or wire body requires
+    a new preview. Local plans and pure compiler benchmarks remain unchanged.
+    """
+    if profile is None:
+        return bundle
+    core = {"context_token": bundle.context_token, "provider_profile": profile, "request": request}
+    token = hashlib.sha256(json.dumps(core, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+    return replace(bundle, context_token=token, provider_profile=copy.deepcopy(profile),
+                   provider_request=copy.deepcopy(request))
 
 
 # --- Policy -------------------------------------------------------------------------------------

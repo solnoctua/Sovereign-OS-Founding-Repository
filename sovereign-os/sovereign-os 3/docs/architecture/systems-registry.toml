@@ -19,11 +19,11 @@
 # out a pull request's merge commit, so a PR that leaves this registry stale fails on the merged result.
 
 schema_version = 1
-updated = 2026-11-25
+updated = 2026-12-01
 
 [code_facts]
 schema_user_version = 5                       # store.SCHEMA_VERSION (ADR-0006)
-known_gaps = []
+known_gaps = []                            # only GAP_PROBES integrity checks; not a security-gap inventory
 
 [code_facts.limits]                           # "module.NAME" or "module.OBJECT.field" under src/sovereign
 "store.MAX_BACKUP_BYTES" = 134217728          # 128 MiB, one limit for export, import and restore (ADR-0003)
@@ -37,7 +37,7 @@ known_gaps = []
 "context.POLICY.max_items" = 12
 "context.POLICY.max_chars" = 12000
 "context.POLICY.retrieval_limit" = 50
-"context.CONVERSATION.version" = "sovereign.conversation.v0"   # ADR-0008 (PROPOSED): earlier turns of a conversation
+"context.CONVERSATION.version" = "sovereign.conversation.v0"   # ADR-0008 (revision 4 ACCEPTED): earlier turns of a conversation
 "context.CONVERSATION.max_request_messages" = 64
 "context.CONVERSATION.max_message_chars" = 16000
 "context.CONVERSATION.max_history_messages" = 40
@@ -99,7 +99,7 @@ egress = "none (rendering only; egress is the provider adapter)"
 persistent_state = "none (bundles, receipts, tokens and conversation turns are never persisted)"
 upstream = "native: src/sovereign/context.py"
 code = ["src/sovereign/context.py"]
-version_or_commit = "policy_version sovereign.context.v0; conversation contract sovereign.conversation.v0 (ADR-0008, PROPOSED)"
+version_or_commit = "policy_version sovereign.context.v0; conversation contract sovereign.conversation.v0 (ADR-0008, revision 4 ACCEPTED)"
 license = "project"
 boundary = "Token recomputed at execution; resists stale or forged tokens and relevant-universe changes. Does not resist in-process code opening sockets or unauthenticated local clients. D15 lineage sensitivity not implemented (direction approved 2026-11-05; ADR-0007 PROPOSED)."
 exit_test = "remove context.py and the compile endpoint; ADR-0003 /api/ask behaviour returns (ADR-0004 reversal)"
@@ -107,25 +107,25 @@ documentation = "docs/adr/0004-governed-retrieval-context-compiler.md; docs/adr/
 
 [[system]]
 id = "model-provider-adapter"
-role = "Model transport for Kimi/Moonshot and OpenAI chat completions; receives rendered messages only"
+role = "OpenAI Responses, Anthropic Messages and Kimi Chat Completions; exact approved payload, streaming and usage receipts"
 status = "implemented"
 trust_class = "restricted"
 canonical_write = false
 personal_data = "content (approved bundle messages only)"
-credentials = "one provider API key and model id from environment variables"
-egress = "https://api.moonshot.ai/v1, https://api.openai.com/v1 (per request, after approval)"
+credentials = "selected provider API key and explicitly configured model IDs from backend environment; never exposed in preview"
+egress = "https://api.moonshot.ai/v1, https://api.openai.com/v1, https://api.anthropic.com/v1 (per request, after exact approval)"
 persistent_state = "none"
-upstream = "openai Python SDK >=1.90,<3 via src/sovereign/providers.py"
+upstream = "httpx HTTP adapters in src/sovereign/providers.py; official fixed HTTPS endpoints"
 code = ["src/sovereign/providers.py"]
-version_or_commit = "pyproject.toml pin"
-license = "Apache-2.0 (openai SDK)"
+version_or_commit = "sovereign.provider.v1; operational d59c1c8; requirements-runtime.lock"
+license = "BSD-3-Clause (httpx); project adapter code"
 boundary = "No vault access; the only network call site for personal content (checked by tests/test_policy_invariants.py in WP-1). Runs in the kernel process: a correctness property, not isolation."
 exit_test = "swap provider; vault and policy unchanged (tests use a recording mock provider)"
 documentation = "docs/adr/0004-governed-retrieval-context-compiler.md; README.md"
 
 [[system]]
 id = "browser-ui"
-role = "Local browser interface: conversations with a per-message disclosure review, memory capture, library, claims and provenance"
+role = "Local browser interface: exact disclosure review, tab-only conversations, study starters, streaming/Stop, Markdown/math/code, text upload previews, memory and provenance"
 status = "implemented"
 trust_class = "trusted-service"
 canonical_write = false
@@ -135,7 +135,7 @@ egress = "none (same-origin requests to the loopback server)"
 persistent_state = "none (conversations live only in the open tab's memory and end on reload; no browser storage, checked by tests/test_policy_invariants.py; ADR-0008)"
 upstream = "native: src/sovereign/static/*"
 code = ["src/sovereign/static/index.html", "src/sovereign/static/app.js"]
-version_or_commit = "main"
+version_or_commit = "operational candidate d59c1c8 (not remote main)"
 license = "project"
 boundary = "Unauthenticated; any local client can issue the same requests. Loopback and Origin checks are not authentication. Earlier conversation turns are client-held and unverifiable by the server: shown in the exact preview and bound by the token, never memory or authority (ADR-0008 §5)."
 exit_test = "API remains usable without the UI"
@@ -186,12 +186,12 @@ canonical_write = false
 personal_data = "none (must never receive the personal vault path)"
 credentials = "the coding agents' GitHub identity owlbuilder (Write, no ruleset bypass) and shell access (outside Sovereign)"
 egress = "whatever the external coding agents use (outside Sovereign)"
-persistent_state = "Git; reviewer findings artifacts; optional development vault (separate file)"
+persistent_state = "Git; reviewer findings artifacts; optional future development vault (not implemented)"
 upstream = "docs/DEVELOPMENT.md (WP-1, PR #18, which replaced PR #9); methods adapted from Ponytail (MIT), Compound Engineering (MIT), Cloudflare security-audit-skill (MIT) as text"
 code = ["tests/test_policy_invariants.py", "docs/engineering/FINDINGS-FORMAT.md"]
 version_or_commit = "PR #18 (8fd135e)"
 license = "project; attributions in docs/engineering/MINIMIZE.md and FINDINGS-FORMAT.md"
-boundary = "Contained by the GitHub ruleset on main and founder review, not by Sovereign code: pull request with one approval and Code Owner review (CODEOWNERS on main), stale approvals dismissed, the last push approved by someone other than its pusher, resolved threads, required CI up to date with main and run on drafts too (D-E), merge commits only, no force-push or deletion (D-F, applied 2026-10-27; GITHUB-GOVERNANCE-SETUP.md). Who presses merge after approval is not enforced; agents never merge."
+boundary = "Contained by the GitHub ruleset on main and founder review, not by Sovereign code: pull request with one approval and Code Owner review (CODEOWNERS on main), stale approvals dismissed, the last push approved by someone other than its pusher, resolved threads, required CI up to date with main and run on drafts too (D-E), merge commits only, no force-push or deletion (D-F, applied 2026-10-27; GITHUB-GOVERNANCE-SETUP.md). Live 2026-12-01 ruleset also has RepositoryRole actor_id 5 with always bypass; settings reconciliation is a founder action. Who presses merge after approval is not enforced; agents never merge."
 exit_test = "delete the documents; code unchanged"
 documentation = "docs/DEVELOPMENT.md; docs/engineering/BUILD-AND-INTEGRATION-PLAN.md #5.2, #7"
 
@@ -211,3 +211,56 @@ license = "project"
 boundary = "Not implemented; represented so that nothing is falsely marked enforced"
 exit_test = "n/a"
 documentation = "ARCHITECTURE.md #14.2"
+
+[[system]]
+id = "development-launcher"
+role = "Loopback lifecycle, pinned runtime setup, safe state directory and hidden credential input"
+status = "implemented"
+trust_class = "trusted-service"
+canonical_write = false
+personal_data = "none (development state only)"
+credentials = "explicitly entered provider keys passed to backend process environment; no Keychain integration"
+egress = "setup downloads hash-pinned wheels; lifecycle/readiness makes no provider call"
+persistent_state = "external development state directory: runtime, non-sensitive vault, non-secret models.json, process identity and lifecycle lock; no keys persisted"
+upstream = "native scripts/sovereign-dev.py"
+code = ["scripts/sovereign-dev.py", "requirements-runtime.lock"]
+version_or_commit = "operational d59c1c8; CPython3.12 macOS ARM lock"
+license = "project"
+boundary = "Owner-only files and source/PID checks reduce accidental mistakes; no authentication, encryption or same-user isolation"
+exit_test = "stop and remove launcher; keep compatible external development database; application still runs independently"
+documentation = "docs/engineering/LOCAL-RUN.md; docs/engineering/PROVIDER-SETUP.md"
+
+[[system]]
+id = "bounded-builder-ledger"
+role = "Independent engineering contracts, durable holds, fenced attempts, verification and review evidence; operator-assisted execution"
+status = "implemented"
+trust_class = "restricted"
+canonical_write = false
+personal_data = "none (synthetic/project engineering state; no personal vault path)"
+credentials = "none in ledger; automatic Codex/Claude adapters blocked"
+egress = "none by ledger; trusted operator's external coding session has separate authorization and boundaries"
+persistent_state = "separate runtime SQLite task ledger outside Git and personal vault; immutable contract/event/review receipts; project Git candidates"
+upstream = "native src/sovereign_builder/ (standard library)"
+code = ["src/sovereign_builder/__main__.py", "src/sovereign_builder/ledger.py"]
+version_or_commit = "operational d59c1c8 including exact-blob repair f58e270"
+license = "project"
+boundary = "No personal sovereign imports. Trusted operator imports attributed reviews; strings are not authenticated identities. Worktree and ledger do not contain a malicious same-user agent. No autonomous dispatch, merge, billing or OS containment"
+exit_test = "remove sovereign_builder and its separate development ledger; personal application/vault and Git candidates remain intact"
+documentation = "docs/engineering/BUILDER-CAPABILITY-MATRIX.md; docs/engineering/BUILDER-RUN.md"
+
+[[system]]
+id = "generative-ui-model-registry-candidate"
+role = "Separate feature candidate: model metadata/discovery/reasoning preferences, interactive visuals and executable-artifact prototype"
+status = "evaluating"
+trust_class = "restricted"
+canonical_write = false
+personal_data = "none (synthetic feature validation only)"
+credentials = "configured providers only; metadata discovery is separate from content approval; not live-verified in this candidate"
+egress = "explicit discovery to configured provider endpoint; reviewed content egress remains exact-plan bound; executable artifact worker denied network"
+persistent_state = "no durable artifact/preferences schema; transient UI state and user-held exported specifications"
+upstream = "separate codex/generative-ui-model-registry branch; not integrated into this tree"
+version_or_commit = "completed handoff b8d3ddcdc5e945d7852ba71a9fe674570e918571; joins core2cf2dc1 locally; later core join separately reviewed"
+license = "project and pinned vendor licenses on feature branch"
+boundary = "Exact-head CONDITIONAL PASS for isolated synthetic acceptance, with original source hashes and successor attestation. Opaque iframe/Worker and timeout do not impose a hard memory quota. Registry metadata is not measured compatibility or permission"
+exit_test = "leave branch unmerged; current operational application unchanged"
+documentation = "docs/engineering/GENERATIVE-UI-INTEGRATION.md"

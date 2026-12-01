@@ -1,0 +1,17 @@
+{
+  "reviewer": "Codex gpt-6.1-terra, independent reviewer session; different model requested, distinction from builder not independently attested",
+  "date": "2026-12-01",
+  "subject": "Tier 2 reconciliation status update delta",
+  "base_commit": "58aa2c3a9664de827820b199d2089358b0f1267c",
+  "head_commit": "390cb5376603e11e6d9313ab569e3d62d528c237",
+  "scope": "Review of UI coordination status addenda, registry and evidence update, publication identity checkpoint, and inclusion of the original reviewer findings. No UI code or operational implementation re-audit.",
+  "verdict": "CONDITIONAL PASS",
+  "findings": [],
+  "review_notes": [
+    "No confirmed findings in this delta. The owner-reported reopening is a coordination report; the next UI head, tests and exact-head review remain pending, and no UI merge is authorized.",
+    "The prior 58aa reviewer JSON included at 390cb537 is byte-identical to the reviewer-owned output; its conditional disposition and limitations remain intact. This separate delta disposition binds 390cb537 and does not transfer prior reviews to altered code.",
+    "Independent verification: git diff --check 58aa2c3 390cb537 passed; PYTHONPATH=src python -m pytest -q tests/test_systems_registry.py passed (12 tests), using isolated work/venv. No provider, live database, browser server or process environment accessed.",
+    "The SSH and resumed-work facts are reported observations, not independently repeated here. Different-model review was requested; the builder’s exact hosted model identity is unavailable, so different-model separation cannot be independently attested. Founder approval and verified owlbuilder publication identity remain separately required; the persistent ruleset bypass requires founder reconciliation.",
+    "No proposal is ratified by this review. Any later status or code update needs an appropriately scoped fresh review; the UI owner’s new handoff remains outstanding."
+  ]
+}

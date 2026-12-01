@@ -1,7 +1,7 @@
 # ADR-0008 — Conversation threads: governed multi-turn context (V0)
 
-- Status: **PROPOSED, revision 4** (Tier 2: provider and disclosure behaviour). Merging this into a branch does not ratify it. Ratification needs two things: an independent audit of the implementing PR, then founder ratification.
-- Date: 2026-11-25. Revision 2: 2026-11-28. Revision 3: 2026-11-29. Revision 4: 2026-11-29.
+- Status: **PROPOSED, revision 5** (Tier 2: provider and disclosure behaviour). Revision 4 was explicitly ratified by the founder in the message of [merge commit `f8457a4`](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/commit/f8457a468d820cac9d158b1accf584f85772213e), 2026-12-01, limited to the non-sensitive V0 foundation. This is evidence of an explicit decision, not ratification inferred from a merge. Revision 5's changes still require independent review and founder ratification; the Security Gate remains NOT PASSED.
+- Date: 2026-11-25. Revision 2: 2026-11-28. Revision 3: 2026-11-29. Revision 4: 2026-11-29. Revision 5: 2026-12-01.
 - Decision owner: Human project owner.
 - Origin: founder product directive of 2026-11-25. It made conversation the primary interface. PR A, *Conversation foundation*, asked for "a proper conversational interface and governed local-thread contract … local conversation persistence after its storage contract is approved".
 - **Revision 2.** The independent Codex audit (round 1) of PR #26 at `488431b` returned REQUEST CHANGES with three findings:
@@ -35,6 +35,11 @@
   It also found **F-9 (P2):** after a deletion whose outcome was unknown, a preview that still listed the item recompiled without end. This revision changes the dates rule in §3, adds the end state to §6.2 and narrows one sentence in §6.4.
 
   Codex's findings stay reviewer-owned. The builder's account of every remediation round is in [`docs/reviews/2026-11-28-pr26-audit-remediation.md`](../reviews/2026-11-28-pr26-audit-remediation.md).
+- **Revision 5 (post-merge).** The final independent delta audit of `a939e2e` returned PASS. PR #26 then merged. An automated Codex review of that head later raised two P1 concerns, both reproduced on `main` at `f8457a4`:
+  - **PM-1:** a vault change whose success response could not be read (empty, truncated or not JSON) counted as an empty success. A committed Forget therefore skipped both the purge and the unknown-outcome rule, and its dependent conversation stayed available for cloud history.
+  - **PM-2:** a failed regeneration could still be retried after the conversation had moved on. The successful retry removed the exchange whose recorded use of a claim was the only link to later replies that repeated it, so deleting the claim no longer cleared them.
+
+  This revision adds the end of §6.2's unknown-outcome definition and the regeneration rule. The builder's account is in [`docs/reviews/2026-12-01-pr26-postmerge-corrections.md`](../reviews/2026-12-01-pr26-postmerge-corrections.md).
 - Extends [ADR-0004](0004-governed-retrieval-context-compiler.md) (prompt boundary and exact-plan token) without amending it. Unchanged:
   - vault-item policy and `policy_version` `sovereign.context.v0`;
   - retrieval, authority, sensitivity and budget;
@@ -213,13 +218,19 @@ Cleared turns are never shown, reused, retried, regenerated or offered as histor
 | Forget a source record (with the claims Forget removes with it) | In every conversation, from the earliest turn whose compiled context **included** a forgotten record or claim, onwards |
 | Delete a claim | From the earliest turn whose context included that claim, onwards |
 | Any successful trusted restore (founder decision of 2026-11-29) | Every conversation in the tab, from its first turn. A restore can change canonical state in ways the tab cannot trace, so the backup's contents are not inspected to decide |
-| A Forget, claim deletion or trusted restore whose outcome is unknown: no answer, or a server error | As if it had happened. A Forget clears from the earliest turn that used any item in its preview's plan, and those items count as forgotten in this tab until it is reloaded. A restore clears every conversation. If a later preview still lists such an item, the server still holds it, so the preview is not offered (F-9): see the end state below |
+| A Forget, claim deletion or trusted restore whose outcome is unknown: no answer, a server error, or a success status whose response cannot be read | As if it had happened. A Forget clears from the earliest turn that used any item in its preview's plan, and those items count as forgotten in this tab until it is reloaded. A restore clears every conversation. If a later preview still lists such an item, the server still holds it, so the preview is not offered (F-9): see the end state below |
 | Delete a conversation | That conversation, including its in-flight requests |
 | Cancel, or edit the last message | That turn |
+| Send a new message while a regeneration has failed | The failed regeneration. The exchange it would have replaced stays |
 
 - **The mutation boundary (F-4).** The tab invalidates as soon as the server confirms a deletion or restore, synchronously, before any other request. Only then does it refresh the library and claims, and a failed or slow refresh is reported without bringing anything back.
 
-  A 4xx answer is a refusal and leaves the vault unchanged, because invalid deletions and restores are refused, never partly applied (ADR-0006 D-B). Any other failure is an unknown outcome and is treated as a change.
+  A 4xx answer is a refusal and leaves the vault unchanged, because invalid deletions and restores are refused, never partly applied (ADR-0006 D-B). Any other failure is an unknown outcome and is treated as a change. That includes a success status whose response cannot be read, because the change may have committed. The UI reports every unreadable response as an error naming no response content, never as an empty result. A Forget success must also confirm removal with exactly the record and claim IDs from its impact-token-bound preview, each once, and matching counts. Valid JSON with a missing or inconsistent result is an unknown outcome: the preview's planned identities are invalidated before further fallible work. This validation does not authenticate the server or reconcile changes made outside the tab.
+- **Regeneration (revision 5).** A regeneration replaces the exchange it regenerates only while it is the conversation's last exchange.
+  - While a failed regeneration is still the last exchange, it offers *Try again* and *Remove*.
+  - Sending a new message abandons it, and the exchange it would have replaced stays.
+
+  So no retry can remove an exchange after later replies may have repeated it. That exchange keeps its record of what it used, and a later Forget still clears everything after it.
 - **The end state for an item the server still holds (F-9).** Every compile that was pending when a Forget was confirmed is started again, and its older result is dropped by the fence. So a plan that still lists an item this tab treats as forgotten can only mean the server still holds it, after a deletion whose outcome was unknown. Such a plan:
   - is discarded, with its content-bearing plan and request;
   - is never offered for approval and is never compiled again on its own;
@@ -374,7 +385,7 @@ Under any option:
 
 ## Validation
 
-Revision 4, at the head of PR #26 after the third remediation round.
+Revision 5, on the post-merge corrections branch. Revisions 1–4 were validated at the head of PR #26.
 
 - **`tests/test_conversation.py`** (91 tests) covers:
   - ADR-0004 single questions byte-identical to golden digests computed on `main` at `ab93036`;
@@ -415,7 +426,7 @@ Revision 4, at the head of PR #26 after the third remediation round.
     - an oversized latest exchange gives a bounded, content-free 422 on preview and ask, with no provider call;
     - different raw history with the same quoted text never shares a token.
   - **F-8:** a trusted restore cannot turn a malformed timestamp, including a malformed offset, into a recorded date, and an approved provider payload carries no date for one.
-- **`tests/browser/test_chat_ui.py`** (41 scenarios). These run in Chromium against a live server and a recording mock provider. The provider quotes the record in its context and repeats its previous reply, which reproduces F-1's dependency chain. The scenarios run where Playwright for Python is installed; CI skips them. Covered:
+- **`tests/browser/test_chat_ui.py`** (49 scenarios). These run in Chromium against a live server and a recording mock provider. The provider quotes the record in its context and repeats its previous reply, which reproduces F-1's dependency chain. The scenarios run where Playwright for Python is installed; CI skips them. Covered:
   - **Revision 1:** local turns, approval, the exact payload, inert replies with citation chips, history, carryover, a vault change after the preview, lists and search, no browser storage, reload, and phone width.
   - **F-1:**
     - Forget clearing the suffix of four dependent turns and keeping the earlier one, then carryover to another provider without the cleared text;
@@ -444,10 +455,19 @@ Revision 4, at the head of PR #26 after the third remediation round.
   - **F-3:** omission counts across browser and server for four boundary cases, including the audit's.
   - **F-2 and S3:** clipping that is Unicode-safe, bounded, head-and-tail and idempotent, for emoji, combining marks and zero-width-joiner sequences; and a long emoji reply becoming valid clipped history sent exactly as previewed.
   - **S1:** a local search with no match does not claim absence.
+  - **PM-1:**
+    - a committed Forget whose success response is empty, truncated or not JSON still clears its chain, and a later approved OpenAI payload holds none of it;
+    - the same for a restore (without a script error) and a claim deletion;
+    - an unreadable preview is a sanitized error that sends nothing.
+  - **PM-2:**
+    - a failed regeneration with another provider, followed by a new exchange that repeats the original reply, then a contested claim. No retry is offered, and deleting the claim clears the original and the downstream reply;
+    - a later OpenAI payload holds neither;
+    - a failed regeneration that is still the last exchange can be retried and replaces the original.
 - **Reproduction.**
   - **Round 1.** On `488431b` these fail: 15 of the 22 browser scenarios of revision 2, 16 of the 20 new server-side tests, and the 2 updated rendering tests.
   - **Round 2.** On `cce666f`, 43 of the 169 tests in the three conversation files fail, every one of them new or updated in revision 3. On the new head all pass.
   - **Round 3.** On `d0f0b5b`, the 9 new round-3 tests fail. The three F-9 tests each counted 427 to 496 compile requests within three seconds. On the new head all 191 tests in the three files pass.
+  - **Post-merge.** On `main` at `f8457a4`, the new PM-1 and PM-2 tests fail: 7 of the 199 tests in the three conversation files, every one of them new. On the corrected branch all pass.
 
   The remediation record lists which failures are behavioural and which test a mechanism the draft did not have.
 - **Mutation checks:**
@@ -461,6 +481,7 @@ Revision 4, at the head of PR #26 after the third remediation round.
     - 17 are caught, one of them only after a test was strengthened;
     - two are equivalent: a defensive `localView` guard, and `\d` in place of `[0-9]`, which `datetime.fromisoformat` also rejected.
   - **Revision 4:** 11 injected bugs in the F-9 end state and the field-by-field date checks, each caught. That includes the `\d` mutant, which is no longer equivalent: without `fromisoformat`, `[0-9]` is the only guard.
+  - **Revision 5:** 3 injected bugs in the response handling and the regeneration rule, each caught.
 
   The remediation record lists each mutant.
 - **`tests/test_policy_invariants.py`:** the UI uses no browser storage API, parses no string as HTML and loads no inline script.

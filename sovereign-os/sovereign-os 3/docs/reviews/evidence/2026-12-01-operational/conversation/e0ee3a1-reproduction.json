@@ -1,0 +1,38 @@
+{
+  "afterFirst": {
+    "status": "interrupted",
+    "used": [
+      "record:A"
+    ]
+  },
+  "afterRetryPreview": {
+    "status": "review",
+    "plan": [
+      "B"
+    ],
+    "used": [
+      "record:A"
+    ]
+  },
+  "afterForget": {
+    "status": "sending",
+    "present": true,
+    "used": [
+      "record:A"
+    ]
+  },
+  "afterLate": {
+    "status": "interrupted",
+    "present": true,
+    "reply": "FORGOTTEN B REAPPEARED",
+    "context": [
+      "B"
+    ],
+    "used": [
+      "record:B"
+    ],
+    "chatStatuses": [
+      "interrupted"
+    ]
+  }
+}

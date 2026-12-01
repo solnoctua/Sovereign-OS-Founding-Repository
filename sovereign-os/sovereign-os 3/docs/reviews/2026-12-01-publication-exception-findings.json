@@ -1,0 +1,16 @@
+{
+  "reviewer": "Codex gpt-6.1-terra, independent reviewer session; different model requested, distinction from builder not independently attested",
+  "date": "2026-12-01",
+  "subject": "Publication identity exception documentation delta",
+  "base_commit": "2cf2dc1",
+  "head_commit": "2215badd068425cb246b8f5ba25edf90ecb3a1d1",
+  "scope": "Review the documentation-only identity exception against the founder instruction supplied by the coordinating session and surrounding governance text.",
+  "verdict": "CONDITIONAL PASS",
+  "findings": [],
+  "review_notes": [
+    "No confirmed findings in this narrow delta. The supplied founder instruction authorizes use of solnoctua and prohibits final merges. The documentation confines the exception to this workstream and preserves review, checks and settings boundaries.",
+    "The founder instruction and surrounding session context were supplied by the coordinating session; this reviewer did not independently inspect the original message or live GitHub identity/settings. The temporary exception does not resolve founder-authored PR approval or the persistent bypass governance issue.",
+    "git diff --check 2cf2dc1 2215badd passed. No executable code changed in this delta; tests and live services were not run. This disposition does not ratify proposals, authorize final merge, or transfer review to a future head.",
+    "Different-model review was requested; the builder’s exact hosted model identity remains unavailable, so different-model separation is not independently attested."
+  ]
+}
