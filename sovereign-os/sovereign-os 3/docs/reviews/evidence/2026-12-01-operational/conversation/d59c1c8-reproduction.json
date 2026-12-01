@@ -1,0 +1,36 @@
+{
+  "afterFirst": {
+    "status": "interrupted",
+    "used": [
+      "record:A"
+    ]
+  },
+  "afterRetryPreview": {
+    "status": "review",
+    "plan": [
+      "B"
+    ],
+    "used": [
+      "record:B"
+    ]
+  },
+  "afterForget": {
+    "status": "sending",
+    "present": false,
+    "used": [
+      "record:B"
+    ]
+  },
+  "afterLate": {
+    "status": "sending",
+    "present": false,
+    "reply": "",
+    "context": null,
+    "used": [
+      "record:B"
+    ],
+    "chatStatuses": [
+      "cleared"
+    ]
+  }
+}

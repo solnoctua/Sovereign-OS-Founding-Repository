@@ -24,7 +24,10 @@ that branch and its independent audits. This proof does not supersede it, copy i
 five-field handoff principle and exact Git commits; compiler integration waits on
 that separate package's acceptance.
 
-## Actual bounded substrate result
+## Historical initial substrate attempt (superseded as current status)
+
+The following records the initial environment check, before a working Elixir/Mix runtime became available. Subsequent actual executable evaluation and independent repair review are recorded in the [Builder history](BUILDER-HISTORY.md) and [reconciliation](REPOSITORY-RECONCILIATION-2026-12-01.md). Symphony pin `be10a1b` was executed with synthetic workers; repair `a0030ed` passed 64 adjacent checks with one exclusion. It remains unadopted; no autonomous coding-provider execution or full upstream validation is implied.
+
 
 Symphony checkout `be10a1b79df723d6d7612b5651c8522704dafb2e` was inspected locally.
 Attempting `mix test` on December 1 exited **127: command not found: mix**. Neither

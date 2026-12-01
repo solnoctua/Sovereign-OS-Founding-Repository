@@ -35,3 +35,7 @@ PDF parsing, encrypted documents, OCR, large papers and multi-record document/pr
 ## Independent review repair
 
 The first independent frontend audit reproduced stale source dependencies when retrying an interrupted stream: the old response context shadowed the newly approved plan. Preparation now clears the previous partial reply/context before compiling; the new plan owns dependencies. A stream start checks forgotten IDs and scrubs excluded-only items before any delta is displayed. Regression coverage holds a retry before its start, forgets a newly selected source, and verifies suffix invalidation; streamed restore, cancellation and provider refusal are also exercised. Existing asynchronous-deletion tests wait for upstream fixture resumption because aborted fetches no longer produce browser response events.
+
+## Vendor provenance reconciliation — 2026-12-01
+
+The reconciliation normalizes CRLF and trailing whitespace in vendored texmath JavaScript/license so the existing repository whitespace gate can pass. `static/vendor/manifest.json` retains the original hashes plus transformed hashes and explicit transformation provenance; no package version changes. This mechanical change does not ratify this ADR.

@@ -11,4 +11,12 @@
 | **E. Replaceability** | Already substantially covered: Art. III.4, VI.9, VIII.2 | **Do not add.** Enforce through the exit test in the integration checklist and the registry's `exit_test` field | — |
 | **F. Constitutional history** | Art. X.2 requires versioned amendments with recorded rationale | **Do not add infrastructure.** Use Git: signed tags per Constitution version (for example `constitution/v0.3`), signed commits on `main`, and a governance log listing version, date, approver, commit and rationale. No blockchain or custom chain | — |
 
+## G. Strategic Slack / Capacity Sovereignty — proposed 2026-12-01
+
+The founder asked that deliberate spare capacity be considered as a principle. This overlaps the existing human agency, capability, attention and lived-experience commitments in Articles I, II, VII and IX. Its additional emphasis is preserving discretionary time, attention, energy and resources for recovery, learning, unexpected opportunities and uncertainty rather than filling all available capacity.
+
+**Candidate wording for review, NOT RATIFIED:** “Sovereign should help the person preserve meaningful discretionary capacity. It should make workload and commitments inspectable, support recovery and room for unexpected opportunities, and leave capacity choices under the person's control.”
+
+The suggested 80% utilization analogy is illustrative, not a universal queueing theorem, enforced quota or approved scheduling algorithm. Decide whether existing articles suffice or a specific amendment is needed at ratification. No change to CONSTITUTION.md, proactive workload control or Builder concurrency policy follows from recording this proposal.
+
 **Reading guidance for agents:** these are proposals. Until the founder records a ratification act with version, date, approved text and rationale, no document may describe the Constitution or these candidates as ratified.

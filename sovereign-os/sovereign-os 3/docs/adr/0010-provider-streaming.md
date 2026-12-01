@@ -58,3 +58,7 @@ Sources inspected 2026-12-01. They establish protocol contracts, not successful 
 ## Independent review repair
 
 The first independent runtime audit reproduced Anthropic `stop_reason:refusal` incorrectly completing partial output. Both transports now classify it as a refusal failure; the browser discards partial text and no completed history entry is created. The regression drives real API compilation/approval against a synthetic HTTP transport in both modes. Source: https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback. No live call was used.
+
+## Reconciliation observation — 2026-12-01
+
+The proposal above remains PROPOSED. Subsequent authorized synthetic tests established one successful Anthropic and one Kimi request; two OpenAI assistant attempts failed authentication/permission checks before the founder reported OpenAI working. The [reconciliation](../engineering/REPOSITORY-RECONCILIATION-2026-12-01.md) records exact scopes and unknowns. No standing test budget, universal model compatibility or contract ratification follows.
