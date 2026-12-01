@@ -14,3 +14,5 @@
 
 :root{--v-series-1:#5262c6;--v-series-2:#177b6f;--v-series-3:#ad6424;--v-series-4:#a14986;--v-series-5:#28739f;--v-series-6:#77791d}
 :root[data-theme=dark]{--v-series-1:#a3b0ff;--v-series-2:#65caba;--v-series-3:#e4aa68;--v-series-4:#d891c2;--v-series-5:#84badd;--v-series-6:#c3c477}
+
+.v-chart circle:hover,.v-chart circle:focus{fill:var(--v-accent)}

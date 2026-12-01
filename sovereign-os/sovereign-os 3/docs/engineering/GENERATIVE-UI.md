@@ -1,10 +1,10 @@
 # Generative UI and model registry — implementation guide
 
-Status: isolated integration candidate on `codex/generative-ui-model-registry`, based on `e0ee3a1`, with core security repair `d59c1c8` incorporated as `3ede178`. ADR-0012 is proposed. No merge, deployment or Security Gate approval is implied.
+Status: isolated integration candidate on `codex/generative-ui-model-registry`, locally joined with frozen operational reconciliation `2cf2dc1` at `984c975`. ADR-0012 is proposed. No merge, deployment or Security Gate approval is implied.
 
 ## Test the application
 
-The development preview is at http://127.0.0.1:8766/playground; conversations are at http://127.0.0.1:8766/. Use a separate synthetic database, not the core workstream's database or port. The supplied desktop `Start Sovereign Visual Lab.command` opens this checkout on port 8766 without cloud credentials. It runs in the foreground; Control-C stops it. If the port is occupied, it refuses to replace the existing process. The app also remains usable offline with its vendored assets.
+The unified application preview is at http://127.0.0.1:8766/. The developer-only testing route remains at `/playground`, outside product navigation. Use a separate synthetic database, not the core workstream's database or port. The supplied desktop `Start Sovereign Candidate.command` opens this checkout on port 8766 without cloud credentials. It runs in the foreground; Control-C stops it. If the port is occupied, it refuses to replace the existing process. The app also remains usable offline with its vendored assets.
 
 From the canonical project directory, with its existing dependencies installed:
 
@@ -26,7 +26,7 @@ Python 3.11+ is required; this candidate was tested with Python 3.12 and the exi
 | Company research | Compare fictional companies; revenue bars, metric comparisons, table and operating-model diagram | Fictional report |
 | Sovereign resources | Adjust concurrency/token assumptions; throughput, cost metrics and allocation display update | Simulated resource dashboard, not real machine telemetry or agent control |
 
-Replay streaming response streams a saved response locally; it never calls a model. Inspect specification opens editable JSON validated by the same renderer used in conversations. Try your own question invokes the real Context Compiler and requires an exact request approval. Eligible vault records may be included even when no source is explicitly pinned. Comparison prepares two independent disclosures; each must be approved separately. Results are not silently inserted into the conversation.
+Open **Example conversations** in the ordinary sidebar. Each fixture uses the same composer and model selector, carries a synthetic label, and is excluded from model history. **Use this question** fills an empty composer without sending it. Ask any question through the normal composer: native visuals are available by default, chosen by the model when useful. The real Context Compiler still requires exact request approval. The developer route also offers fixture stream replay and specification editing. Eligible vault records may be included even when no source is explicitly pinned. Comparison prepares two independent disclosures; each must be approved separately. Results are not silently inserted into the conversation.
 
 ## Provider setup and discovery
 
@@ -40,7 +40,7 @@ Credentials belong only in the backend process. Never put them in the browser, G
 | Optional OpenRouter | OPENROUTER_API_KEY | OPENROUTER_MODEL, OPENROUTER_MODELS | /api/v1/models; Chat Completions |
 | Local Ollama | SOVEREIGN_OLLAMA_ENABLED=1 | OLLAMA_MODEL, OLLAMA_MODELS | fixed 127.0.0.1:11434/api/tags; /v1/chat/completions |
 
-The plural overrides are comma-separated IDs. Overrides are optional: open Models & connections and explicitly Refresh the desired catalog. No provider calls happen automatically on opening the page. Refresh sends credentials to the fixed provider endpoint but sends no conversation or vault content. Catalogs are memory-only, bound to the credential fingerprint, atomically replaced and bounded to 20 seconds, 10 pages, 2,500 models and 4 MiB. Redirects, automatic retries and proxy inheritance are disabled. A discovery failure preserves the previous catalog; a removed selected model remains visibly unavailable rather than changing targets.
+The plural overrides are comma-separated IDs. Overrides are optional: open Browse models and explicitly Refresh the desired catalog. No provider calls happen automatically on opening the page. Refresh sends credentials to the fixed provider endpoint but sends no conversation or vault content. Catalogs are memory-only, bound to the credential fingerprint, atomically replaced and bounded to 20 seconds, 10 pages, 2,500 models and 4 MiB. Redirects, automatic retries and proxy inheritance are disabled. A discovery failure preserves the previous catalog; a removed selected model remains visibly unavailable rather than changing targets.
 
 Unknown prices/capabilities stay unknown. Catalog visibility is not proof that a model accepts this adapter, that the account can generate with it, or that it emits valid visuals. Discovery includes identifiers beyond curated metadata. OpenAI and Kimi documented metadata augments exact known IDs; Claude reasoning efforts are read from supported flags in its current catalog. Unsupported reasoning parameters fail validation. Kimi uses an explicit Sovereign default of low (the provider default can differ). OpenRouter requires the user to name an exact upstream, with fallback disabled and required-parameter support enforced. This pins the routing request; it cannot cryptographically attest the provider's execution.
 
@@ -54,10 +54,10 @@ Completed responses retain requested provider/model, available provider-reported
 
 `GET /api/status` exposes the shared `sovereign.models.v1` records consumed by both interfaces. `POST /api/models/{provider}/refresh` is a metadata-only action. `GET /api/ui/schema` publishes the Draft 2020-12 `sovereign.ui.v1` schema. These are additive contracts; no database or memory-authority migration exists.
 
-A model writes ordinary Markdown with complete fenced `sovereign-ui` JSON objects between paragraphs. Text can stream before and after each block. Incomplete blocks remain inert Markdown; complete invalid blocks show a readable validation failure and their inert source. Only a confirmed provider completion enters the portable conversation. The same fenced text survives provider changes and transcript export. Controls are local transient state; changing one never calls a provider, tool or backend and is not automatically added to future context.
+A model writes ordinary Markdown with complete fenced `sovereign-ui` JSON objects between paragraphs. Text can stream before and after each block. Incomplete blocks remain inert Markdown; complete invalid blocks show a readable validation failure and their inert source. Only a confirmed provider completion enters the portable conversation. The same fenced text survives provider changes and transcript export. Controls are local transient state; changing one never calls a provider, tool or backend and is not automatically added to future context. Values survive view redraw and navigation within their owning turn, but not reload or turn removal. Expand visual widens that same message in place. Conversation, memory and visual components share the same light/dark theme.
 
 ```text
-question + portable history + selected model/options + visual opt-in
+question + portable history + selected model/options + default visual capability
   -> existing Context Compiler snapshot
   -> deterministic provider wire body (including UI instructions)
   -> exact disclosure preview + bound context token
@@ -81,4 +81,4 @@ This provides a contained computation prototype, not unrestricted executable HTM
 
 Read ADR-0012, GENERATIVE-UI-DEPENDENCIES.md, GENERATIVE-UI-SECURITY.md and the reviewer-owned findings. Coordinate the two versioned interfaces with core before resolving overlapping changes to app.py/providers.py/app.js. Retain the compiler and sole dispatch; do not implement a second client-side API route to model providers. Add future components through both the schema and runtime validator, bounded fixtures and negative tests. Future agent execution must consume an explicitly approved task assignment and the existing authorization boundary.
 
-Review the branch against e0ee3a1 in an isolated checkout, run the commands in GENERATIVE-UI-VALIDATION.md, and obtain exact-head independent review and founder approval. No automatic merge is authorized. Roll back by reverting the feature commits and discarding existing preview tokens. There is no data migration, new durable browser store or canonical schema change.
+Review the net UI branch against frozen core 2cf2dc1 in an isolated checkout, run the commands in GENERATIVE-UI-VALIDATION.md, and obtain exact-head independent review and founder approval. No automatic merge is authorized. Roll back by reverting the feature commits and discarding existing preview tokens. There is no data migration, new durable browser store or canonical schema change.

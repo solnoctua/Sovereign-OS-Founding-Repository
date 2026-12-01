@@ -1,5 +1,28 @@
 # Generative UI validation record
 
+## Unified integration increment — 2026-12-01
+
+Source sequence: UI consolidation `d927aca`, local join `984c975` with frozen core `2cf2dc1`, then citation regression and dense-line visual refinement. The final handoff identifies the exact source and evidence commits. No live provider request or primary-app replacement was made.
+
+| Check | Actual result |
+| --- | --- |
+| Full combined backend, including adversarial/storage/context/provider/Builder | **1,054 passed**, 67.18 seconds; one inherited Starlette/httpx deprecation warning |
+| Full combined Chromium suite | **107 passed**, 99.55 seconds |
+| Final visual refinement: unified workspace Chromium suite | **12 passed**, 14.27 seconds |
+| Native schema/expression/OLS checks | **6 passed** |
+
+The 107 browser cases include the 12 unified-workspace cases: all five fixtures in ordinary conversations, one composer/selection, no fixture egress, original question drafting without overwrite, default visual support through question-derived mocks for OpenAI/Anthropic/Kimi, exact preview gate, computational values, transient state retention, Forget/restore cleanup, citations inside visual Markdown, inert invalid components and mobile appearance. Earlier tests cover all existing core safety paths, metadata discovery, comparisons and sandbox boundaries. Final screenshots show the five unified examples in light mode and mobile math in dark mode; older lab/core screenshots are supplementary.
+
+Mock-generated structured UI proves the response protocol and renderer integration, not LLM semantic reliability. The actual model adapter path remains present for user-authorized live evaluation. No live budget was authorized for this increment. Native expressions/OLS are computationally checked; model-provided data and assumptions are not thereby verified. Resource dashboard values remain simulated. Executable code remains a developer-only, explicit-run sandbox prototype.
+
+The independent consolidation reviewer is evaluating the combined source; its new reviewer-owned report records its own exact commit, commands, hashes and disposition. The older conditional report below is historical and must not be promoted to an exact final approval. Founder approval is still required for canonical integration and 8765 replacement; the Security Gate remains NOT PASSED.
+
+Core reconciliation is locally joined, preserving f58 Builder repairs, d59 safety fixes and texmath provenance. Subsequent core commits `2215badd068425cb246b8f5ba25edf90ecb3a1d1` and `8cf749a13f978c0a8653a0db4bbbf9131a77deec` contain only the publication exception and reviewer receipt, per main's coordination; they remain a documented governance-only follow-up, not a new executable baseline.
+
+## Historical playground increment
+
+The following records the prior frozen `2ed5357` candidate and its scoped evidence, not the unified candidate's current state.
+
 Date: 2026-12-01. Candidate implementation: `6bf8352` plus `3ede178` (reviewed core security repair `d59c1c8`, adapted to this branch), plus the final comparison-refusal regression. Final handoff identifies the frozen documentation/test commit. No runtime dependency change or canonical schema migration.
 
 ## Executed checks

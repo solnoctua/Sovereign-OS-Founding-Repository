@@ -114,3 +114,25 @@ def test_mobile_unified_theme_and_no_overflow(page):
     if os.getenv('SOVEREIGN_UI_SCREENSHOTS'):
         out=Path(os.environ['SOVEREIGN_UI_SCREENSHOTS']);out.mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(out/'unified-math-mobile.png'))
+
+
+def test_visual_markdown_citations_and_invalid_components_stay_governed(stream_page,streamed,monkeypatch):
+    from sovereign import providers
+    spec={'version':'sovereign.ui.v1','blocks':[{'type':'markdown','text':'Source [E1]. <script>fetch("/api/memories")</script>'}]}
+    bad={'version':'sovereign.ui.v1','blocks':[{'type':'iframe','src':'https://invalid.example'}]}
+    response='```sovereign-ui\n'+json.dumps(spec)+'\n```\n\n```sovereign-ui\n'+json.dumps(bad)+'\n```'
+    async def events(p,m,profile):
+        streamed['calls'].append(m)
+        yield {'type':'delta','text':response}
+        yield {'type':'done','complete':True,'provider':p,'model':profile['model']}
+    monkeypatch.setattr(providers,'generate',lambda p,m,*,profile,stream:events(p,m,profile))
+    page=stream_page
+    say(page,'What have I recorded about Lantern? Show its source in a structured explanation.')
+    approve(page)
+    expect(page.locator('.visual-surface .cite').first).to_be_visible()
+    expect(page.locator('.visual-error')).to_have_count(1)
+    assert page.locator('#messages iframe, #messages script').count()==0
+    assert page.locator('.visual-surface').inner_text().find('<script>')>=0
+    page.locator('.visual-surface .cite').first.click()
+    expect(page.locator('#prov-dialog')).to_be_visible()
+    assert len(streamed['calls'])==1
