@@ -1,0 +1,32 @@
+{
+  "source": "e55d378307ac4988b623e31f2b415bad78c43ed0",
+  "core_parent": "575eadb501f6a9b8b219e30a678b712a2cb4260f",
+  "ui_parent": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+  "documentation_successor": "06d9033472c3c4aadc109bf50a8c83f26c1fd492",
+  "final_core_joined": "229fce5a0c9be5298dbb2a27e924ae13966685d1",
+  "builder_full_suite": {
+    "passed": 1163,
+    "browser_included": 108,
+    "backend_included": 1055,
+    "warnings": 1,
+    "seconds": 157.13,
+    "port": 8894,
+    "log_sha256": "4c21a855d0bfb392e0b9ed7ac15b96777a47fdf6e6b261c02ce4575ebf9f60ce"
+  },
+  "native_tests": 6,
+  "ui_source_hashes_preserved": 20,
+  "independent_delta_tests": 40,
+  "compile": "passed src/tests/evaluation",
+  "new_blob_pattern_screening": {
+    "at_source_blobs": 311,
+    "matches": 0,
+    "limits": "not all possible secret formats or full historical certification"
+  },
+  "not_tested": [
+    "live API generation or visual semantic reliability",
+    "private-data use or production recovery",
+    "autonomous coding execution"
+  ],
+  "primary_8765_unchanged": true,
+  "ui_owner_worktree_unchanged": true
+}

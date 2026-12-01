@@ -1,0 +1,10 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const vm=require('node:vm');const fs=require('node:fs');
+// Pure runtime tests run in one realm, with no DOM/network implementation.
+global.window={};vm.runInThisContext(fs.readFileSync('src/sovereign/static/visuals.js','utf8'));const ui=window.SovereignUI;
+const spec=blocks=>({version:'sovereign.ui.v1',blocks});
+test('reject unknown version, components and executable properties',()=>{for(const bad of [{version:'v2',blocks:[]},spec([{type:'iframe',src:'http://bad'}]),spec([{type:'markdown',text:'ok',onclick:'alert(1)'}])])assert.throws(()=>ui.validate(bad));});
+test('bound expressions and deny arbitrary calls',()=>{assert.throws(()=>ui.validate(spec([{type:'metric',label:'x',value:['fetch','https://bad']}])));let x=1;for(let i=0;i<14;i++)x=['sin',x];assert.throws(()=>ui.validate(spec([{type:'metric',label:'x',value:x}])));});
+test('references and numeric control ranges checked',()=>{assert.throws(()=>ui.validate(spec([{type:'metric',label:'x',value:['var','missing']}])));assert.throws(()=>ui.validate({...spec([]),controls:[{id:'a',label:'A',min:1,max:1,step:1,value:1}]}));assert.throws(()=>ui.validate(spec([{type:'diagram',nodes:[{id:'a',label:'A'}],edges:[['a','missing']]}])));});
+test('regression recovers known linear coefficients and standard error',()=>{const result=ui.regression([[0,3],[1,5],[2,7],[3,9]]);assert.equal(result.slope,2);assert.equal(result.intercept,3);assert.equal(result.r2,1);assert.equal(result.se,0);});
+test('reactive expressions are deterministic; undefined math remains nonfinite',()=>{assert.equal(ui.evaluate(['mul',2,['var','a']],{a:4}),8);assert.ok(Number.isNaN(ui.evaluate(['div',1,0],{})));});
+test('table width, point and overall size limits enforced',()=>{assert.throws(()=>ui.validate(spec([{type:'table',columns:['x'],rows:[[1,2]]}])));assert.throws(()=>ui.validate(spec([{type:'chart',kind:'line',series:[{name:'x',points:Array(501).fill([1,2])}]}])));assert.throws(()=>ui.validate(spec([{type:'markdown',text:'x'.repeat(130000)}])));});

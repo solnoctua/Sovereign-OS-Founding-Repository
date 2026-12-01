@@ -1,0 +1,105 @@
+{
+  "reviewer": "Codex /root/independent_review, independent reviewer agent in founder-authorized Sovereign workstream; not the primary builder",
+  "date": "2026-12-01",
+  "subject": "Generative UI and provider/model registry (ADR-0012)",
+  "base_commit": "e0ee3a13f025c63796b86220ea3ea416ea576277",
+  "head_commit": "Uncommitted working-tree candidate over e0ee3a13f025c63796b86220ea3ea416ea576277",
+  "scope": "Tier 2 code review of model metadata discovery, exact disclosure binding, model selection/pinning, comparison lifecycle/Forget, untrusted native rendering and executable artifact isolation. Synthetic tests only. No provider API calls or real personal data.",
+  "verdict": "CONDITIONAL PASS",
+  "reviewed_sha256": {
+    "src/sovereign/app.py": "58e1b5a1f83984e7ea37f1d0a3d3dbe41dded2b369a2fe59d0232232a82c48bd",
+    "src/sovereign/providers.py": "04430000c4679afd64bf8b4fcd9bf0e1660e44549013fe6f5e96a46c2fdb4561",
+    "src/sovereign/registry.py": "8f933ab4211a1158e64f5d475d10246763b651ed9e6c77f6422a81ad5bb3e6bc",
+    "src/sovereign/visuals.py": "dcca54e8e5dee4b491b0d09f016fa3488fdabc6ba82ef984dcc2adcf1be84a22",
+    "src/sovereign/static/app.js": "5e9e58d1eaa350276ded69c35aec4ea489ca032d55253ad201846ab5ff0f3e12",
+    "src/sovereign/static/model-selector.js": "0fa66f062744e49905e2be260dafd5b59b086bea6d2fcf0aa894bdacfba103ed",
+    "src/sovereign/static/artifact-host.js": "e1f86a39d1944696faeac35e1d8826591b719f56e259fd9450a39abf16f2aea9",
+    "src/sovereign/static/playground.js": "d417a92593eceaed63921c5e35b6d8cd39ccfe5e99a106da87f6b3e9981995d2",
+    "src/sovereign/static/playground.html": "ecf49bf83641dc55eca6a7dae322a948c89eaecb1b806fe2befd182490835bed",
+    "src/sovereign/static/visuals.js": "fc580a25e5983a8f4ad9ddc8aece4936f5b2f2e41290a323e20df620902dfcf7"
+  },
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P1",
+      "title": "Direct same-origin artifact worker retained browser-storage authority",
+      "summary": "The first candidate evaluated untrusted JavaScript in a dedicated worker with the application origin. Network CSP did not remove IndexedDB authority. Untrusted code could create persistent data in the application origin; worker termination did not remove it. This demonstrated storage capability, not access to the SQLite vault or real personal data. The replacement opaque-origin sandbox independently passed containment checks.",
+      "evidence": [
+        "Initial src/sovereign/static/artifact-worker.js:4-8 called new Function on user code inside a same-origin Worker; initial playground.js constructed new Worker(/assets/artifact-worker.js).",
+        "Initial CSP was default-src none; connect-src none; worker-src none; script-src unsafe-eval. A local disposable HTTP harness loaded the exact worker source retained in the builder generation script; no production server was used.",
+        "Observed before remediation: workerResult={result:written}; parent indexedDB.databases()=[{name:review-synthetic,version:1}]. The worker was terminated before listing the parent database.",
+        "Remediation: app.py /artifact-sandbox uses CSP sandbox allow-scripts without allow-same-origin; playground.js uses a sandboxed iframe and source/origin/token message checks; artifact-host.js runs code in its opaque-origin blob worker.",
+        "Independent Chrome 158 checks after remediation: valid metric rendered; IndexedDB/fetch/OPFS denied; BroadcastChannel constructible but message did not reach same-named parent channel; infinite loop terminated at host deadline; parent database list empty."
+      ],
+      "reproduction": "Serve the initial worker with its original CSP from a temporary loopback HTTP server. Send code that opens indexedDB.open(\"review-synthetic\",1), creates object store proof and stores a synthetic marker, awaits transaction completion, then returns \"written\". Terminate the worker and query indexedDB.databases() from its parent. The database remains. In the replacement opaque worker, the same IndexedDB operation is denied.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-2",
+      "severity": "P2",
+      "title": "Task assignment diverged from the supposedly pinned conversation model",
+      "summary": "The original picker stored conversation and agent/task selections in one current variable. After assigning a different research model, Pin current model described and pinned that task model while the actual conversation still selected the previous model. The UI also restored chat targets without considering global pinning. The exact disclosure preview still protected actual sends; this finding is incorrect pin semantics, not unapproved egress.",
+      "evidence": [
+        "Initial model-selector.js Use model handler set current before testing role===conversation; only conversation selections invoked onSelect.",
+        "Independent real-browser reproduction: conversation actual={provider:openai,model:a}; pickerCurrent={provider:openai,model:b}; pinned=true; status=\"Pinned openai / b. Unpin before switching.\"",
+        "Remediation recheck: same actions now give actual=a, pickerCurrent=a, status=\"Pinned openai / a\". Task assignments do not mutate conversation selection.",
+        "Current app.js drawChat respects modelPicker.pinned; browser check pinned openai/gpt-review, activated a saved local chat, and observed selected=openai, model=gpt-review, pinned=true, disabled=true. Changing pinned configuration/upstream is rejected by picker."
+      ],
+      "reproduction": "With synthetic ready models openai/a and openai/b, choose a for Conversation, reopen the picker, choose Research and assign b, then press Pin current model. Before the fix, the pin text and picker current said b while the conversation onSelect value stayed a. Repeat after the fix: both remain a.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-3",
+      "severity": "P2",
+      "title": "Playground incorrectly claimed live requests excluded vault sources",
+      "summary": "The playground originally said it had no vault sources. Its live request used the ordinary context compiler with no pinned IDs, which still performs eligible lexical vault retrieval. The exact preview exposed the retrieved content and still required approval. The fix correctly discloses eligible vault retrieval rather than changing context policy.",
+      "evidence": [
+        "Initial playground.html live-section copy: \"This lab has no vault sources or previous conversation context.\" Playground.js submitted source_ids:[] to /api/context/compile.",
+        "Independent TestClient reproduction seeded only \"Juniper synthetic revenue is 42 units.\" and compiled question \"What is Juniper revenue?\" with source_ids:[], visuals:true, stream:true, openai/gpt-review and a synthetic key.",
+        "Observed HTTP 200; included contained the seeded record; outbound JSON contained the synthetic marker. No /api/ask request or network generation was made.",
+        "Current playground.html explicitly says eligible vault records may be included by the context compiler and directs the user to inspect the exact preview."
+      ],
+      "reproduction": "Seed a disposable vault with \"Juniper synthetic revenue is 42 units.\" Configure synthetic openai/gpt-review, then POST the playground-shaped compile request with question \"What is Juniper revenue?\" and source_ids:[]. The outbound request includes that record despite the original no-vault copy.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-4",
+      "severity": "P1",
+      "title": "Comparison retained and resurrected forgotten conversation history",
+      "summary": "A comparison captured the current conversation history in a closure. Clearing comparison result nodes did not clear that captured base or dispose the dialog. A comparison opened while deletion was pending survived main-chat invalidation; a new preview from its still-open dialog reintroduced derived forgotten text after Forget. The replacement lifecycle suspends comparison creation during mutations and disposes dialogs, captured bases, prompts and pending result generations on invalidation.",
+      "evidence": [
+        "Reviewed intermediate app.js called clearTransient at vaultChange start and purgeForgotten; intermediate model-selector.js clearTransient only aborted controllers and cleared result nodes. compare(base) retained base in Preview this target closures.",
+        "Independent Chrome reproduction used the real app with a held local synthetic DELETE response and a completed conversation turn dependent on record:review whose reply was SYNTHETIC_FORGET_SENTINEL.",
+        "After the DELETE response and purgeForgotten, main chat contained only status:cleared. Clicking Preview this target again in the surviving comparison produced retained=true for the sentinel in outbound history and one Approve & send button. No provider call was made.",
+        "Remediation verified: vaultChange suspend prevents comparison creation during the pending mutation; resume clears transient state; purgeForgotten/clearAllConversations also clear; comparisonSessions disposal blanks captured base/prompt, removes dialog and fences delayed catalog completion.",
+        "Latest browser checks: new comparison after completed deletion retained=false; purge removed existing comparison; asynchronous status resolution after disposal resulted in dialogs=0, retained=false, previewButtons=0."
+      ],
+      "reproduction": "Use a synthetic completed conversation turn with used:[\"record:review\"] and reply \"SYNTHETIC_FORGET_SENTINEL\". Hold a DELETE promise after invoking the actual vaultChange helper. Open Compare models, preview one target, release the synthetic success response and invoke the normal purgeForgotten([\"record:review\"]) continuation. The chat clears. In the intermediate candidate click Preview this target again: captured pre-Forget history returns in exact outbound preview. The final candidate prevents opening comparisons while the mutation is pending and removes existing sessions on purge.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [],
+      "independent_disposition": "accepted"
+    }
+  ],
+  "verification": {
+    "python": "160 targeted tests passed: test_model_registry.py, test_provider_streaming.py, test_conversation.py, test_policy_invariants.py",
+    "native_runtime": "6 tests passed in tests/visuals-unit.cjs",
+    "browser": "Independent disposable Chrome 158 harnesses: original pin and storage reproductions, comparison Forget reproduction, opaque-worker remediation, pinning, comparison mutation suspension/disposal and late-result fences. No live model calls.",
+    "limits": [
+      "Review candidate is recorded by source hashes until a final implementation commit is supplied.",
+      "Full suite and founder approval are additional merge gates.",
+      "Browser resource limits are best effort; no hard memory quota or OS process containment proved.",
+      "Provider-reported identities are not cryptographic attestations. No live account compatibility or model output reliability was established.",
+      "Same-tab Forget coverage only; cross-tab/API mutation propagation remains outside the inherited V0 contract."
+    ]
+  }
+}

@@ -1,7 +1,6 @@
 """End-to-end browser tests of the conversation UI (ADR-0008, PROPOSED). Synthetic data only.
 
-These drive the real app in Chromium against a live server on 127.0.0.1:8765 (the only origin the server's
-same-origin check admits) with a mocked provider that records exactly what it receives. They need Playwright for
+These drive the real app in Chromium against a live server on 127.0.0.1:8765 (override with SOVEREIGN_TEST_PORT) with a mocked provider that records exactly what it receives. They need Playwright for
 Python and a Chromium build (`pip install playwright` and `playwright install chromium`); without Playwright the
 module is skipped, as in CI, so a CI pass is never evidence that these ran. Set SOVEREIGN_UI_SCREENSHOTS to a
 directory to also save screenshots.
@@ -23,7 +22,7 @@ expect = sync_api.expect
 from sovereign import context, providers, store   # noqa: E402
 from sovereign.app import create_app   # noqa: E402
 
-PORT = 8765
+PORT = int(os.environ.get("SOVEREIGN_TEST_PORT", "8765"))
 SHOTS = os.environ.get("SOVEREIGN_UI_SCREENSHOTS")
 HOSTILE = "<img src=x onerror=\"document.title='pwned'\">"
 STORAGE = "Lantern stores readings in SQLite on the device."
@@ -295,7 +294,9 @@ def test_a_reply_in_flight_when_its_chain_is_forgotten_never_appears(page, serve
     gate.arm()
     card.get_by_role("button", name="Approve & send").click()
     assert gate.entered.wait(10)                                              # transmitted; the reply is held
-    forget(page, "Lantern stores readings in SQLite")
+    # Forget aborts the fetch; a successful response event must never be required.
+    with page.expect_event("requestfailed", predicate=lambda req: req.url.endswith("/api/ask")):
+        forget(page, "Lantern stores readings in SQLite")
     gate.release()
     assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
@@ -370,7 +371,9 @@ def test_a_regeneration_completing_after_invalidation_does_not_reintroduce_conte
     gate.arm()
     card.get_by_role("button", name="Approve & send").click()
     assert gate.entered.wait(10)
-    forget(page, "Lantern stores readings in SQLite")
+    # Forget aborts the fetch; a successful response event must never be required.
+    with page.expect_event("requestfailed", predicate=lambda req: req.url.endswith("/api/ask")):
+        forget(page, "Lantern stores readings in SQLite")
     gate.release()
     assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
@@ -387,7 +390,8 @@ def test_deleting_a_conversation_during_a_pending_reply_keeps_it_deleted(page, s
     assert gate.entered.wait(10)
     page.evaluate("window.__deleted = state.chats[0]")                       # keep a handle on the deleted object
     page.once("dialog", lambda dialog: dialog.accept())
-    page.locator(".chat-item").first.locator(".chat-delete").click()
+    with page.expect_event("requestfailed", predicate=lambda req: req.url.endswith("/api/ask")):
+        page.locator(".chat-item").first.locator(".chat-delete").click()
     expect(page.locator(".chat-item")).to_have_count(0)
     gate.release()
     assert gate.resumed.wait(10)
@@ -692,7 +696,8 @@ def test_f4_any_restore_drops_a_reply_still_in_flight(page, server):
     gate.arm()
     page.locator(".msg.review").get_by_role("button", name="Approve & send").click()
     assert gate.entered.wait(10)
-    restore(page, server["app"].state.vault.export())                       # a restore that deletes nothing
+    with page.expect_event("requestfailed", predicate=lambda req: req.url.endswith("/api/ask")):
+        restore(page, server["app"].state.vault.export())                 # abort even if nothing is deleted
     expect(page.locator("#capture-status")).to_contain_text("Restored")
     gate.release()
     assert gate.resumed.wait(10)
@@ -878,7 +883,8 @@ def test_f6_a_kept_first_message_keeps_its_title_and_a_late_reply_cannot_restore
     gate.arm()
     page.locator(".msg.review").get_by_role("button", name="Approve & send").click()
     assert gate.entered.wait(10)
-    forget(page, "Lantern battery lasts about 14 days")
+    with page.expect_event("requestfailed", predicate=lambda req: req.url.endswith("/api/ask")):
+        forget(page, "Lantern battery lasts about 14 days")
     gate.release()
     assert gate.resumed.wait(10)
     page.wait_for_timeout(300)

@@ -4,6 +4,7 @@ from __future__ import annotations
 from importlib.resources import files
 import json
 import asyncio
+import secrets
 import os
 import sqlite3
 from pathlib import Path
@@ -82,7 +83,7 @@ class HistoryMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: Text = Field(min_length=1, max_length=context.CONVERSATION.max_message_chars)
     # A reply names the cloud provider that wrote it; the person's own messages name none (checked by the compiler).
-    provider: Literal["kimi", "openai", "anthropic"] | None = None
+    provider: Literal["kimi", "openai", "anthropic", "openrouter", "ollama"] | None = None
 
 
 class ConversationIn(BaseModel):
@@ -96,8 +97,10 @@ class CompileIn(BaseModel):
     # extra="forbid": a client cannot smuggle context, roles, authority or messages into a request.
     model_config = ConfigDict(extra="forbid")
     question: Text = Field(min_length=1, max_length=2000)
-    provider: Literal["local", "kimi", "openai", "anthropic"] = "local"
-    model: str | None = Field(default=None, min_length=1, max_length=128)
+    provider: Literal["local", "kimi", "openai", "anthropic", "openrouter", "ollama"] = "local"
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    options: dict = Field(default_factory=dict)
+    visuals: bool = False
     stream: bool = False
     # Pinned evidence: high-priority candidates that still pass every compiler policy.
     source_ids: list[Text] = Field(default_factory=list, max_length=8)
@@ -128,7 +131,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     async def same_origin(request: Request, call_next):
         # Not a full local authentication system. Avoid casual browser-origin requests.
         origin = request.headers.get("origin", "")
-        if origin and origin not in {"http://127.0.0.1:8765", "http://localhost:8765", "http://testserver"}:
+        if origin and origin not in {f"http://127.0.0.1:{request.url.port or 80}", f"http://localhost:{request.url.port or 80}", "http://testserver"}:
             return JSONResponse({"detail": "Cross-origin request denied"}, status_code=403)
         if request.url.path.startswith("/api/") and request.method in ("POST", "PATCH", "DELETE"):
             if request.method != "DELETE" and not request.headers.get("content-type", "").startswith("application/json"):
@@ -144,6 +147,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
         response.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; connect-src 'self'; "
             "img-src 'none'; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
             "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        if request.url.path=="/artifact-sandbox":
+            response.headers["Content-Security-Policy"]=("default-src 'none'; connect-src 'none'; worker-src blob:; "
+                "script-src 'nonce-"+request.state.artifact_nonce+"' 'unsafe-eval'; frame-ancestors 'self'; "
+                "form-action 'none'; base-uri 'none'; sandbox allow-scripts")
         response.headers["X-Content-Type-Options"] = "nosniff"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
@@ -164,6 +171,27 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def js():
         from fastapi.responses import Response
         return Response((files("sovereign").joinpath("static/app.js")).read_text(encoding="utf-8"), media_type="application/javascript")
+
+    @app.get("/artifact-sandbox", response_class=HTMLResponse)
+    def artifact_sandbox(request: Request):
+        nonce=secrets.token_urlsafe(24)
+        request.state.artifact_nonce=nonce
+        trusted=files("sovereign").joinpath("static/artifact-host.js").read_text(encoding="utf-8")
+        return '<!doctype html><meta charset="utf-8"><script nonce="'+nonce+'">'+trusted+'</script>'
+
+    @app.get("/playground", response_class=HTMLResponse)
+    def playground():
+        return files("sovereign").joinpath("static/playground.html").read_text(encoding="utf-8")
+
+    @app.get("/api/ui/schema")
+    def ui_schema():
+        from .visuals import SCHEMA
+        return SCHEMA
+
+    @app.post("/api/models/{provider}/refresh")
+    async def refresh_models(provider: str):
+        try: return await providers.discover(provider)
+        except ValueError as exc: raise HTTPException(422,str(exc))
 
     @app.get("/api/status")
     def status():
@@ -330,7 +358,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def compiled(body: CompileIn, previewed: bool = False):
         history = None if body.conversation is None else [m.model_dump() for m in body.conversation.history]
         try:
-            profile = providers.resolve_profile(body.provider, body.model, body.stream)
+            profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals)
             bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history)
             wire = providers.payload(profile, [dict(m) for m in bundle.messages]) if profile else None
             return context.bind_provider(bundle, profile, wire)

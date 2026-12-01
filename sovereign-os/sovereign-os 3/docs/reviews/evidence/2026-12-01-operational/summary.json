@@ -462,5 +462,12 @@
     "coordination_update": "Previous tested handoff only. Owner subsequently reported user-authorized further consolidation; new handoff/tests/exact-head review awaited. No integration or merge.",
     "status": "historical first handoff, superseded by b8d3ddc"
   },
-  "launcher_ci": "launcher-ci.json"
+  "launcher_ci": "launcher-ci.json",
+  "combined_successor": {
+    "branch": "codex/reconciled-ui-candidate-20261201",
+    "executable_source": "e55d378307ac4988b623e31f2b415bad78c43ed0",
+    "core_joined": "229fce5a0c9be5298dbb2a27e924ae13966685d1",
+    "evidence": "combined-validation.json",
+    "status": "unmerged isolated candidate; final source/evidence head and CI in publication handoff"
+  }
 }

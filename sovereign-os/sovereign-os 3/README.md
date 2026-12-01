@@ -1,6 +1,6 @@
 # SOVEREIGN
 
-**Final UI handoff (2026-12-01):** the owner completed `codex/generative-ui-model-registry` at `b8d3ddc`, with independently reviewed source `8752181` and an exact-head evidence-only successor attestation. It joins core `2cf2dc1` locally and preserves `f58e270`/`d59c1c8`. Later core governance and launcher changes require a separately reviewed combined candidate. No final merge or replacement of the running application is authorized.
+**Combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Subsequent changes are documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
 
 **More life. Less interface.** A personal-first AI operating environment with durable human-controlled knowledge, replaceable models and a native engineering capability.
 
@@ -23,7 +23,7 @@ Conversation features include editable/retryable turns, blank chats, titles, Mar
 
 Real HTTP adapters support OpenAI Responses, Anthropic Messages and Kimi Chat Completions. Anthropic and Kimi each passed one authorized synthetic request. OpenAI is **user-confirmed working** after two assistant-observed authentication/permission failures; the successful model was not independently captured. OpenAI/Anthropic support content-only continuation; Kimi is single-turn. A configured key or model is not a live verification result. See [provider setup and limits](docs/engineering/PROVIDER-SETUP.md).
 
-The operational build selects explicitly configured individual models. Dynamic discovery, reasoning controls, capability metadata, native interactive visuals and an executable-artifact prototype exist on completed separate candidate `b8d3ddc`, **not in this application branch**. Independent review conditionally accepts its exact source for isolated synthetic use; later core governance/launcher changes still need combined verification. Artifact persistence and complete portable round trips are not implemented.
+The operational build selects explicitly configured individual models. Dynamic discovery, reasoning controls, capability metadata, native interactive visuals and an executable-artifact prototype from completed UI `b8d3ddc` are **included in this combined candidate**. All 20 reviewed UI source hashes are preserved alongside the core launcher repair. The [combined record](docs/engineering/COMBINED-CANDIDATE-2026-12-01.md) scopes tests, review and publication; this is not the running application or main. Artifact persistence and complete portable round trips are not implemented.
 
 Builder is the broader research, creation, delegation, verification and engineering system described in the matrix. Its current native CLI records bounded contracts, holds, evidence and independent review. Two real operator-assisted tasks reached `READY_FOR_FOUNDER`; autonomous coding adapters, OS containment and spend enforcement remain blocked. Builder 1's Git-first context compiler is specified but absent. The workflow is useful without claiming the full vision has shipped.
 
@@ -48,7 +48,7 @@ python -m compileall -q src tests evaluation
 git diff --check
 ```
 
-Browser tests require Python Playwright and Chromium and a free port 8765. They skip where those dependencies are absent, including current CI; CI success alone does not prove browser execution. Do not run the browser fixture against a live user instance. Current reconciliation checks and the earlier 1,118-test operational run are recorded separately in the report.
+Browser tests require Python Playwright and Chromium and a free port; set `SOVEREIGN_TEST_PORT` to avoid the running application (the combined run used 8894). They skip where those dependencies are absent, including current CI; CI success alone does not prove browser execution. Do not run the browser fixture against a live user instance. Current reconciliation checks and the earlier 1,118-test operational run are recorded separately in the report.
 
 ## Knowledge and long-term interfaces
 
