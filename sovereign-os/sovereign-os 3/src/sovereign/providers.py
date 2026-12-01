@@ -100,6 +100,7 @@ MESSAGES = {
     "invalid_request": "Provider rejected this model or request. Review configuration and account access.",
     "timeout": "Generation timed out. Any partial reply is incomplete and excluded from history.",
     "incomplete": "Generation ended before a complete reply. Any partial reply is excluded from history.",
+    "refusal": "The provider declined to complete this reply. Partial text was discarded and excluded from history.",
     "output_limit": "Generation exceeded the local output limit. Partial text is excluded from history.",
     "protocol": "Provider returned an unsupported or malformed response. Partial text is excluded from history.",
 }
@@ -276,7 +277,9 @@ def _complete_nonstream(data: dict, provider: str):
                     raise ProviderError("protocol")
         return "".join(texts), _usage(data.get("usage"), provider), "completed"
     if provider == "anthropic":
-        if data.get("stop_reason") not in {"end_turn", "refusal"}:
+        if data.get("stop_reason") == "refusal":
+            raise ProviderError("refusal")
+        if data.get("stop_reason") != "end_turn":
             raise ProviderError("incomplete")
         texts = []
         for block in data.get("content", []):
@@ -362,7 +365,9 @@ async def _stream_events(response, provider: str):
                 if event.get("usage"):
                     usage["output_tokens"] = _integer(event["usage"].get("output_tokens"))
             elif kind == "message_stop":
-                if reason not in {"end_turn", "refusal"}:
+                if reason == "refusal":
+                    raise ProviderError("refusal")
+                if reason != "end_turn":
                     raise ProviderError("incomplete")
                 terminal = True
                 break

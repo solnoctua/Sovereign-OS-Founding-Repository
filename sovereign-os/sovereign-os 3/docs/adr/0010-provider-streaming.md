@@ -54,3 +54,7 @@ Rollback is the preceding code commit with the same disposable database; no migr
 - [Kimi K3.1 quickstart and limits](https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart), [streaming](https://platform.kimi.ai/docs/guide/utilize-the-streaming-output-feature-of-kimi-api), and [multi-turn parameters](https://platform.kimi.ai/docs/guide/engage-in-multi-turn-conversations-using-kimi-api).
 
 Sources inspected 2026-12-01. They establish protocol contracts, not successful account access or production safety.
+
+## Independent review repair
+
+The first independent runtime audit reproduced Anthropic `stop_reason:refusal` incorrectly completing partial output. Both transports now classify it as a refusal failure; the browser discards partial text and no completed history entry is created. The regression drives real API compilation/approval against a synthetic HTTP transport in both modes. Source: https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback. No live call was used.

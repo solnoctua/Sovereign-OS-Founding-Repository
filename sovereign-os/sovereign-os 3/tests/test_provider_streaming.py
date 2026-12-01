@@ -97,6 +97,25 @@ async def collect(iterator):
         await iterator.aclose()
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_anthropic_refusal_discards_partial_and_never_completes(configured, client, monkeypatch, stream):
+    data = nonstream("anthropic")
+    data["stop_reason"] = "refusal"
+    event_list = events("anthropic")
+    event_list[-2]["delta"]["stop_reason"] = "refusal"
+    transport(monkeypatch, sse(event_list) if stream else json.dumps(data).encode())
+    request = {"question": "Synthetic refusal regression", "provider": "anthropic", "stream": stream}
+    preview = client.post("/api/context/compile", json=request).json()
+    response = client.post("/api/ask", json={**request, "context_token": preview["context_token"], "approve_cloud_disclosure": True})
+    if stream:
+        returned = [json.loads(line) for line in response.text.splitlines()]
+        assert returned[-1]["type"] == "error" and returned[-1]["code"] == "refusal"
+        assert not any(e.get("complete") is True for e in returned)
+    else:
+        assert response.status_code == 502 and response.json()["detail"]["code"] == "refusal"
+        assert "answer" not in response.json()
+
+
 @pytest.mark.parametrize("provider", MODELS)
 @pytest.mark.parametrize("stream", [False, True])
 def test_actual_adapter_body_equals_approved_preview(client, configured, monkeypatch, provider, stream):

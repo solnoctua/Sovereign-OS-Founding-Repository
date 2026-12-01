@@ -138,6 +138,7 @@ function scrub(turn,gone=state.forgotten){
 function finish(chat,turn){
   if(usesForgotten(turn))return invalidateFrom(chat,chat.turns.indexOf(turn),"forget");  // a Forget committed meanwhile
   scrub(turn);                                   // and an item it only listed that was forgotten meanwhile is not kept
+  if(turn.status==="done"&&turn.model){const provider=state.providers.find(p=>p.id===turn.provider);if(provider){provider.completedModels??={};provider.completedModels[turn.model]=new Date().toISOString()}}
   if(turn.replaces){chat.turns=chat.turns.filter(t=>t.id!==turn.replaces);turn.replaces=null}
   touch(chat);
 }
@@ -170,7 +171,8 @@ const STILL_HELD="Your vault still holds an item this tab treats as forgotten, a
 async function prepare(chat,turn,notice=null){
   // Compile and show exactly what this message would send; nothing leaves the device until it is approved.
   const seq=begin(turn);
-  Object.assign(turn,{status:"preparing",notice,error:null,plan:null,request:null});draw(chat);
+  Object.assign(turn,{status:"preparing",notice,error:null,plan:null,request:null,
+    context:null,receipt:null,reply:"",usage:null,requestId:null,reportedModel:null,reportedUpstream:null,used:[],listed:[]});draw(chat);
   const {request,trimmed,clipped}=cloudRequest(chat,turn);
   try{
     const plan=await api("/api/context/compile",{method:"POST",body:JSON.stringify(request)});
@@ -222,6 +224,8 @@ async function streamReply(chat,turn,seq,body,started){
         if(event.type==="start"){
           if(startedEvent||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Streaming target mismatch.");
           startedEvent=true;Object.assign(turn,{context:event.context,receipt:event.receipt});remember(turn);
+          if(usesForgotten(turn)){invalidateFrom(chat,chat.turns.indexOf(turn),"forget");draw(chat);return}
+          scrub(turn);
         }else if(event.type==="delta"){
           if(!startedEvent||typeof event.text!=="string")throw new Error("Invalid streaming text.");
           if(turn.reply.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
@@ -230,7 +234,10 @@ async function streamReply(chat,turn,seq,body,started){
         }else if(event.type==="done"){
           if(!startedEvent||event.complete!==true||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Incomplete streaming response.");
           done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});
-        }else if(event.type==="error")throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
+        }else if(event.type==="error"){
+          if(event.code==="refusal")turn.reply="";
+          throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
+        }
         else throw new Error("Unknown streaming event.");
       }
     }
@@ -364,7 +371,7 @@ function reviewCard(chat,turn){
   const card=el("div","msg review");card.setAttribute("role","group");card.setAttribute("aria-label",`Review before sending to ${provider}`);
   card.append(el("div","review-title",`Review what leaves this device → ${provider}${turn.model?" / "+turn.model:""}`));
   const profile=plan.target||plan.outbound?.profile||plan.profile;
-  if(profile){const details=el("details","configuration-details");details.append(el("summary","","Request configuration"),el("pre","",JSON.stringify(profile,null,2)));card.append(details)}
+  if(profile){const details=el("details","request-profile");details.append(el("summary","","Request configuration"),el("pre","",JSON.stringify(profile,null,2)));card.append(details)}
   if(turn.notice)card.append(el("p","notice",turn.notice));
   if(plan.disclosure.blocked)card.append(el("p","blocked",`Blocked: ${plan.disclosure.blocked.detail}`));
   else{
@@ -388,7 +395,7 @@ function reviewCard(chat,turn){
   card.append(itemsDetails(`Memory and evidence to send (${plan.included.length})`,plan.included,plan.included.length>0&&plan.included.length<=3));
   if(plan.excluded.length)card.append(itemsDetails(`Considered but not used (${plan.excluded.length})`,plan.excluded,false));
   if(plan.outbound){const d=el("details","payload");d.append(el("summary","","Exact payload"),el("pre","",plan.outbound.messages.map(m=>`[${m.role}]\n${m.content}`).join("\n\n")));card.append(d)}
-  if(plan.outbound?.request){const wire=el("details","wire-payload");wire.append(el("summary","","Exact provider body including visual instructions"),el("pre","",JSON.stringify(plan.outbound.request,null,2)));card.append(wire)}
+  if(plan.outbound?.request){const wire=el("details","request-profile");wire.append(el("summary","","Exact provider body including visual instructions"),el("pre","",JSON.stringify(plan.outbound.request,null,2)));card.append(wire)}
   const actions=el("div","review-actions");const go=button("Approve & send",()=>approve(chat,turn),"primary");go.disabled=!!plan.disclosure.blocked||!ready;
   actions.append(go,button("Cancel",()=>cancel(chat,turn),"secondary"));card.append(actions);
   card.append(el("p","micro","Approving sends exactly this payload, for this message only. Sensitive items never leave this device. The provider's retention policy applies."));
@@ -757,7 +764,7 @@ function showConnections(){
   for(const p of state.providers){
     const section=el("section","connection-row");section.append(el("h3","",providerName(p.id)),el("p","",p.cloud?(p.ready?"Configured — live connection not verified by this interface.":"Awaiting API key and model configuration."):"Local evidence retrieval. No generative model."));
     if(p.error)section.append(el("p","notice",p.error));
-    for(const m of p.models||[]){section.append(el("p","micro",`${m.id} · ${m.capabilities?.streaming?"streaming":"non-streaming"}${m.capabilities?.history===false?" · new conversations only (reasoning replay unsupported)":""}`))}
+    for(const m of p.models||[]){section.append(el("p","micro",`${m.id} · ${m.capabilities?.streaming?"streaming":"non-streaming"}${m.capabilities?.history===false?" · new conversations only (reasoning replay unsupported)":""}${p.completedModels?.[m.id]?` · successful response in this tab at ${p.completedModels[m.id]}`:" · no successful response observed in this tab"}`))}
     box.append(section);
   }
   box.append(el("p","micro","Set OPENAI_API_KEY, ANTHROPIC_API_KEY or KIMI_API_KEY with the local launcher's secure prompt. Configure each provider's MODEL (and optional MODELS allowlist). Keys remain in the backend, never this browser. Separate API access/billing is required; subscriptions do not imply unlimited API usage. No connection test runs automatically."));
