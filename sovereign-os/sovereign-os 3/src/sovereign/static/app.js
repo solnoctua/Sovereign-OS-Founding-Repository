@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id);
 const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers:[],editId:null,
   chats:[],activeId:null,query:"",forgotten:new Set(),
   conversation:{max_message_chars:16000,max_request_messages:64}};
-const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI"};
+const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude"};
 const providerName=id=>PROVIDER_NAME[id]||id;
 const s=n=>n===1?"":"s";
 function setStatus(message, bad=false){const p=$("capture-status");p.textContent=message;p.style.color=bad?"#e6a9a2":"#9ebda7"}
@@ -14,7 +14,7 @@ async function api(url, options={}){
   const r=await fetch(url,{...options,headers:{...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});
   if(!r.ok){
     let data=null;try{data=await r.json()}catch{data=null}
-    const err=new Error(typeof data?.detail==="string"?data.detail:`HTTP ${r.status}`);err.status=r.status;throw err;
+    const err=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${r.status}`);err.status=r.status;throw err;
   }
   // A success whose body cannot be read is an error, never an empty result: the request may have changed the vault,
   // so a vault change treats it as an unknown outcome (vaultChange). The message names no response content.
@@ -51,7 +51,7 @@ function chatTitle(chat){
   return first?titleOf(first.message):chat.turns.length?"Conversation cleared":"New conversation";
 }
 function newChat(){
-  const chat={id:uid(),turns:[],updated:Date.now()};
+  const chat={id:uid(),turns:[],updated:Date.now(),provider:$("provider").value,model:$("model").value};
   state.chats.unshift(chat);state.activeId=chat.id;showView("chat");drawChatList();drawChat();$("message").focus();return chat;
 }
 function touch(chat){chat.updated=Date.now();state.chats.sort((a,b)=>b.updated-a.updated)}
@@ -63,7 +63,7 @@ function draw(chat){if(chat.id===state.activeId)drawChat();drawChatList()}
 // completion that arrives late (after a Forget, a deletion or a newer request) is dropped, never shown or reused.
 function begin(turn){turn.seq=(turn.seq||0)+1;return turn.seq}
 function current(chat,turn,seq){return state.chats.includes(chat)&&chat.turns.includes(turn)&&turn.seq===seq}
-function retire(turn){turn.seq=(turn.seq||0)+1}
+function retire(turn){turn.seq=(turn.seq||0)+1;turn.controller?.abort();turn.controller=null}
 
 // Unicode-safe, bounded head-and-tail clipping (ADR-0008 §2, F-2): lengths are counted in code points as the server
 // counts them, cuts fall on grapheme-cluster boundaries where the browser can segment text (never inside a surrogate
@@ -99,7 +99,7 @@ function historyBefore(chat,turn){
 }
 function cloudRequest(chat,turn){
   const {history,trimmed,clipped}=historyBefore(chat,turn);
-  return {request:{question:turn.message,provider:turn.provider,source_ids:turn.pins,conversation:{history}},trimmed,clipped};
+  return {request:{question:turn.message,provider:turn.provider,...(turn.model?{model:turn.model}:{}),stream:!!turn.stream,source_ids:turn.pins,conversation:{history}},trimmed,clipped};
 }
 // Which vault items a turn used (included) and listed (included or excluded), as kind-qualified keys kept apart
 // from its displayed context: a record and a claim can share an id, and an earlier Forget may drop the display.
@@ -148,9 +148,9 @@ async function send(){
   // A failed regeneration can be retried only while it is the conversation's last exchange. Sending a new message
   // abandons it, so a later retry can never remove an exchange whose reply the new turns may repeat, together with
   // the record of what that exchange used (ADR-0008 §6.2).
-  for(const t of chat.turns)if(t.replaces&&t.status==="error")retire(t);
-  chat.turns=chat.turns.filter(t=>!(t.replaces&&t.status==="error"));
-  const turn={id:uid(),message:text,provider:$("provider").value,pins:selectedRecords().map(r=>r.id),status:"preparing"};
+  for(const t of chat.turns)if(t.replaces&&["error","interrupted"].includes(t.status))retire(t);
+  chat.turns=chat.turns.filter(t=>!(t.replaces&&["error","interrupted"].includes(t.status)));
+  const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),status:"preparing"};
   chat.turns.push(turn);touch(chat);
   $("message").value="";autosize();draw(chat);
   await run(chat,turn);
@@ -186,20 +186,62 @@ async function prepare(chat,turn,notice=null){
 }
 async function approve(chat,turn){
   if(turn.status!=="review")return;
-  const seq=begin(turn);turn.status="sending";draw(chat);const started=performance.now();
+  const seq=begin(turn);turn.status="sending";turn.reply="";turn.controller=new AbortController();draw(chat);const started=performance.now();
+  const body={...turn.request,approve_cloud_disclosure:true,context_token:turn.plan.context_token};
   try{
-    // Exactly the previewed request plus the approval of its token; the server recompiles and verifies it.
-    const data=await api("/api/ask",{method:"POST",body:JSON.stringify({...turn.request,approve_cloud_disclosure:true,context_token:turn.plan.context_token})});
-    if(!current(chat,turn,seq))return;   // cleared, cancelled or deleted while in flight: the reply is dropped
-    Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"done",plan:null});
-    remember(turn);finish(chat,turn);
+    if(turn.stream){
+      await streamReply(chat,turn,seq,body,started);
+    }else{
+      const data=await api("/api/ask",{method:"POST",body:JSON.stringify(body),signal:turn.controller.signal});
+      if(!current(chat,turn,seq))return;
+      Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});
+      remember(turn);finish(chat,turn);
+    }
   }catch(e){
     if(!current(chat,turn,seq))return;
-    if(e.status===409)return prepare(chat,turn,"Your memory or this conversation changed since the preview. Review the updated context before sending.");
-    turn.status="error";
-    turn.error=e.status===503?`${providerName(turn.provider)} is not configured on this computer. Set its API key and model in the environment and restart Sovereign.`:`The request was refused or failed: ${e.message}`;
-  }
+    if(e.status===409)return prepare(chat,turn,"Your memory, model configuration or conversation changed since the preview. Review the updated context before sending.");
+    turn.status=turn.reply?"interrupted":"error";
+    turn.error=e.status===503?`${providerName(turn.provider)} is not configured on this computer. Open Connections for setup.`:`The request was refused or interrupted: ${e.message}`;
+  }finally{if(current(chat,turn,seq))turn.controller=null}
   draw(chat);
+}
+async function streamReply(chat,turn,seq,body,started){
+  const response=await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:turn.controller.signal});
+  if(!response.ok){let data=null;try{data=await response.json()}catch{}const e=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${response.status}`);e.status=response.status;throw e}
+  if(!response.headers.get("content-type")?.includes("application/x-ndjson")||!response.body)throw new Error("Unexpected streaming response.");
+  const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let buffer="",done=false,startedEvent=false,lastDraw=0;
+  try{
+    while(true){
+      const next=await reader.read();if(next.done)break;
+      buffer+=decoder.decode(next.value,{stream:true});if(buffer.length>262144)throw new Error("Stream event exceeds the display limit.");
+      let end;
+      while((end=buffer.indexOf("\n"))>=0){
+        const line=buffer.slice(0,end);buffer=buffer.slice(end+1);if(!line.trim())continue;
+        const event=JSON.parse(line);if(!current(chat,turn,seq))return;
+        if(done)throw new Error("Unexpected event after completion.");
+        if(event.type==="start"){
+          if(startedEvent||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Streaming target mismatch.");
+          startedEvent=true;Object.assign(turn,{context:event.context,receipt:event.receipt});remember(turn);
+        }else if(event.type==="delta"){
+          if(!startedEvent||typeof event.text!=="string")throw new Error("Invalid streaming text.");
+          if(turn.reply.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
+          turn.reply+=event.text;
+          if(performance.now()-lastDraw>100){draw(chat);lastDraw=performance.now()}
+        }else if(event.type==="done"){
+          if(!startedEvent||event.complete!==true||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Incomplete streaming response.");
+          done=true;Object.assign(turn,{usage:event.usage,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});
+        }else if(event.type==="error")throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
+        else throw new Error("Unknown streaming event.");
+      }
+    }
+    buffer+=decoder.decode();if(buffer.trim()||!done)throw new Error("Stream ended before confirmed completion.");
+    if(!current(chat,turn,seq))return;
+    Object.assign(turn,{status:"done",ms:performance.now()-started,plan:null});remember(turn);finish(chat,turn);
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+}
+function stopGeneration(chat,turn){
+  if(turn.status!=="sending")return;
+  retire(turn);turn.status="interrupted";turn.error="Stopped. This incomplete reply is excluded from future context. The provider may already have processed or billed the request.";draw(chat);
 }
 function cancel(chat,turn){
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
@@ -208,7 +250,7 @@ function cancel(chat,turn){
 }
 function regenerate(chat,turn){
   if(pendingTurn(chat))return;
-  const again={id:uid(),message:turn.message,provider:$("provider").value,pins:turn.pins,status:"preparing",replaces:turn.id};
+  const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,status:"preparing",replaces:turn.id};
   chat.turns.push(again);draw(chat);run(chat,again);
 }
 function editLast(chat,turn){
@@ -262,6 +304,7 @@ function drawChatList(){
 function drawChat(){
   const chat=activeChat();const box=$("messages");box.replaceChildren();
   $("chat-title").textContent=chat?chatTitle(chat):"New conversation";
+  if(chat?.provider){$("provider").value=chat.provider;updateModels(chat.model)}
   if(!chat||!chat.turns.length)box.append(emptyState());
   else{const last=chat.turns[chat.turns.length-1];for(const turn of chat.turns)turn.status==="cleared"?box.append(clearedNotice(turn)):box.append(userMessage(chat,turn,turn===last),turnView(chat,turn,turn===last))}
   updateComposer();box.scrollTop=box.scrollHeight;
@@ -288,7 +331,17 @@ function userMessage(chat,turn,isLast){
 function turnView(chat,turn,isLast){
   const local=turn.provider==="local";
   if(turn.status==="preparing")return pendingLine(local?"Searching your vault…":"Compiling the context for this message…");
-  if(turn.status==="sending")return pendingLine(local?"Searching your vault…":`Waiting for ${providerName(turn.provider)}…`);
+  if(turn.status==="sending"){
+    if(local)return pendingLine("Searching your vault…");
+    const wrap=el("div","msg assistant streaming");
+    wrap.append(turn.reply?el("div","stream-text",turn.reply):pendingLine(`Waiting for ${providerName(turn.provider)}…`));
+    wrap.append(button("Stop generation",()=>stopGeneration(chat,turn),"secondary"));return wrap;
+  }
+  if(turn.status==="interrupted"){
+    const wrap=el("div","msg assistant interrupted");if(turn.reply)wrap.append(renderMarkdown(turn.reply));
+    wrap.append(el("p","notice",turn.error||"Incomplete reply. Excluded from future context."));
+    wrap.append(button("Retry with fresh approval",()=>run(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));return wrap;
+  }
   if(turn.status==="review"||turn.status==="blocked")return reviewCard(chat,turn);
   if(turn.status==="done")return replyView(chat,turn,isLast);
   if(turn.status==="local")return localView(chat,turn,isLast);
@@ -306,7 +359,9 @@ function pendingLine(text){const line=el("div","msg assistant pending");line.app
 function reviewCard(chat,turn){
   const plan=turn.plan,provider=providerName(turn.provider),ready=!!state.providers.find(p=>p.id===turn.provider)?.ready;
   const card=el("div","msg review");card.setAttribute("role","group");card.setAttribute("aria-label",`Review before sending to ${provider}`);
-  card.append(el("div","review-title",`Review what leaves this device → ${provider}`));
+  card.append(el("div","review-title",`Review what leaves this device → ${provider}${turn.model?" / "+turn.model:""}`));
+  const profile=plan.target||plan.outbound?.profile||plan.profile;
+  if(profile){const details=el("details","payload");details.append(el("summary","","Request configuration"),el("pre","",JSON.stringify(profile,null,2)));card.append(details)}
   if(turn.notice)card.append(el("p","notice",turn.notice));
   if(plan.disclosure.blocked)card.append(el("p","blocked",`Blocked: ${plan.disclosure.blocked.detail}`));
   else{
@@ -351,8 +406,9 @@ function replyView(chat,turn,isLast){
   wrap.append(renderMarkdown(turn.reply,cite));
   const used=turn.context?.included.length,earlier=turn.receipt?.conversation?.sent_messages||0;
   const meta=el("div","msg-meta");
-  meta.append(el("span","",[providerName(turn.provider),turn.ms?`${(turn.ms/1000).toFixed(1)} s`:"",
+  meta.append(el("span","",[providerName(turn.provider),turn.model||"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:"",
     used===undefined?"":`sent ${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}`].filter(Boolean).join(" · ")));
+  if(turn.usage){meta.append(el("span","usage",`Tokens: ${turn.usage.input_tokens??"?"} in / ${turn.usage.output_tokens??"?"} out · cost unavailable`))}
   meta.append(button("Copy",e=>copy(turn.reply,e.currentTarget)));
   if(isLast){const target=$("provider").value;meta.append(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)))}
   wrap.append(meta);
@@ -376,63 +432,6 @@ function localView(chat,turn,isLast){
   wrap.append(meta);return wrap;
 }
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);btn.textContent="Copied"}catch{btn.textContent="Copy failed"}setTimeout(()=>{btn.textContent="Copy"},1500)}
-
-// Model output is untrusted text: a small Markdown subset is rendered by building DOM nodes with textContent only,
-// never innerHTML, and links stay plain text. [M1] / [E2] citations become chips for this turn's items.
-const INLINE=/(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[[ME]\d{1,3}(?:\s*[,;]\s*[ME]\d{1,3})*\])|(\*[^*\s][^*\n]*?\*)/g;
-function inline(parent,text,cite){
-  let last=0;
-  for(const m of text.matchAll(INLINE)){
-    if(m.index>last)parent.append(document.createTextNode(text.slice(last,m.index)));
-    if(m[1])parent.append(el("code","md-inline",m[0].slice(1,-1)));
-    else if(m[2]){const b=el("strong");inline(b,m[0].slice(2,-2),cite);parent.append(b)}
-    else if(m[3])for(const label of m[0].slice(1,-1).split(/[,;]/))parent.append(cite(label.trim()));
-    else{const i=el("em");inline(i,m[0].slice(1,-1),cite);parent.append(i)}
-    last=m.index+m[0].length;
-  }
-  if(last<text.length)parent.append(document.createTextNode(text.slice(last)));
-}
-function renderMarkdown(text,cite){
-  const root=el("div","md");const lines=String(text).replace(/\r\n?/g,"\n").split("\n");
-  const fence=l=>/^\s*(```|~~~)/.test(l),heading=l=>/^\s{0,3}#{1,6}\s+\S/.test(l),item=l=>/^\s*([-*+•]|\d{1,3}[.)])\s+/.test(l),
-    quote=l=>/^\s*>/.test(l),rule=l=>/^\s*([-*_])(\s*\1){2,}\s*$/.test(l),row=l=>/^\s*\|.*\|\s*$/.test(l),
-    separator=l=>/^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(l)&&l.includes("-");
-  const cells=l=>l.trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(c=>c.trim());
-  let i=0;
-  while(i<lines.length){
-    const line=lines[i];
-    if(!line.trim()){i++;continue}
-    if(fence(line)){
-      const mark=line.trim().slice(0,3),code=[];i++;
-      while(i<lines.length&&!lines[i].trim().startsWith(mark)){code.push(lines[i]);i++}
-      i++;const pre=el("pre","md-code");pre.append(el("code","",code.join("\n")));root.append(pre);continue;
-    }
-    if(heading(line)){const m=line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);const h=el(`h${Math.min(m[1].length+2,6)}`,"md-h");inline(h,m[2],cite);root.append(h);i++;continue}
-    if(rule(line)){root.append(el("hr"));i++;continue}
-    if(row(line)&&i+1<lines.length&&separator(lines[i+1])){
-      const table=el("table","md-table"),head=el("tr");for(const c of cells(line)){const th=el("th");inline(th,c,cite);head.append(th)}
-      const thead=el("thead");thead.append(head);table.append(thead);const body=el("tbody");i+=2;
-      while(i<lines.length&&row(lines[i])){const tr=el("tr");for(const c of cells(lines[i])){const td=el("td");inline(td,c,cite);tr.append(td)}body.append(tr);i++}
-      table.append(body);const scroll=el("div","md-table-wrap");scroll.append(table);root.append(scroll);continue;
-    }
-    if(quote(line)){const q=[];while(i<lines.length&&quote(lines[i])){q.push(lines[i].replace(/^\s*>\s?/,""));i++}const bq=el("blockquote","md-quote");bq.append(renderMarkdown(q.join("\n"),cite));root.append(bq);continue}
-    if(item(line)){
-      const first=line.match(/^\s*(\d{1,3})[.)]\s+/);const list=el(first?"ol":"ul","md-list");if(first&&first[1]!=="1")list.start=Number(first[1]);
-      while(i<lines.length&&(item(lines[i])||(lines[i].trim()&&/^\s{2,}\S/.test(lines[i])&&list.lastElementChild))){
-        if(item(lines[i])){const li=el("li");inline(li,lines[i].replace(/^\s*([-*+•]|\d{1,3}[.)])\s+/,""),cite);list.append(li)}
-        else{const li=list.lastElementChild;li.append(document.createTextNode(" "));inline(li,lines[i].trim(),cite)}
-        i++;
-      }
-      root.append(list);continue;
-    }
-    const p=el("p","md-p");let n=0;
-    while(i<lines.length&&lines[i].trim()&&!fence(lines[i])&&!heading(lines[i])&&!item(lines[i])&&!quote(lines[i])&&!rule(lines[i])&&!(row(lines[i])&&i+1<lines.length&&separator(lines[i+1]))){
-      if(n++)p.append(el("br"));inline(p,lines[i].trim(),cite);i++;
-    }
-    root.append(p);
-  }
-  return root;
-}
 
 // --- Composer, pins and views ----------------------------------------------------------------------------------
 // Starters are editable user text, not a persistent mode or a hidden system instruction. They use the ordinary
@@ -686,7 +685,13 @@ async function init(){
  const select=$("provider");select.replaceChildren();
  for(const p of status.providers){const opt=el("option","",providerName(p.id)+(p.cloud&&!p.ready?" (not configured)":""));opt.value=p.id;select.append(opt)}
  select.value=(status.providers.find(p=>p.cloud&&p.ready)||{id:"local"}).id;
- select.addEventListener("change",()=>{updateComposer();drawChat()});
+ updateModels();
+ select.addEventListener("change",()=>{updateModels();const chat=activeChat();if(chat){chat.provider=select.value;chat.model=$("model").value}updateComposer();drawChat()});
+ $("model").addEventListener("change",()=>{const chat=activeChat();if(chat)chat.model=$("model").value;updateComposer()});
+ $("connections").addEventListener("click",showConnections);
+ $("connections-close").addEventListener("click",()=>$("connections-dialog").close());
+ $("export-chat").addEventListener("click",exportConversation);
+ $("text-file").addEventListener("change",loadTextAttachment);
  $("composer").addEventListener("submit",e=>{e.preventDefault();send()});
  $("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
  $("message").addEventListener("input",autosize);
@@ -729,3 +734,45 @@ async function init(){
  await refresh();
 }
 init().catch(err=>{$("composer-note").textContent="Initialization failed: "+err.message});
+
+function selectedModel(){return state.providers.find(p=>p.id===$("provider").value)?.models?.find(m=>m.id===$("model").value)}
+function updateModels(preferred){
+  const provider=state.providers.find(p=>p.id===$("provider").value),select=$("model");
+  const before=preferred??select.value;select.replaceChildren();
+  for(const model of provider?.models||[]){const option=el("option","",model.id);option.value=model.id;select.append(option)}
+  if(!select.options.length){const option=el("option","",provider?.cloud?"Set a model in Connections":"Evidence search");option.value="";select.append(option)}
+  select.value=[...select.options].some(o=>o.value===before)?before:provider?.default_model||select.options[0].value;
+  select.disabled=!provider?.cloud;
+}
+function showConnections(){
+  const box=$("connections-body");box.replaceChildren();
+  for(const p of state.providers){
+    const section=el("section","connection-row");section.append(el("h3","",providerName(p.id)),el("p","",p.cloud?(p.ready?"Configured — live connection not verified by this interface.":"Awaiting API key and model configuration."):"Local evidence retrieval. No generative model."));
+    if(p.error)section.append(el("p","notice",p.error));
+    for(const m of p.models||[]){section.append(el("p","micro",`${m.id} · ${m.capabilities?.streaming?"streaming":"non-streaming"}${m.capabilities?.history===false?" · new conversations only (reasoning replay unsupported)":""}`))}
+    box.append(section);
+  }
+  box.append(el("p","micro","Set OPENAI_API_KEY, ANTHROPIC_API_KEY or KIMI_API_KEY with the local launcher's secure prompt. Configure each provider's MODEL (and optional MODELS allowlist). Keys remain in the backend, never this browser. Separate API access/billing is required; subscriptions do not imply unlimited API usage. No connection test runs automatically."));
+  $("connections-dialog").showModal();
+}
+function exportConversation(){
+  const chat=activeChat();if(!chat||!chat.turns.length){alert("There is no conversation to export.");return}
+  if(!confirm("Export a user-held copy? Future deletion and Forget cannot erase downloaded copies. This file is not a vault backup."))return;
+  const data={format:"sovereign.transcript.v0",scope:"user-held copy; not canonical memory or restorable backup",title:chatTitle(chat),exported_at:new Date().toISOString(),messages:chat.turns.filter(t=>t.status!=="cleared").map(t=>({id:t.id,status:t.status,user:t.message,assistant:t.reply||null,provider:t.provider,model:t.model||null,usage:t.usage||null}))};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+  const a=el("a");a.href=url;a.download="sovereign-conversation.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function loadTextAttachment(){
+  const input=$("text-file"),file=input.files[0];if(!file)return;
+  try{
+    if(!/\.(txt|md|markdown)$/i.test(file.name)||file.size>48000)throw new Error("Choose a UTF-8 .txt or .md file of at most 48 KB.");
+    const bytes=await file.arrayBuffer(),text=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+    if(text.includes("\0"))throw new Error("NUL characters are not supported.");
+    const digest=await crypto.subtle.digest("SHA-256",bytes),hash=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,"0")).join("");
+    const content=`User-selected text source: ${file.name.slice(0,180)}\nSHA-256: ${hash}\n\n${text}`;
+    if(content.length>10000)throw new Error("This source exceeds the 10,000-character record limit. Select a shorter excerpt; nothing was saved.");
+    if($("note").value.length&&!confirm("Replace the unsaved source draft with this file preview?"))return;
+    $("note").value=content;showView("memory");$("note").focus();
+    setStatus("File preview only. Review the text and classification, then Save to vault. Pin it to include eligible excerpts in a separately approved request. No model was contacted.");
+  }catch(e){alert(`Attachment not loaded: ${e.message}`)}finally{input.value=""}
+}

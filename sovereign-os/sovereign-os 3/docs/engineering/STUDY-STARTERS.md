@@ -1,27 +1,41 @@
-# Study starters work package
+# Existing study starters
 
-Baseline: `f8457a468d820cac9d158b1accf584f85772213e`. Tier 1, local candidate. Part of the operational-interface track in ROADMAP §H; this is an implementation contract, not another roadmap.
+Defined in `src/sovereign/static/app.js`, `STUDY_STARTERS`. Each button only fills the ordinary editable composer; it sends nothing and adds no hidden system instruction. Its words affect a model only after the user sends and explicitly approves the resulting request. Local evidence mode cannot tutor.
 
-## Requirement and scope
+## Explain a concept
 
-Make a non-sensitive study conversation easier to start through six visible, editable questions: explanation, Socratic inquiry, guided solution, independent practice, challenge, and source synthesis. The first four express Collaborate/Train, challenge expresses Challenge, and synthesis expresses Collaborate. These are prompt suggestions, not an implemented Cognitive Governor, automatic mode switching, or a guarantee of model teaching quality. Automate and Silence confer no new behavior here.
+Purpose: Build conceptual understanding with examples.
 
-Use the existing browser application. A collapsed native disclosure beside the composer exposes keyboard-operable buttons. Choosing one fills an empty composer and selects its topic placeholder. A nonempty draft, including whitespace, is preserved. Pending turns disable the buttons. A starter never submits, changes the provider, alters context, or adds hidden instructions. The complete edited question follows the existing Context Compiler and exact-preview approval path.
+> Help me understand [topic]. Explain the intuition, define the key terms, and work through one example. State any assumptions or uncertainty.
 
-Affected paths: `src/sovereign/static/{index.html,app.js,style.css}`, `tests/browser/test_chat_ui.py`, and this contract. No new dependency, schema, persistence, backend endpoint, policy version, source ingestion, math renderer, or provider integration.
+## Ask me questions
 
-## Acceptance and failure checks
+Purpose: Let the learner derive an answer through questions.
 
-- Each starter inserts its complete text and focuses/selects the editable topic, without any HTTP request or provider invocation.
-- Existing drafts are preserved, and refusal is announced without losing text.
-- Every starter is ordinary user input: the preview contains the edited message and the recording provider receives exactly the previewed messages only after approval.
-- Pending previews prevent starter insertion; cancellation restores normal use.
-- Keyboard activation works. At a 390 px viewport controls remain usable without horizontal overflow.
-- Reload retains neither the draft nor a hidden study preference.
-- Existing conversation, invalidation, adversarial, policy, and retrieval checks remain unchanged and pass.
+> Help me explore [topic] through Socratic questions. Start by asking what I already understand, then ask one question at a time. Let me try before offering an answer.
 
-## Limits and rollback
+## Guide a solution
 
-Synthetic fixtures only for verification. Real pedagogical quality, mathematical typesetting, live-provider compatibility and accepted threshold-2 use are not established by these UI checks. Local evidence mode is not a tutor. The Security Gate stays NOT PASSED. Existing post-merge conversation safety concerns PM-1/PM-2 have their own candidate branch and independent review gate; these starters do not repair them.
+Purpose: Practice and receive feedback without premature solutions.
 
-Rollback is reverting this UI-only commit; no data migration is needed. Review remains tied to the exact candidate commit. Founder merge approval is separate.
+> Help me work through [problem]. Ask about my attempt first, then offer one hint at a time. Let me do the next step; give a full solution if I ask for it.
+
+## Practice independently
+
+Purpose: Check each step and assumptions of a proof.
+
+> Give me one practice problem about [topic], without the solution. Wait for my attempt, then give feedback on my reasoning. If I ask, offer a hint or the full answer.
+
+## Challenge my reasoning
+
+Purpose: Challenge assumptions and compare philosophical positions.
+
+> Stress-test [idea or argument]. Identify assumptions, look for counterexamples, and distinguish a demonstrated error from an alternative interpretation. Ask me to defend the weakest step.
+
+## Synthesize sources
+
+Purpose: Compare supplied evidence and identify research gaps.
+
+> Help me synthesize [sources or question]. Compare the evidence available in this conversation and its approved context, separate evidence from inference, and identify gaps. Do not imply that you browsed or read sources you cannot access.
+
+These conveniences map mainly to Collaborate, Train and Challenge. Direct completion belongs to Automate, while Silence means no generation. No durable mode selector or hidden behavior is implemented; changing actual model instructions would need a new visible, approval-bound contract.

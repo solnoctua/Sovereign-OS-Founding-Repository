@@ -6,6 +6,12 @@
   <meta name="color-scheme" content="dark" />
   <title>Sovereign</title>
   <link rel="stylesheet" href="/ui.css" />
+  <link rel="stylesheet" href="/assets/vendor/katex.min.css" />
+  <script defer src="/assets/vendor/markdown-it.min.js"></script>
+  <script defer src="/assets/vendor/katex.min.js"></script>
+  <script defer src="/assets/vendor/texmath.js"></script>
+  <script defer src="/assets/vendor/highlight.min.js"></script>
+  <script defer src="/assets/render.js"></script>
   <script defer src="/ui.js"></script>
 </head>
 <body>
@@ -29,11 +35,15 @@
         <header class="chat-header">
           <button id="toggle-sidebar" class="icon-button" type="button" aria-label="Show conversations" aria-controls="sidebar">☰</button>
           <h1 id="chat-title">New conversation</h1>
-          <label class="model-picker" for="provider"><span>Model</span><select id="provider"></select></label>
+          <label class="model-picker" for="provider"><span>Provider</span><select id="provider"></select></label>
+          <label class="model-picker" for="model"><span>Model</span><select id="model"></select></label>
+          <button id="connections" type="button" class="text-button">Connections</button>
+          <button id="export-chat" type="button" class="text-button">Export</button>
         </header>
         <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Messages"></div>
         <form id="composer" class="composer" autocomplete="off">
           <div id="pins" class="pins" hidden></div>
+          <label class="attachment-picker">Add text source <input id="text-file" type="file" accept=".txt,.md,.markdown" aria-label="Attach text or Markdown source" /></label>
           <details class="study-starters" id="study-starters">
             <summary>Study starters</summary>
             <p>Choose a starting question, then edit it in the message box. Nothing is sent until you send it and approve any cloud disclosure. Local mode searches records only; it cannot tutor.</p>
@@ -81,6 +91,7 @@
       </section>
     </main>
   </div>
+  <dialog id="connections-dialog" aria-labelledby="connections-title"><h2 id="connections-title">Model connections</h2><div id="connections-body"></div><button id="connections-close" type="button" class="secondary">Close</button></dialog>
   <dialog id="prov-dialog" class="prov-dialog" aria-labelledby="prov-title"><div class="panel-header"><div><span class="eyebrow">PROVENANCE</span><h2 id="prov-title">What Sovereign believes, why, and what changed</h2></div><button type="button" class="secondary" id="prov-close">Close</button></div>
     <p class="micro">Computed now from links Sovereign stores: evidence a claim cites, corrections, and supersessions. It is a view for you only; it never changes what a model may see.</p>
     <label class="field-inline prov-depth" for="prov-hops">Links shown <select id="prov-hops"><option value="1">1 step away</option><option value="2">2 steps away</option></select></label>

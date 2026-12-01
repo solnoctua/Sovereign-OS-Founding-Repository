@@ -55,7 +55,7 @@ def fake_generate(calls, gate):
     """A recording provider whose replies carry content forward the way a real model can: it quotes the record
     labelled E1 when one is in the context, and repeats the first line of its previous reply, so a later reply can
     contain a record's text without that record being in its own context (the F-1 dependency chain)."""
-    def generate(provider, messages):
+    def generate(provider, messages, **kwargs):
         calls.append({"provider": provider, "messages": messages})
         gate.pause()
         quoted = _E1.search(messages[-1]["content"])
