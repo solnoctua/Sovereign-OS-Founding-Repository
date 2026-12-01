@@ -30,7 +30,7 @@ def test_cloud_requires_grant_and_forbids_sensitive(client, monkeypatch):
     note=create(client)
     seen=[]
     monkeypatch.setattr(providers,"available",lambda:[{"id":"local","ready":True},{"id":"kimi","ready":True}])
-    monkeypatch.setattr(providers,"generate",lambda p,m:seen.append((p,m)) or "The answer")
+    monkeypatch.setattr(providers,"generate",lambda p,m, **kwargs:seen.append((p,m)) or "The answer")
     payload={"question":"Recall my note","provider":"kimi","source_ids":[note["id"]]}
     assert client.post("/api/ask",json=payload).status_code==403
     assert not seen
@@ -61,6 +61,6 @@ def test_browser_origin_denied(client):
 def test_requires_exact_selected_records(client,monkeypatch):
     note=create(client)
     monkeypatch.setattr(providers,"available",lambda:[{"id":"kimi","ready":True}])
-    monkeypatch.setattr(providers,"generate",lambda *args: "Done")
+    monkeypatch.setattr(providers,"generate",lambda *args, **kwargs: "Done")
     response=client.post("/api/ask",json={"provider":"kimi","question":"Q","source_ids":[note["id"],"nonexistent"],"approve_cloud_disclosure":True})
     assert response.status_code==422
