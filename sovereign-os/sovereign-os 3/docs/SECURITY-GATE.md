@@ -81,3 +81,9 @@ ADR-0008 revision 4 was explicitly ratified in merge `f8457a4` for the non-sensi
 Baseline verification: 979 synthetic tests passed on Python 3.12.14 / SQLite 3.53.1, including 41 browser tests. CI success on PR #26 does not cover browser scenarios. No live provider compatibility, private vault, encrypted backup drill or device-security assumption was verified by those tests.
 
 D15 is still unimplemented despite merged proposal PR #13; D16 remains deferred. The public repository and always-bypass RepositoryRole actor_id 5 on ruleset 25374786 require founder governance reconciliation. Bounded Builder direction permits independent development, not access to personal state, sensitive content, founder credentials or unconstrained external actions. Every threshold above retains its requirements.
+
+## Final operational evidence reconciliation — 2026-12-01
+
+The earlier 979-test/f945c27 paragraph is a historical checkpoint. Operational `d59c1c8` incorporates those corrections and later fixes: 1,118 full-suite tests (including browsers), 689 adversarial tests, and bounded independent runtime/frontend/Builder PASS artifacts. Anthropic/Kimi had authorized synthetic live success; OpenAI is user-confirmed working after earlier assistant failures. These observations do not verify production retention, every model, cross-tab deletion, encrypted recovery or private-data safety. The separate UI `2ed5357` has conditional review and no final-head acceptance. See the [reconciliation evidence](engineering/REPOSITORY-RECONCILIATION-2026-12-01.md).
+
+The Security Gate remains **NOT PASSED**. D15 details/implementation, A2 storage, artifact lifecycle and enforced autonomous-agent containment remain outstanding. Publication authorization covers reviewed non-sensitive source and docs under D-F; it does not change any usage threshold or authorize the persistent ruleset bypass.

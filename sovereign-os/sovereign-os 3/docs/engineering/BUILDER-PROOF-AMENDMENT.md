@@ -24,7 +24,10 @@ that branch and its independent audits. This proof does not supersede it, copy i
 five-field handoff principle and exact Git commits; compiler integration waits on
 that separate package's acceptance.
 
-## Actual bounded substrate result
+## Historical initial substrate attempt (superseded as current status)
+
+The following records the initial environment check, before a working Elixir/Mix runtime became available. Subsequent actual executable evaluation and independent repair review are recorded in the [Builder history](BUILDER-HISTORY.md) and [reconciliation](REPOSITORY-RECONCILIATION-2026-12-01.md). Symphony pin `be10a1b` was executed with synthetic workers; repair `a0030ed` passed 64 adjacent checks with one exclusion. It remains unadopted; no autonomous coding-provider execution or full upstream validation is implied.
+
 
 Symphony checkout `be10a1b79df723d6d7612b5651c8522704dafb2e` was inspected locally.
 Attempting `mix test` on December 1 exited **127: command not found: mix**. Neither
@@ -85,3 +88,17 @@ Rollback removes this optional package and its separate disposable ledger/worktr
 no personal state, migration, provider contract or application route changes. Keep
 original review evidence when discontinuing a proof. The Security Gate remains
 **NOT PASSED**. Property OS and Company OS are untouched.
+
+## Independent review remediation
+
+The independent Builder review at `8bb18b3` confirmed F-1 (ignored unchecked Python
+bytecode could replace protected tests) and F-2 (confirmed-finding lessons could
+precede regression verification). Original reviewer artifacts remain reviewer-owned.
+The repair executes a fresh exact-blob tree, compares worker contents independently
+of Git ignore/index flags, refuses contaminated trees without deleting evidence,
+and detects test-tree mutation. Confirmed-finding lessons now require the current
+attempt's later passing test receipt and independent accepted fix resolution; the
+stored lesson binds both event IDs. Regression tests execute the forged unchecked
+bytecode failure mechanism, assume-unchanged/skip-worktree masking, archive attribute
+traps, test-tree mutation and premature/stale lesson attempts. These repairs remain
+subject to independent exact-head re-review and do not establish OS containment.

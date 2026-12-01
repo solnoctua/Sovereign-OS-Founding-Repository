@@ -36,3 +36,7 @@ No live model requests were made for consolidation. Live evaluation requires an 
 ## Security and rollback
 
 No storage schema, Context Compiler policy, egress adapter or memory authority changes. Automatic availability of visual instructions still requires exact per-request approval. Untrusted generated JSON validates before native rendering. The renderer has no HTML/URL/action sinks. Interactive state is scoped to an existing turn via WeakMap and never replayed. Invalid content remains inert; source chips retain canonical provenance. Theme is tab-local. Remove the consolidation commit to recover the earlier UI; no data migration is needed.
+
+## Local join resolution
+
+The local feature branch joins the exact frozen reconciliation commit `2cf2dc1` after UI increment `d927aca`. Conflicts in ADR-0010/0011 take the core reconciliation appendices unchanged. App conflicts retain the UI's superset of the d59 fixes: retry clears source dependencies and visual state plus reported identity; stream completion retains configuration/reported identity; exact request JSON remains inspectable including visual instructions. Style retains the shared theme and request-profile styles. Browser conflicts retain request-abort assertions, the mixed renderer selectors and isolated server URLs. `providers.py` has no net change from the pre-join UI source. Core Builder runtime/ledger fixes, vendor bytes/manifest and canonical docs are imported intact. No canonical merge or service replacement is performed.

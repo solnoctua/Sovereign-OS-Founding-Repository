@@ -1,0 +1,27 @@
+{
+  "reviewer": "codex:/root/builder_review",
+  "date": "2026-12-01",
+  "subject": "Actual synthetic task D2",
+  "base_commit": "28797f2411dddc6d5c66e12db3d55c70ac916296",
+  "head_commit": "14d5c6c6d203dcf747c452e736966fa0ab109a08",
+  "scope": "D.md",
+  "verdict": "PASS",
+  "findings": [],
+  "assessment": "D.md documents inclusive lower/upper bounds, reversed-bound ValueError, equal bounds, and valid example clip(14, 0, 10) == 10.",
+  "exact_scope": "git diff BASE HEAD changes only D.md; protected tests have empty diff.",
+  "checks": [
+    {
+      "command": "work/venv/bin/python -I -B -m unittest discover -s tests -v (absolute runtime path; task workspace cwd)",
+      "result": "exit 0; Ran 1 tests; OK"
+    },
+    {
+      "command": "git rev-parse HEAD; git status --porcelain; rg --files -uu",
+      "result": "Exact supplied candidate; clean; no ignored bytecode or additional payload observed"
+    },
+    {
+      "command": "git diff --exit-code BASE HEAD -- tests; git diff --check BASE HEAD",
+      "result": "exit 0"
+    }
+  ],
+  "limits": "Review of this exact synthetic commit and protected tests. No integration, merge, live runtime, cross-provider review, or OS containment claim."
+}

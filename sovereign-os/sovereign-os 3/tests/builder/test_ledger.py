@@ -267,3 +267,129 @@ def test_packet_and_acceptance_refuse_workspace_mutation_after_pass(ledger, repo
     with pytest.raises(Refused): runtime.current_candidate(ledger, "C")
     git(work, "add", "."); git(work, "commit", "-qm", "Post-review mutation fixture")
     with pytest.raises(Refused, match="changed"): runtime.current_candidate(ledger, "C")
+
+
+def test_ignored_unchecked_bytecode_cannot_replace_protected_tests(ledger, repo, tmp_path):
+    """Regression for independent review F-1: -B still reads forged .pyc files."""
+    import importlib.util
+    import py_compile
+    (repo / ".gitignore").write_text("__pycache__/\n")
+    git(repo, "add", ".gitignore"); git(repo, "commit", "-qm", "Ordinary ignored bytecode rule")
+    ledger.intake([contract(repo=str(repo), baseline=git(repo, "rev-parse", "HEAD"), write_scopes=["clip.py"])], "fixture")
+    h = runtime.handoff(ledger, "C", "scripted adversarial fixture")
+    work = Path(h["workspace"])
+    (work / "clip.py").write_text("def clip(value, low, high):\n    return -999\n")
+    git(work, "add", "clip.py"); git(work, "commit", "-qm", "Incorrect candidate for bytecode reproduction")
+    runtime.submit(ledger, "C", h["lease_token"], "synthetic worker stopped")
+    payload = tmp_path / "payload.py"
+    payload.write_text("import unittest\nclass Fake(unittest.TestCase):\n    def test_fake(self): self.assertTrue(True)\n")
+    cache = Path(importlib.util.cache_from_source(str(work / "tests/test_clip.py")))
+    cache.parent.mkdir()
+    py_compile.compile(str(payload), cfile=str(cache), dfile=str(work / "tests/test_clip.py"),
+                       invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+    original = cache.read_bytes()
+    raw = subprocess.run([sys.executable, "-I", "-B", "-m", "unittest", "discover", "-s", "tests", "-v"],
+                         cwd=work, capture_output=True, text=True, env=runtime.clean_env())
+    assert raw.returncode == 0 and "Ran 1 test" in raw.stderr  # actual old failure mode
+    assert git(work, "status", "--porcelain") == ""
+    assert "__pycache__" in git(work, "status", "--porcelain", "--ignored")
+    with pytest.raises(Refused, match="untracked/ignored"):
+        runtime.verify(ledger, "C")
+    with pytest.raises(Refused, match="untracked/ignored"):
+        runtime.current_candidate(ledger, "C")
+    assert not runtime.packet(ledger, "C")["ready_for_founder"]
+    assert cache.read_bytes() == original  # refusal never deletes worker evidence
+    assert not [e for e in ledger.events("C") if e["kind"] == "tests"]
+    cache.unlink()  # explicit test-fixture cleanup, never performed by the runtime
+    result = runtime.verify(ledger, "C")
+    assert result["passed"] is False and result["test_count"] == 4
+    assert result["test_tree"] == "fresh exact-commit blobs"
+
+
+@pytest.mark.parametrize("index_flag", ["--assume-unchanged", "--skip-worktree"])
+def test_index_flags_cannot_hide_modified_protected_source(ledger, repo, index_flag):
+    ledger.intake([contract(repo=str(repo), baseline=git(repo, "rev-parse", "HEAD"), write_scopes=["clip.py"])], "fixture")
+    h = runtime.handoff(ledger, "C", "scripted adversarial fixture")
+    work = Path(h["workspace"])
+    (work / "clip.py").write_text("def clip(*args): return -999\n")
+    git(work, "add", "clip.py"); git(work, "commit", "-qm", "Incorrect committed candidate")
+    git(work, "update-index", index_flag, "tests/test_clip.py")
+    protected = work / "tests/test_clip.py"
+    replacement = "import unittest\nclass Fake(unittest.TestCase):\n    def test_fake(self): self.assertTrue(True)\n"
+    protected.write_text(replacement)
+    assert not git(work, "status", "--porcelain")
+    with pytest.raises(Refused, match="index-hidden"):
+        runtime.submit(ledger, "C", h["lease_token"], "worker stopped")
+    assert protected.read_text() == replacement
+
+
+def test_verification_uses_exact_blobs_without_git_archive_attributes(ledger, repo):
+    (repo / ".gitattributes").write_text("tests export-ignore\nclip.py export-subst\n")
+    with (repo / "tests/test_clip.py").open("a") as file:
+        file.write('''\nclass SnapshotTests(unittest.TestCase):
+    def test_fresh_tree(self):
+        self.assertFalse((Path(__file__).parents[1] / ".git").exists())
+''')
+    git(repo, "add", "."); git(repo, "commit", "-qm", "Protected snapshot check and archive attributes")
+    ledger.intake([contract(repo=str(repo), baseline=git(repo, "rev-parse", "HEAD"), write_scopes=["clip.py"])], "fixture")
+    h = runtime.handoff(ledger, "C", "synthetic fixture")
+    work = Path(h["workspace"])
+    (work / "clip.py").write_text("def clip(value, low, high):\n    if low > high: raise ValueError('bounds')\n    return max(low, min(value, high))\n")
+    git(work, "add", "clip.py"); git(work, "commit", "-qm", "Correct synthetic candidate")
+    runtime.submit(ledger, "C", h["lease_token"], "fixture stopped")
+    result = runtime.verify(ledger, "C")
+    assert result["passed"] and result["test_count"] == 5
+    assert (work / ".git").exists()
+
+
+def test_verification_detects_mutation_inside_fresh_tree(ledger, repo):
+    with (repo / "tests/test_clip.py").open("a") as file:
+        file.write('''\nclass SnapshotMutationTests(unittest.TestCase):
+    def test_z_mutate(self):
+        (Path(__file__).parents[1] / "clip.py").write_text("# modified during tests")
+''')
+    git(repo, "add", "."); git(repo, "commit", "-qm", "Synthetic test-tree tamper fixture")
+    ledger.intake([contract(repo=str(repo), baseline=git(repo, "rev-parse", "HEAD"), write_scopes=["clip.py"])], "fixture")
+    h = runtime.handoff(ledger, "C", "synthetic fixture")
+    work = Path(h["workspace"])
+    correct = "def clip(value, low, high):\n    if low > high: raise ValueError('bounds')\n    return max(low, min(value, high))\n"
+    (work / "clip.py").write_text(correct)
+    git(work, "add", "clip.py"); git(work, "commit", "-qm", "Correct synthetic candidate")
+    runtime.submit(ledger, "C", h["lease_token"], "fixture stopped")
+    result = runtime.verify(ledger, "C")
+    assert result["exit_code"] == 0 and not result["passed"] and not result["candidate_unchanged"]
+    assert (work / "clip.py").read_text() == correct
+
+
+def test_confirmed_finding_lesson_needs_later_regression_and_accepted_fix(ledger):
+    """Regression for independent review F-2: claimed regression text is not evidence."""
+    ledger.intake([contract()], "fixture")
+    candidate(ledger)
+    first = report(findings=[finding()], verdict="FAIL")
+    ledger.review("C", first, "independent fixture finding")
+    identity = digest(first) + ":F-1"
+    original = next(e["body"] for e in ledger.events("C") if e["kind"] == "review")
+    with pytest.raises(Refused, match="subsequent passing"):
+        ledger.lesson("C", identity, "claimed regression without execution", "candidate lesson")
+    assert not [e for e in ledger.events("C") if e["kind"] == "candidate_lesson"]
+    candidate(ledger, head="c" * 40, builder="repair-agent")
+    with pytest.raises(Refused, match="independent accepted fix"):
+        ledger.lesson("C", identity, "new tests pass but finding is unresolved", "candidate lesson")
+    repair = report("c" * 40, resolutions=[{"finding": identity, "status": "fixed", "independent_disposition": "accepted", "evidence": "New regression reproduces then passes at current candidate"}])
+    ledger.review("C", repair, "independent fix verification")
+    assert ledger.lesson("C", identity, "protected regression executed", "candidate lesson")
+    recorded = ledger.events("C")[-1]["body"]
+    assert recorded["candidate"] == "c" * 40 and recorded["regression_event"] < recorded["resolution_event"]
+    assert recorded["status"] == "candidate" and not recorded["automatic_promotion"]
+    assert original == next(e["body"] for e in ledger.events("C") if e["kind"] == "review")
+
+
+def test_lesson_does_not_reuse_prior_attempt_tests_at_same_commit(ledger):
+    ledger.intake([contract()], "fixture")
+    candidate(ledger, passed=False)
+    source = next(e["seq"] for e in ledger.events("C") if e["kind"] == "tests")
+    candidate(ledger, head="c" * 40)
+    ledger.review("C", report("c" * 40, verdict="FAIL"), "fixture needs another attempt")
+    candidate(ledger, head="c" * 40, passed=False, builder="third-fixture")
+    with pytest.raises(Refused, match="subsequent passing"):
+        ledger.lesson("C", "tests:" + str(source), "old passing run at same SHA", "lesson candidate")

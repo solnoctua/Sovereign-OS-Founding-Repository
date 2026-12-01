@@ -70,7 +70,7 @@ A coding agent with shell and repository write access can edit `store.py`, `cont
 - **Policy tests** (`tests/test_policy_invariants.py`): personal content leaves the process only through `providers.generate`; `app.py` calls it at exactly one site; the schema version in code is documented in an ADR; the trigger set changes only with an ADR reference; `.github/CODEOWNERS` keeps the founder catch-all `* @solnoctua` first, and every rule names the founder.
 - **Dependency pinning** (ranges in `pyproject.toml` today; hash-pinned lock when the first real-data instance exists), **signed tags** for anything run on real data, and **rollback** by previous tag plus a canonical export. A schema-5 export (format 3) cannot be restored by schema-4 software as it is. It must first be rewritten as format 2, and its claims are then unconfirmed until revalidated when moved forward again ([ADR-0006 § Compatibility and reversal](adr/0006-rowid-free-canonical-tables.md#compatibility-and-reversal)). The route starts from an export, so it exists only for a vault that passes the validity scan; a vault the scan refuses has no rollback route and no recovery tool yet (ADR-0006 decision 7).
 
-Agents never receive the personal vault path; development knowledge lives in Git and, once Builder 1 exists, in a separate development vault file.
+Agents never receive the personal vault path. Development knowledge is Git-first; the Builder 1 revision-4 proposal makes a separate development vault optional future work, not a compiler prerequisite. The current Builder execution ledger is runtime evidence, not that knowledge store. See the [Builder matrix](engineering/BUILDER-CAPABILITY-MATRIX.md).
 
 ### Founder decisions (2026-10-22, F-10)
 

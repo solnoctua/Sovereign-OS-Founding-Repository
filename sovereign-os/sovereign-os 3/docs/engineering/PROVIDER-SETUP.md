@@ -1,6 +1,6 @@
 # Connect model APIs
 
-This candidate implements three real HTTP adapters. No live calls were made in development. **Configured** means the backend sees a key and model; **verified** remains false until an explicitly authorized live test proves access. Local evidence is retrieval without an AI model. Mock tests are separate and do not establish live compatibility. Use only synthetic or deliberately approved non-sensitive content; the Security Gate is NOT PASSED.
+This candidate implements three real HTTP adapters. Authorized synthetic live calls subsequently succeeded for Anthropic and Kimi; OpenAI is user-confirmed working after two assistant-observed authentication/permission failures. See the [exact evidence and limitations](REPOSITORY-RECONCILIATION-2026-12-01.md#operational-application-and-providers). **Configured** means the backend sees a key and model; **verified** remains false until an explicitly authorized live test proves access. Local evidence is retrieval without an AI model. Mock tests are separate and do not establish live compatibility. Use only synthetic or deliberately approved non-sensitive content; the Security Gate is NOT PASSED.
 
 ## Configure locally
 
@@ -26,8 +26,10 @@ The provider profile caps output at 2,048 tokens and 16,000 characters, with a 6
 
 ## Bounded verification when authorized
 
-The connection test is a normal exact-approved request, not a background probe. Before making it, explicitly authorize the provider, synthetic prompt and maximum total dollar spend; set the provider's account/project usage limit if available. Suggested prompt: `Reply with only: SYNTHETIC CONNECTION OK`. One request per provider, no retry and no fallback. Record the selected model, timestamp, request ID, usage, observed charge and result without retaining credentials. This increment has **not** run these tests and does not set `verified:true` merely because a key exists.
+The connection test is a normal exact-approved request, not a background probe. Before making it, explicitly authorize the provider, synthetic prompt and maximum total dollar spend; set the provider's account/project usage limit if available. Suggested prompt: `Reply with only: SYNTHETIC CONNECTION OK`. One request per provider, no retry and no fallback. Record the selected model, timestamp, request ID, usage, observed charge and result without retaining credentials. The four authorized assistant requests have been used; additional tests require new authorization. Backend readiness does not set `verified:true` merely because a key exists, and observed success is recorded separately from configuration.
 
 Authentication errors require checking the selected account/key. Rate-limit errors may mean quota, billing or rate restrictions; inspect the provider console. Timeout or incomplete output leaves a partial reply that is excluded from history; retry is a new explicitly approved request and may cost again. Never paste raw provider errors or request headers into engineering artifacts.
 
 The exact proposal and protocol sources are in [ADR-0010](../adr/0010-provider-streaming.md). Runtime isolation, local authentication, private-data prerequisites, durable conversation storage and Kimi reasoning-state continuation remain separate governed work.
+
+Dynamic model discovery/reasoning controls exist on the separate frozen UI candidate, not this operational build. See [integration requirements](GENERATIVE-UI-INTEGRATION.md); its mocked/metadata tests do not establish live access to every listed model or endpoint.

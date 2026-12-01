@@ -37,8 +37,12 @@ PYTHONPATH=src python3 -m sovereign_builder --state /absolute/outside-repo/build
 ```
 
 Verification runs Python isolated-mode `unittest discover -s tests -v` with a
-minimal environment and finite timeout, at a committed clean candidate. Zero tests,
-a dirty/changed candidate, timeouts, excessive captured output or nonzero exit fail.
+minimal environment and finite timeout, from a fresh temporary tree of the exact committed Git blobs, without checkout
+filters or `export-ignore`/`export-subst` transformations. The worker tree is compared
+directly with those blobs: ignored/untracked files, bytecode, symlinks, missing files
+and index-hidden edits are refused without deleting worker evidence. Both trees are
+checked after execution. Zero tests, a dirty/changed candidate or test tree, timeouts,
+excessive captured output or nonzero exit fail.
 Only reviewed synthetic tests may run: the process group cleanup is not a sandbox
 and cannot contain a malicious child that escapes its process group. The tool does
 not run repository hooks. Worktrees share Git object/configuration storage and must
@@ -80,7 +84,10 @@ Restart reopens the same ledger and preserves holds, attempts, receipts and toke
 
 `lesson TASK --finding REF --regression EVIDENCE --proposal TEXT` records a candidate
 lesson from either a confirmed reviewer finding (`review-hash:F-n`) or failed test
-receipt (`tests:event-sequence`) followed by passing regression evidence. There is
+receipt (`tests:event-sequence`) followed by the current attempt's passing regression
+evidence. A confirmed finding also requires a later independent accepted fix
+resolution for the current candidate. Lesson records bind those event IDs and the
+candidate; a text claim cannot substitute for a test run or fix resolution. There is
 no automatic lesson approval or permission/criterion change operation. Independent
 curation remains a separate review. Skill versions and baseline/candidate are in
 contracts/receipts; costs and unmeasured outcomes remain unknown.

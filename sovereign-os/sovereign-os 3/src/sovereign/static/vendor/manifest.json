@@ -89,8 +89,8 @@
     }
   ],
   "files": {
-    "texmath.LICENSE": "655a4d5721dabe668d3ef640d5587d44534d370e7dc256d4f33740278dc710d5",
-    "texmath.js": "926e075a1745e1019813b8418b90183feea0c7b3782c85dceb4f246da999edc6",
+    "texmath.LICENSE": "012a56cf9e23a2917336178cca417ab4c88fc64ad7086d621d6a8b956593629f",
+    "texmath.js": "e022f8f1386faa00790d807f09703c8b3eeec29b502d5a578886d3a48053dbf8",
     "highlight.LICENSE": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490",
     "katex.min.css": "00e0b094171b07f58422075f469b4feac2b2f7bce1aeec943c08da4d697f4dcf",
     "markdown-it.LICENSE": "792c48c5a849a15fdf9e37e8bcf9e6d1dd13b32b46c642a748a0a46a9919d473",
@@ -158,5 +158,17 @@
     "fonts/KaTeX_Main-BoldItalic.ttf": "70ee1f64a20f2048c21940ef46d0144fd215baa953ca69afd1e31e98544f708f",
     "fonts/KaTeX_SansSerif-Bold.woff": "ece03cfd83e22c212cdef66feb8442d25a083beb988db3f1883f3f9738d750ba",
     "fonts/KaTeX_Math-BoldItalic.ttf": "f9377ab0271cda59af24bcffbd46a4d0c8a3572ffafdbb38de2ad5ea7b0d5ee5"
-  }
+  },
+  "transformations": [
+    {
+      "file": "texmath.js",
+      "original_sha256": "926e075a1745e1019813b8418b90183feea0c7b3782c85dceb4f246da999edc6",
+      "rule": "Normalize CRLF to LF; remove trailing horizontal whitespace and blank EOF lines. No token changes."
+    },
+    {
+      "file": "texmath.LICENSE",
+      "original_sha256": "655a4d5721dabe668d3ef640d5587d44534d370e7dc256d4f33740278dc710d5",
+      "rule": "Normalize CRLF to LF; remove trailing horizontal whitespace and blank EOF lines. No token changes."
+    }
+  ]
 }
