@@ -48,14 +48,17 @@
   },
   "ui_candidate": {
     "branch": "codex/generative-ui-model-registry",
-    "sha": "2ed535797ad345d20ba0b9da9c0899960d8ffa4c",
+    "sha": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+    "reviewed_source": "87521814db6ca2774d13280ec450a40b9bf1a579",
+    "joined_core": "2cf2dc1d7d43ce1f424a6d784a55675a536da3d7",
     "reported_tests": {
-      "backend": 1047,
-      "browser": 95,
-      "node": 6
+      "backend": 1054,
+      "browser": 108,
+      "native": 6
     },
-    "review": "conditional earlier review; no final-head PASS; not integrated",
-    "coordination_update": "Previous tested handoff only. Owner subsequently reported user-authorized further consolidation; new handoff/tests/exact-head review awaited. No integration or merge."
+    "independent_review": "CONDITIONAL PASS for isolated synthetic acceptance, exact-head attestation; later core join separately reviewed",
+    "evidence_index": "ui-handoff.json",
+    "live_tests": 0
   },
   "builder_proof": {
     "C": "bfaa19e049d3b9029f414c21ef12b60b8e786ef1",
@@ -446,5 +449,18 @@
     "Model and usage identifiers describe observations, not current universal provider availability.",
     "Security Gate remains NOT PASSED; Constitution and proposed ADRs are not ratified.",
     "No runtime ledger, personal database, credentials or screenshots are copied into this evidence directory."
-  ]
+  ],
+  "ui_previous_handoff": {
+    "branch": "codex/generative-ui-model-registry",
+    "sha": "2ed535797ad345d20ba0b9da9c0899960d8ffa4c",
+    "reported_tests": {
+      "backend": 1047,
+      "browser": 95,
+      "node": 6
+    },
+    "review": "conditional earlier review; no final-head PASS; not integrated",
+    "coordination_update": "Previous tested handoff only. Owner subsequently reported user-authorized further consolidation; new handoff/tests/exact-head review awaited. No integration or merge.",
+    "status": "historical first handoff, superseded by b8d3ddc"
+  },
+  "launcher_ci": "launcher-ci.json"
 }
