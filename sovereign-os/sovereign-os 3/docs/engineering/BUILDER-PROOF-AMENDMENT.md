@@ -85,3 +85,17 @@ Rollback removes this optional package and its separate disposable ledger/worktr
 no personal state, migration, provider contract or application route changes. Keep
 original review evidence when discontinuing a proof. The Security Gate remains
 **NOT PASSED**. Property OS and Company OS are untouched.
+
+## Independent review remediation
+
+The independent Builder review at `8bb18b3` confirmed F-1 (ignored unchecked Python
+bytecode could replace protected tests) and F-2 (confirmed-finding lessons could
+precede regression verification). Original reviewer artifacts remain reviewer-owned.
+The repair executes a fresh exact-blob tree, compares worker contents independently
+of Git ignore/index flags, refuses contaminated trees without deleting evidence,
+and detects test-tree mutation. Confirmed-finding lessons now require the current
+attempt's later passing test receipt and independent accepted fix resolution; the
+stored lesson binds both event IDs. Regression tests execute the forged unchecked
+bytecode failure mechanism, assume-unchanged/skip-worktree masking, archive attribute
+traps, test-tree mutation and premature/stale lesson attempts. These repairs remain
+subject to independent exact-head re-review and do not establish OS containment.

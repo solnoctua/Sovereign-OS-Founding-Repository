@@ -345,14 +345,29 @@ class Ledger:
         bounded_text(proposal, "candidate lesson")
         with self.transaction():
             history = self.events(task)
-            confirmed = {e["body"]["sha256"] + ":" + f["id"] for e in history if e["kind"] == "review"
+            confirmed = {e["body"]["sha256"] + ":" + f["id"]: e["seq"] for e in history if e["kind"] == "review"
                          for f in e["body"]["document"]["findings"] if f["confidence"] == "confirmed"}
-            failed_tests = {"tests:" + str(e["seq"]) for e in history if e["kind"] == "tests" and e["body"]["passed"] is False}
+            failed_tests = {"tests:" + str(e["seq"]): e["seq"] for e in history if e["kind"] == "tests" and e["body"]["passed"] is False}
             require(finding in confirmed or finding in failed_tests, "lesson needs confirmed reviewer evidence or an actual failed test receipt")
-            if finding in failed_tests:
-                failure_seq = int(finding.split(":")[1])
-                require(any(e["kind"] == "tests" and e["seq"] > failure_seq and e["body"]["passed"] for e in history), "failed-test lesson requires subsequent passing regression evidence")
-            body = {"finding": finding, "regression": regression, "proposal": proposal, "status": "candidate", "automatic_promotion": False}
+            source_seq = confirmed.get(finding, failed_tests.get(finding))
+            candidate = self.task(task)["candidate"]
+            candidate_seq = max((e["seq"] for e in history if e["kind"] == "candidate"), default=0)
+            regression_runs = [e for e in history if e["kind"] == "tests" and e["seq"] > max(source_seq, candidate_seq)]
+            require(regression_runs and regression_runs[-1]["body"]["passed"] and
+                    regression_runs[-1]["body"]["candidate"] == candidate,
+                    "lesson requires subsequent passing regression evidence for the current candidate")
+            regression_event = regression_runs[-1]
+            resolution_event = None
+            if finding in confirmed:
+                resolutions = [e for e in history if e["kind"] == "review" and
+                               e["seq"] > regression_event["seq"] and e["body"]["document"]["candidate"] == candidate and
+                               any(r["finding"] == finding and r["status"] == "fixed" and
+                                   r["independent_disposition"] == "accepted" for r in e["body"]["document"]["resolutions"])]
+                require(resolutions and finding not in self.unresolved(task), "lesson requires an independent accepted fix after regression verification")
+                resolution_event = resolutions[-1]["seq"]
+            body = {"finding": finding, "regression": regression, "proposal": proposal,
+                    "candidate": candidate, "regression_event": regression_event["seq"],
+                    "resolution_event": resolution_event, "status": "candidate", "automatic_promotion": False}
             self.event(task, "candidate_lesson", body)
             return digest(body)
 
