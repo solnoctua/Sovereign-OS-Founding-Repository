@@ -1210,6 +1210,8 @@ def test_study_starters_are_editable_and_send_only_the_exact_approved_preview(pa
     page.keyboard.insert_text("numerical integration")
     edited = message.input_value()
     assert edited == original.replace(selection, "numerical integration")
+    if label == "Explain a concept":
+        shot(page, "study-starters-desktop")
     page.press("#message", "Enter")
     card = page.locator(".msg.review")
     expect(card).to_be_visible()
@@ -1247,6 +1249,7 @@ def test_study_starters_are_disabled_while_a_preview_is_pending(page, server):
 
 
 def test_study_starters_keyboard_phone_and_reload_without_persistence(page, server):
+    page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 390, "height": 844})
     page.select_option("#provider", "local")
     summary = page.locator("#study-starters summary")
