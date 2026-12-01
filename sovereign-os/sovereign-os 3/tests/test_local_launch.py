@@ -194,10 +194,15 @@ def test_concurrent_lifecycle_command_refuses(launch, state):
         assert "Another lifecycle command" in result.stderr
 
 
-def test_real_process_lifecycle_and_readiness_identity(launch, state, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("columns", [80, 240])
+def test_real_process_lifecycle_and_readiness_identity(launch, state, tmp_path, monkeypatch, capsys, columns):
     # A genuine child, inherited loopback socket, HTTP readiness, SIGTERM and restart.
     # This tiny protocol fixture keeps lifecycle tests independent of app imports/providers.
-    child = tmp_path / "server.py"
+    # Keep the script/token beyond ordinary ps display widths, including in Linux CI.
+    monkeypatch.setenv("COLUMNS", str(columns))
+    child_dir = tmp_path / ("long-launch-path-" * 8) / ("nested-launch-path-" * 8)
+    child_dir.mkdir(parents=True)
+    child = child_dir / "server.py"
     child.write_text('''import argparse, http.server, json, os, signal, socket
 p=argparse.ArgumentParser(); p.add_argument("command"); p.add_argument("token"); p.add_argument("--fd",type=int); p.add_argument("--port",type=int); a=p.parse_args()
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -216,6 +221,9 @@ s.serve_forever()
         launch.start(options, state)
         first = launch.read_process(state)
         assert launch.is_managed(first)
+        assert not launch.is_managed({**first, "token": "0" * 32})
+        assert not launch.is_managed({**first, "started": "another-start-time"})
+        assert not launch.is_managed({**first, "script": str(child) + ".other"})
         assert launch.ready(first)
         assert not launch.ready({**first, "build_id": "another-build"})
         launch.start(options, state)

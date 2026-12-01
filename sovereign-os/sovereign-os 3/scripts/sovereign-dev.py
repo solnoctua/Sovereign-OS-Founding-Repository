@@ -150,7 +150,8 @@ def child_environment(state: Path, prompt_keys: str, env_keys: str, build_id: st
 def process_identity(pid: int) -> tuple[str, str] | None:
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
         return None
-    result = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "lstart=", "-o", "command="],
+    # Captured ps output can otherwise truncate a long script path or instance token.
+    result = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "lstart=", "-o", "command="],
                             capture_output=True, text=True, check=False)
     fields = result.stdout.strip().split(maxsplit=5)
     if result.returncode or len(fields) != 6:
