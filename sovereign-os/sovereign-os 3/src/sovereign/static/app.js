@@ -151,7 +151,7 @@ async function send(){
   // the record of what that exchange used (ADR-0008 §6.2).
   for(const t of chat.turns)if(t.replaces&&["error","interrupted"].includes(t.status))retire(t);
   chat.turns=chat.turns.filter(t=>!(t.replaces&&["error","interrupted"].includes(t.status)));
-  const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:!!$("visual-mode")?.checked,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),status:"preparing"};
+  const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),status:"preparing"};
   chat.turns.push(turn);touch(chat);
   $("message").value="";autosize();draw(chat);
   await run(chat,turn);
@@ -171,6 +171,7 @@ const STILL_HELD="Your vault still holds an item this tab treats as forgotten, a
 async function prepare(chat,turn,notice=null){
   // Compile and show exactly what this message would send; nothing leaves the device until it is approved.
   const seq=begin(turn);
+  visualStates.delete(turn);
   Object.assign(turn,{status:"preparing",notice,error:null,plan:null,request:null,
     context:null,receipt:null,reply:"",usage:null,requestId:null,reportedModel:null,reportedUpstream:null,used:[],listed:[]});draw(chat);
   const {request,trimmed,clipped}=cloudRequest(chat,turn);
@@ -257,7 +258,7 @@ function cancel(chat,turn){
 }
 function regenerate(chat,turn){
   if(pendingTurn(chat))return;
-  const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:!!$("visual-mode")?.checked,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,status:"preparing",replaces:turn.id};
+  const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,status:"preparing",replaces:turn.id};
   chat.turns.push(again);draw(chat);run(chat,again);
 }
 function editLast(chat,turn){
@@ -326,7 +327,7 @@ function emptyState(){
   const ideas=el("div","suggestions");
   for(const [label,text] of [["What have I recorded about…","What have I recorded about "],["Stress-test an idea","Stress-test this idea: "],["Brainstorm directions","Brainstorm directions for "]])
     ideas.append(button(label,()=>{$("message").value=text;autosize();$("message").focus()},"suggestion"));
-  box.append(ideas,el("p","micro","Prototype: synthetic or non-sensitive data only. Conversations live only in this tab; reloading clears them."));
+  box.append(ideas,button("Explore example conversations",showExamples,"text-button"),el("p","micro","Prototype: synthetic or non-sensitive data only. Conversations live only in this tab; reloading clears them."));
   return box;
 }
 function userMessage(chat,turn,isLast){
@@ -340,15 +341,16 @@ function userMessage(chat,turn,isLast){
 }
 function turnView(chat,turn,isLast){
   const local=turn.provider==="local";
+  if(turn.status==="fixture")return fixtureView(turn);
   if(turn.status==="preparing")return pendingLine(local?"Searching your vault…":"Compiling the context for this message…");
   if(turn.status==="sending"){
     if(local)return pendingLine("Searching your vault…");
     const wrap=el("div","msg assistant streaming");
-    wrap.append(turn.reply?SovereignUI.mixed(turn.reply):pendingLine(`Waiting for ${providerName(turn.provider)}…`));
+    wrap.append(turn.reply?renderTurn(turn):pendingLine(`Waiting for ${providerName(turn.provider)}…`));
     wrap.append(button("Stop generation",()=>stopGeneration(chat,turn),"secondary"));return wrap;
   }
   if(turn.status==="interrupted"){
-    const wrap=el("div","msg assistant interrupted");if(turn.reply)wrap.append(renderMarkdown(turn.reply));
+    const wrap=el("div","msg assistant interrupted");if(turn.reply)wrap.append(renderTurn(turn));
     wrap.append(el("p","notice",turn.error||"Incomplete reply. Excluded from future context."));
     wrap.append(button("Retry with fresh approval",()=>run(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));return wrap;
   }
@@ -414,7 +416,7 @@ function replyView(chat,turn,isLast){
     const chip=button(label,()=>openProvenance(x.type==="claim"?"claim":"record",x.id),"cite");
     chip.title=`${x.role==="approved_memory"?"Approved memory":"Evidence"}: ${x.content.length>200?x.content.slice(0,200)+"…":x.content}`;return chip;
   };
-  wrap.append(SovereignUI.mixed(turn.reply,cite));
+  wrap.append(renderTurn(turn,cite));
   const used=turn.context?.included.length,earlier=turn.receipt?.conversation?.sent_messages||0;
   const meta=el("div","msg-meta");
   meta.append(el("span","",[providerName(turn.provider),turn.model||"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:"",
@@ -703,6 +705,8 @@ async function init(){
  select.addEventListener("change",()=>{updateModels();const chat=activeChat();if(chat){chat.provider=select.value;chat.model=$("model").value}updateComposer();drawChat()});
  $("model").addEventListener("change",()=>{const chat=activeChat();if(chat)chat.model=$("model").value;updateComposer()});
  $("connections").addEventListener("click",showConnections);
+ $("visual-examples").addEventListener("click",showExamples);
+ $("appearance").addEventListener("click",()=>{const light=document.documentElement.dataset.theme!=="light";document.documentElement.dataset.theme=light?"light":"dark";$("appearance").textContent=light?"Dark appearance":"Light appearance";});
  $("connections-close").addEventListener("click",()=>$("connections-dialog").close());
  $("export-chat").addEventListener("click",exportConversation);
  $("text-file").addEventListener("change",loadTextAttachment);
@@ -773,7 +777,7 @@ function showConnections(){
 function exportConversation(){
   const chat=activeChat();if(!chat||!chat.turns.length){alert("There is no conversation to export.");return}
   if(!confirm("Export a user-held copy? Future deletion and Forget cannot erase downloaded copies. This file is not a vault backup."))return;
-  const data={format:"sovereign.transcript.v0",scope:"user-held copy; not canonical memory or restorable backup",title:chatTitle(chat),exported_at:new Date().toISOString(),messages:chat.turns.filter(t=>t.status!=="cleared").map(t=>({id:t.id,status:t.status,user:t.message,assistant:t.reply||null,provider:t.provider,model:t.model||null,usage:t.usage||null,configuration:t.options||{},reported_model:t.reportedModel||null,reported_upstream:t.reportedUpstream||null,visualization_version:t.visuals?SovereignUI.version:null}))};
+  const data={format:"sovereign.transcript.v0",scope:"user-held copy; not canonical memory or restorable backup",title:chatTitle(chat),exported_at:new Date().toISOString(),messages:chat.turns.filter(t=>t.status!=="cleared").map(t=>({id:t.id,status:t.status,user:t.message,assistant:t.reply||null,provider:t.provider,model:t.model||null,usage:t.usage||null,configuration:t.options||{},reported_model:t.reportedModel||null,reported_upstream:t.reportedUpstream||null,visualization_version:t.visuals?SovereignUI.version:null,origin:t.status==="fixture"?"synthetic_fixture":"conversation"}))};
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
   const a=el("a");a.href=url;a.download="sovereign-conversation.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -797,9 +801,43 @@ let modelPicker=null,chosenOptions={},chosenKey="";
 function modelSettings(){return chosenKey===$("provider").value+"/"+$("model").value?{...chosenOptions}:{};}
 function initModelRegistry(){
  const toolbar=el('div','model-toolbar');const pick=button('Browse models',()=>modelPicker.open()),compare=button('Compare models',()=>{const chat=activeChat(),turn={id:'comparison-end'};const history=chat?historyBefore(chat,turn).history:[];modelPicker.compare({question:$('message').value,conversation:{history},source_ids:selectedRecords().map(r=>r.id),visuals:true});});
- const label=el('label','micro'),check=el('input');check.type='checkbox';check.id='visual-mode';label.append(check,document.createTextNode('Interactive visuals'));
- toolbar.append(pick,compare,label);document.querySelector('.chat-header').append(toolbar);
+ toolbar.append(pick,compare);document.querySelector('.chat-header').append(toolbar);
  modelPicker=SovereignModels.create({getSelection:()=>$("provider").value!=="local"&&$("model").value?{provider:$("provider").value,model:$("model").value,options:modelSettings()}:null,onPin:pin=>{$("provider").disabled=pin;$("model").disabled=pin||$("provider").value==="local";},onCatalog:providers=>{state.providers=providers;const selected=$('provider').value;const before=$('model').value;$('provider').replaceChildren(...providers.map(p=>{const o=el('option','',providerName(p.id));o.value=p.id;return o;}));$('provider').value=selected;updateModels(before);},onSelect:value=>{chosenOptions=value.options;chosenKey=value.provider+"/"+value.model;$('provider').value=value.provider;updateModels(value.model);const chat=activeChat();if(chat){chat.provider=value.provider;chat.model=value.model;}updateComposer();$('provider').disabled=modelPicker.pinned;}});
  $('provider').addEventListener('change',()=>{chosenOptions={};});$('model').addEventListener('change',()=>{chosenOptions={};});
 }
 window.addEventListener('DOMContentLoaded',initModelRegistry);
+
+// Visual state belongs to an existing transient turn, never to a second store or outbound context.
+// Weak keys release controls when Forget, restore or conversation deletion removes the turn.
+const visualStates=new WeakMap();
+function renderTurn(turn,cite){
+ let states=visualStates.get(turn);if(!states){states=new Map();visualStates.set(turn,states);}
+ return SovereignUI.mixed(turn.reply,cite,states);
+}
+function fixtureView(turn){
+ const wrap=el('div','msg assistant fixture');
+ wrap.append(el('p','fixture-origin','Synthetic example · no model called'),renderTurn(turn),
+  el('p','micro','The specification is a fixture. Calculations run in your browser; controls stay local. This example is excluded from model history and does not read or write your vault.'),
+  button('Use this question',()=>draftExample(turn.message),'secondary'));
+ return wrap;
+}
+function draftExample(question){
+ if(pendingTurn(activeChat())||$('message').value.trim()){alert('Your draft and pending request are unchanged. Send or clear them before using an example question.');return;}
+ $('message').value=question;autosize();$('message').focus();
+}
+function showExamples(){
+ const dialog=el('dialog','model-dialog examples-dialog');dialog.setAttribute('aria-label','Example conversations');
+ const header=el('header');header.append(el('h2','','Explore an example'),button('Close',()=>dialog.close(),'secondary'));
+ dialog.append(header,el('p','model-note','Five synthetic examples of what a response can contain. Open a fixture here, or use its question with your selected model through the usual context review. No model runs when you open an example.'));
+ const list=el('div','example-list');
+ for(const ex of SovereignExamples){
+  const item=el('section','example-choice');item.append(el('h3','',ex.name),el('p','',ex.description));
+  const actions=el('div','example-actions');actions.append(button('Open '+ex.name,()=>{
+   const chat=newChat();chat.turns.push({id:uid(),status:'fixture',provider:null,model:null,visuals:true,message:ex.question,
+    reply:ex.intro+'\n\n```sovereign-ui\n'+JSON.stringify(ex.spec)+'\n```\n\n'+ex.end});
+   touch(chat);draw(chat);dialog.close();
+  },'secondary'),button('Ask about '+ex.name,()=>{dialog.close();showView('chat');draftExample(ex.question);},'text-button'));
+  item.append(actions);list.append(item);
+ }
+ dialog.append(list);dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+}

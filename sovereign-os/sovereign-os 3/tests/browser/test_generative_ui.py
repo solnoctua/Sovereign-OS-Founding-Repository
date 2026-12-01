@@ -170,7 +170,6 @@ def test_model_stream_renders_mixed_visual_and_preserves_it_across_provider_swit
                'configuration':profile['options'],'complete':True,'usage':{'input_tokens':12,'output_tokens':24}}
     monkeypatch.setattr(providers,'generate',lambda p,m,*,profile,stream:events(p,m,profile))
     page=stream_page
-    page.get_by_label('Interactive visuals').check()
     say(page,'A synthetic interactive metric')
     assert streamed['calls']==[]
     approve(page)
@@ -183,6 +182,7 @@ def test_model_stream_renders_mixed_visual_and_preserves_it_across_provider_swit
     assert len(streamed['calls'])==1
     approve(page)
     expect(page.locator('.v-value')).to_have_count(2)
+    expect(page.locator('.v-value').first).to_have_text('9')
     assert streamed['calls'][1]['provider']=='anthropic'
     assert any(m['role']=='assistant' and 'sovereign.ui.v1' in m['content'] for m in streamed['calls'][1]['messages'])
 

@@ -17,3 +17,13 @@ Acceptance: five synthetic interactive scenarios; light/dark/mobile; streaming m
 Rollback: revert this feature commit, discard old preview tokens. No data migration. Do not merge before independent findings, full tests, and founder approval.
 
 Implementation and integration details: [guide](../engineering/GENERATIVE-UI.md), [dependency evaluation](../engineering/GENERATIVE-UI-DEPENDENCIES.md), [builder security response](../engineering/GENERATIVE-UI-SECURITY.md), [independent review](../engineering/GENERATIVE-UI-REVIEW.md). Final exact-head review and founder approval remain required.
+
+## Consolidation amendment — 2026-12-01 (proposed)
+
+The product is the existing Sovereign conversation workspace. The independently accessible `/playground` route is development tooling, not product navigation. Ordinary non-evidence requests now explicitly send `visuals:true` through the existing compile/approve path; the server default and API remain compatible. The provider chooses whether a visual helps. Instructions remain in the exact approved wire body; neither default visual support nor model metadata grants egress.
+
+Examples share the same shell, composer, model selection and transient turn list. They have `status:fixture`, a null provider/model, explicit synthetic labels, and are excluded from `historyBefore` and provider comparisons. Using their questions only fills an empty composer. There is no fixture provider or separate conversation store. Exports label fixture origin. Per-turn controls live in a WeakMap; rebuilding a visible turn preserves values while removing the owning turn makes them unreachable. The original specification, not modified interaction state, remains the conversation content. Expanded visuals use the same DOM in the message flow rather than a second artifact copy.
+
+The same theme tokens style conversation, memory, model picker and visuals. No durable preferences, conversation/artifact schema, retrieval policy, provider adapter, executable-code permission or memory-authority transition is introduced. Persistent artifacts require the core workstream's future governed contract. Executable artifacts remain an explicitly run developer-only prototype; model code never auto-executes.
+
+Acceptance: five fixtures within the ordinary workspace; arbitrary question-derived mock replies through OpenAI/Anthropic/Kimi paths without an opt-in checkbox; unchanged approval gate; portable history; preserved transient controls and deletion fences; citations; light/dark/mobile; complete combined regression and independent review. Live semantic quality is unmeasured: no paid budget authorized for this increment.

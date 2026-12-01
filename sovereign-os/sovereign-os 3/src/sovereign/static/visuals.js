@@ -45,16 +45,25 @@
   const X=x=>62+(x-xmin)/(xmax-xmin)*630,Y=y=>258-(y-ymin)/(ymax-ymin)*234;
   for(let i=0;i<=4;i++){const y=ymin+(ymax-ymin)*i/4;plot.append(svg('line',{x1:62,x2:692,y1:Y(y),y2:Y(y),class:'v-gridline'}));const label=svg('text',{x:52,y:Y(y)+4,'text-anchor':'end',class:'v-axis'});label.textContent=fmt(y,1);plot.append(label);const x=xmin+(xmax-xmin)*i/4,xlabel=svg('text',{x:X(x),y:282,'text-anchor':'middle',class:'v-axis'});xlabel.textContent=fmt(x,1);plot.append(xlabel);}
   const tip=n('output','v-tooltip','Hover or focus a point to inspect values');
-  series.forEach((s,index)=>{const color=['#7e8fff','#37b6a5','#e4aa68','#cc7eb4','#69a7cc','#b6b867'][index];
+  series.forEach((s,index)=>{const color=`var(--v-series-${index+1})`;
    if(block.kind==='line'){let d='',pen=false;for(const [x,y]of s.points){if(!Number.isFinite(y)){pen=false;continue;}d+=`${pen?'L':'M'}${X(x)},${Y(y)} `;pen=true;}plot.append(svg('path',{d,stroke:color,fill:'none','stroke-width':2.8}));}
    for(const [x,y]of s.points){if(!Number.isFinite(y))continue;const point=['bar','distribution'].includes(block.kind)?svg('rect',{x:X(x)-Math.min(18,220/s.points.length)+index*4,y:Math.min(Y(y),Y(0)),width:Math.min(30,450/s.points.length),height:Math.abs(Y(y)-Y(0)),rx:3,fill:color}):svg('circle',{cx:X(x),cy:Y(y),r:block.kind==='scatter'?4:3,fill:color});point.setAttribute('tabindex',s.points.length<=60?'0':'-1');point.setAttribute('aria-label',`${s.name}: ${fmt(x)}, ${fmt(y)}`);const show=()=>{tip.textContent=`${s.name} · ${block.xLabel||'x'} ${fmt(x)} · ${block.yLabel||'y'} ${fmt(y)}`;};point.addEventListener('pointerenter',show);point.addEventListener('focus',show);plot.append(point);}
   });
-  const legend=n('div','v-legend');series.forEach((s,i)=>{const item=n('span','',s.name);item.style.color=['#7e8fff','#37b6a5','#e4aa68','#cc7eb4','#69a7cc','#b6b867'][i];legend.append(item);});wrap.append(legend,tip);return wrap;
+  const legend=n('div','v-legend');series.forEach((s,i)=>{const item=n('span','',s.name);item.style.color=`var(--v-series-${i+1})`;legend.append(item);});wrap.append(legend,tip);return wrap;
  }
- function render(spec){validate(spec);const state=Object.fromEntries((spec.controls||[]).map(c=>[c.id,c.value])),root=n('section','visual-surface');if(spec.title)root.append(n('h3','v-title',spec.title));const controls=n('div','v-controls'),body=n('div','v-body');root.append(controls,body);
-  for(const c of spec.controls||[]){const label=n('label','v-control'),header=n('span','v-control-label',c.label),out=n('output','',fmt(c.value));header.append(out);label.append(header);const input=n(c.options?'select':'input');input.setAttribute('aria-label',c.label);if(c.options){c.options.forEach(v=>{const o=n('option','',String(v));o.value=v;input.append(o);});}else{input.type='range';for(const k of ['min','max','step'])input[k]=c[k];}input.value=c.value;input.addEventListener('input',()=>{state[c.id]=Number(input.value);out.textContent=fmt(state[c.id]);paint();});label.append(input);if(!c.options){const numeric=n('input','v-numeric');numeric.type='number';numeric.setAttribute('aria-label',c.label+' numeric value');for(const k of ['min','max','step'])numeric[k]=c[k];numeric.value=c.value;numeric.addEventListener('change',()=>{const value=Number(numeric.value);if(!Number.isFinite(value)||value<c.min||value>c.max){numeric.value=state[c.id];return;}input.value=value;state[c.id]=value;out.textContent=fmt(value);paint();});input.addEventListener('input',()=>numeric.value=input.value);label.append(numeric);}controls.append(label);}
+ function render(spec,local={},cite){validate(spec);
+  const state={};for(const c of spec.controls||[]){const saved=local.values?.[c.id];state[c.id]=finite(saved)&&(c.options?c.options.includes(saved):saved>=c.min&&saved<=c.max)?saved:c.value;}local.values=state;
+  const root=n('section','visual-surface'),header=n('header','v-heading');
+  if(spec.title)header.append(n('h3','v-title',spec.title));
+  const expand=n('button','v-expand');expand.type='button';
+  function size(){root.classList.toggle('v-expanded',!!local.expanded);expand.textContent=local.expanded?'Collapse visual':'Expand visual';expand.setAttribute('aria-expanded',String(!!local.expanded));}
+  expand.addEventListener('click',()=>{local.expanded=!local.expanded;size();});size();header.append(expand);root.append(header);
+  const controls=n('div','v-controls'),body=n('div','v-body');root.append(controls,body);
+  if((spec.controls||[]).length)root.append(n('p','v-state-note','Interactive values stay in this conversation tab. They are not sent to a model or saved to memory.'));
+
+  for(const c of spec.controls||[]){const label=n('label','v-control'),header=n('span','v-control-label',c.label),out=n('output','',fmt(state[c.id]));header.append(out);label.append(header);const input=n(c.options?'select':'input');input.setAttribute('aria-label',c.label);if(c.options){c.options.forEach(v=>{const o=n('option','',String(v));o.value=v;input.append(o);});}else{input.type='range';for(const k of ['min','max','step'])input[k]=c[k];}input.value=state[c.id];input.addEventListener('input',()=>{state[c.id]=Number(input.value);out.textContent=fmt(state[c.id]);paint();});label.append(input);if(!c.options){const numeric=n('input','v-numeric');numeric.type='number';numeric.setAttribute('aria-label',c.label+' numeric value');for(const k of ['min','max','step'])numeric[k]=c[k];numeric.value=state[c.id];numeric.addEventListener('change',()=>{const value=Number(numeric.value);if(!Number.isFinite(value)||value<c.min||value>c.max){numeric.value=state[c.id];return;}input.value=value;state[c.id]=value;out.textContent=fmt(value);paint();});input.addEventListener('input',()=>numeric.value=input.value);label.append(numeric);}controls.append(label);}
   function block(b){const box=n('section','v-block v-'+b.type);if(b.title)box.append(n('h4','',b.title));
-   if(b.type==='markdown')box.append(renderMarkdown(b.text));
+   if(b.type==='markdown')box.append(renderMarkdown(b.text,cite));
    if(b.type==='metric')box.append(n('div','v-label',b.label),n('div','v-value',(b.prefix||'')+fmt(evaluate(b.value,state))+(b.suffix||'')),n('div','v-detail',b.detail||''));
    if(b.type==='group'){box.style.setProperty('--cols',b.columns);const grid=n('div','v-layout');b.children.forEach(c=>grid.append(block(c)));box.append(grid);}
    if(b.type==='chart')box.append(chart(b,state));
@@ -66,6 +75,18 @@
   }
   function paint(){body.replaceChildren(...spec.blocks.map(block));}paint();return root;
  }
- function mixed(text,cite){const root=n('div','mixed-response');const re=/```sovereign-ui\s*\n([\s\S]*?)\n```/g;let cursor=0,match;while((match=re.exec(text))){root.append(renderMarkdown(text.slice(cursor,match.index),cite));try{root.append(render(JSON.parse(match[1])));}catch(e){const error=n('details','visual-error');error.append(n('summary','','Visual could not be rendered: '+e.message),n('pre','',match[1]));root.append(error);}cursor=re.lastIndex;}root.append(renderMarkdown(text.slice(cursor),cite));return root;}
+ function mixed(text,cite,states=new Map()){
+  const root=n('div','mixed-response'),re=/```sovereign-ui\s*\n([\s\S]*?)\n```/g;let cursor=0,match,index=0;const used=new Set();
+  while((match=re.exec(text))){
+   const prose=text.slice(cursor,match.index);if(prose.trim())root.append(renderMarkdown(prose,cite));
+   try{const key=index+':'+match[1];used.add(key);const local=states.get(key)||{};root.append(render(JSON.parse(match[1]),local,cite));states.set(key,local);}
+   catch(e){const error=n('details','visual-error');error.append(n('summary','','Visual could not be rendered: '+e.message),n('pre','',match[1]));root.append(error);}
+   cursor=re.lastIndex;index++;
+  }
+  const rest=text.slice(cursor);if(rest.trim())root.append(renderMarkdown(rest,cite));
+  for(const key of states.keys())if(!used.has(key))states.delete(key);
+  return root;
+ }
+
  window.SovereignUI={version:V,validate,render,mixed,evaluate,regression};
 })();

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark" class="sovereign-workspace">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="dark" />
+  <meta name="color-scheme" content="dark light" />
   <title>Sovereign</title>
   <link rel="stylesheet" href="/ui.css" />
   <link rel="stylesheet" href="/assets/vendor/katex.min.css" />
@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/assets/visuals.css" />
   <script defer src="/assets/visuals.js"></script>
   <script defer src="/assets/model-selector.js"></script>
+  <script defer src="/assets/visual-examples.js"></script>
   <script defer src="/ui.js"></script>
 </head>
 <body>
@@ -24,7 +25,8 @@
       <button id="new-chat" class="new-chat" type="button"><span aria-hidden="true">＋</span> New conversation</button>
       <input type="search" id="chat-search" class="chat-search" placeholder="Search conversations" aria-label="Search conversations" />
       <nav id="chat-list" class="chat-list" aria-label="Conversations"></nav>
-      <div class="side-bottom"><a href="/playground" class="nav">Visual laboratory</a>
+      <div class="side-bottom"><button id="visual-examples" class="nav" type="button"><span aria-hidden="true">∿</span> Example conversations</button>
+        <button id="appearance" class="nav" type="button">Light appearance</button>
         <div class="side-divider"></div>
         <button class="nav active" data-view="chat" type="button"><span aria-hidden="true">✳</span> Conversations</button>
         <button class="nav" data-view="memory" type="button"><span aria-hidden="true">▤</span> Memory</button>
