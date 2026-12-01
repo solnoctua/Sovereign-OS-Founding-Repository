@@ -100,6 +100,12 @@ button.cite:hover{background:#21332d;color:#d5f0e2}
 
 /* Composer */
 .composer{padding:8px 28px 16px}
+.study-starters{max-width:780px;margin:0 auto 10px;font-size:12px;color:#a4b9ae}
+.study-starters summary{cursor:pointer;width:fit-content;padding:5px 0}
+.study-starters p{font-size:11px;line-height:1.5;margin:6px 0 10px;max-width:660px}
+.study-options{display:flex;flex-wrap:wrap;gap:7px}
+.study-options button:focus-visible,.study-starters summary:focus-visible{outline:2px solid #b6d7c4;outline-offset:3px}
+.study-starters #study-status:empty{display:none}
 .pins{max-width:780px;margin:0 auto 8px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11px;color:#8fa49b}
 .pin{display:inline-flex;align-items:center;gap:4px;border:1px solid #34403f;background:#141c1a;border-radius:20px;padding:2px 4px 2px 10px;color:#c9d6ce;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pin.sensitive{border-color:#5b4a3a;color:#dbb9a0}

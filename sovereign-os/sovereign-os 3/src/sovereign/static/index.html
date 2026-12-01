@@ -34,6 +34,12 @@
         <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Messages"></div>
         <form id="composer" class="composer" autocomplete="off">
           <div id="pins" class="pins" hidden></div>
+          <details class="study-starters" id="study-starters">
+            <summary>Study starters</summary>
+            <p>Choose a starting question, then edit it in the message box. Nothing is sent until you send it and approve any cloud disclosure. Local mode searches records only; it cannot tutor.</p>
+            <div class="study-options" id="study-options" role="group" aria-label="Study starters"></div>
+            <p id="study-status" role="status"></p>
+          </details>
           <div class="composer-box">
             <textarea id="message" rows="1" maxlength="2000" placeholder="Message Sovereign…" aria-label="Message"></textarea>
             <button id="send" class="send" type="submit" aria-label="Send" title="Send (Enter)">↑</button>

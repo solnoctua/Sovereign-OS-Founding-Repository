@@ -1183,3 +1183,88 @@ def test_forget_valid_json_must_match_the_confirmed_impact_before_history_surviv
     approve(page)
     expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from openai.")
     assert STORAGE not in payload_text(server["calls"][-1])
+
+
+@pytest.mark.parametrize("label,phrase", [
+    ("Explain a concept", "Explain the intuition"),
+    ("Ask me questions", "one question at a time"),
+    ("Guide a solution", "one hint at a time"),
+    ("Practice independently", "without the solution"),
+    ("Challenge my reasoning", "look for counterexamples"),
+    ("Synthesize sources", "Do not imply that you browsed"),
+])
+def test_study_starters_are_editable_and_send_only_the_exact_approved_preview(page, server, label, phrase):
+    expect(page.locator("#count")).to_have_text("3 shown")
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    page.locator("#study-starters summary").click()
+    page.get_by_role("button", name=label, exact=True).click()
+    message = page.locator("#message")
+    expect(message).to_be_focused()
+    original = message.input_value()
+    assert phrase in original
+    selection = message.evaluate("t => t.value.slice(t.selectionStart, t.selectionEnd)")
+    assert selection.startswith("[") and selection.endswith("]")
+    assert requests == [] and server["calls"] == []
+    # Replace the selected placeholder, leaving the complete instruction visible and editable.
+    page.keyboard.insert_text("numerical integration")
+    edited = message.input_value()
+    assert edited == original.replace(selection, "numerical integration")
+    page.press("#message", "Enter")
+    card = page.locator(".msg.review")
+    expect(card).to_be_visible()
+    card.locator("summary", has_text="Exact payload").click()
+    expect(card.locator(".payload pre")).to_contain_text(edited)
+    preview = page.evaluate("activeChat().turns.at(-1).plan.outbound.messages")
+    assert server["calls"] == []
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from kimi.")
+    assert server["calls"][0]["messages"] == preview
+
+
+@pytest.mark.parametrize("draft", ["Keep my existing proof attempt.", " \n "])
+def test_study_starter_never_overwrites_an_existing_draft(page, server, draft):
+    page.fill("#message", draft)
+    page.locator("#study-starters summary").click()
+    page.get_by_role("button", name="Guide a solution", exact=True).click()
+    expect(page.locator("#message")).to_have_value(draft)
+    expect(page.locator("#message")).to_be_focused()
+    expect(page.locator("#study-status")).to_contain_text("Your draft is unchanged")
+    assert server["calls"] == []
+
+
+def test_study_starters_are_disabled_while_a_preview_is_pending(page, server):
+    page.locator("#study-starters summary").click()
+    say(page, "Explain numerical integration", "kimi")
+    expect(page.locator(".msg.review")).to_be_visible()
+    for button in page.locator("#study-options button").all():
+        expect(button).to_be_disabled()
+    expect(page.locator("#study-status")).to_contain_text("Approve or cancel")
+    page.locator(".msg.review").get_by_role("button", name="Cancel", exact=True).click()
+    expect(page.get_by_role("button", name="Guide a solution", exact=True)).to_be_enabled()
+    expect(page.locator("#message")).to_have_value("Explain numerical integration")
+    assert server["calls"] == []
+
+
+def test_study_starters_keyboard_phone_and_reload_without_persistence(page, server):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.select_option("#provider", "local")
+    summary = page.locator("#study-starters summary")
+    summary.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("button", name="Explain a concept", exact=True)).to_be_visible()
+    expect(page.locator("#study-starters")).to_contain_text("Local mode searches records only; it cannot tutor")
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Explain a concept", exact=True)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#message")).to_be_focused()
+    page.keyboard.insert_text("the trapezoidal rule")
+    assert "the trapezoidal rule" in page.input_value("#message")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    shot(page, "study-starters-phone")
+    assert server["calls"] == []
+    page.reload()
+    expect(page.locator(".empty-state")).to_be_visible()
+    expect(page.locator("#message")).to_have_value("")
+    assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
+    assert server["calls"] == []

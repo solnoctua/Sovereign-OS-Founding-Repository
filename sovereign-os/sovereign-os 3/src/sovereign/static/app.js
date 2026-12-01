@@ -435,9 +435,30 @@ function renderMarkdown(text,cite){
 }
 
 // --- Composer, pins and views ----------------------------------------------------------------------------------
+// Starters are editable user text, not a persistent mode or a hidden system instruction. They use the ordinary
+// message/preview path. Do not overwrite a draft, submit, select a provider, or change a pending approval here.
+const STUDY_STARTERS=[
+  ["Explain a concept","Help me understand [topic]. Explain the intuition, define the key terms, and work through one example. State any assumptions or uncertainty."],
+  ["Ask me questions","Help me explore [topic] through Socratic questions. Start by asking what I already understand, then ask one question at a time. Let me try before offering an answer."],
+  ["Guide a solution","Help me work through [problem]. Ask about my attempt first, then offer one hint at a time. Let me do the next step; give a full solution if I ask for it."],
+  ["Practice independently","Give me one practice problem about [topic], without the solution. Wait for my attempt, then give feedback on my reasoning. If I ask, offer a hint or the full answer."],
+  ["Challenge my reasoning","Stress-test [idea or argument]. Identify assumptions, look for counterexamples, and distinguish a demonstrated error from an alternative interpretation. Ask me to defend the weakest step."],
+  ["Synthesize sources","Help me synthesize [sources or question]. Compare the evidence available in this conversation and its approved context, separate evidence from inference, and identify gaps. Do not imply that you browsed or read sources you cannot access."]
+];
+function useStudyStarter(text){
+  const input=$("message"),status=$("study-status");
+  if(pendingTurn(activeChat())){status.textContent="Approve or cancel the pending message before choosing a starter.";return}
+  if(input.value.length){status.textContent="Your draft is unchanged. Send or clear it before choosing a starter.";input.focus();return}
+  input.value=text;autosize();input.focus();
+  const start=text.indexOf("["),end=text.indexOf("]",start);
+  input.setSelectionRange(start,end+1);
+  status.textContent="Starter added. Replace the selected topic, then review or edit the whole message. No request was sent.";
+}
 function updateComposer(){
   const pending=pendingTurn(activeChat()),id=$("provider").value,p=state.providers.find(x=>x.id===id);
   $("send").disabled=!!pending;
+  for(const b of $("study-options").querySelectorAll("button"))b.disabled=!!pending;
+  $("study-status").textContent=pending?"Approve or cancel the pending message before choosing a starter.":"";
   $("composer-note").textContent=pending?"Approve or cancel the message above first.":
     id==="local"?"Local: searches your vault. No model is called and nothing leaves this device.":
     p?.ready?`${providerName(id)}: before each message is sent you review exactly what leaves this device.`:
@@ -669,6 +690,7 @@ async function init(){
  $("composer").addEventListener("submit",e=>{e.preventDefault();send()});
  $("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
  $("message").addEventListener("input",autosize);
+ for(const [label,text] of STUDY_STARTERS)$("study-options").append(button(label,()=>useStudyStarter(text),"suggestion"));
  $("new-chat").addEventListener("click",()=>{const chat=activeChat();if(chat&&!chat.turns.length){showView("chat");$("message").focus();return}newChat()});
  $("chat-search").addEventListener("input",e=>{state.query=e.target.value.trim();drawChatList()});
  $("toggle-sidebar").addEventListener("click",e=>{e.stopPropagation();$("shell").classList.toggle("sidebar-open")});
