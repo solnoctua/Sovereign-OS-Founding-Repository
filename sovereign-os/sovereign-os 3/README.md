@@ -1,5 +1,7 @@
 # SOVEREIGN
 
+**Coordination update (after the first handoff):** the UI owner reported new user-authorized consolidation work and reopened `codex/generative-ui-model-registry`. `2ed5357` remains the previous tested snapshot, not the final head of that continuing work. Its new handoff, tests and final-head review are awaited; no UI merge or replacement of the operational application is authorized.
+
 **More life. Less interface.** A personal-first AI operating environment with durable human-controlled knowledge, replaceable models and a native engineering capability.
 
 **Current status (2026-12-01):** remote `main` is `f8457a4`; this branch includes operational candidate `d59c1c8` and its documentation reconciliation. The running local application, this candidate and the separate generative UI branch are different artifacts. See the [reconciliation report](docs/engineering/REPOSITORY-RECONCILIATION-2026-12-01.md) for exact commits, tests, review scopes, provider results and publication state.

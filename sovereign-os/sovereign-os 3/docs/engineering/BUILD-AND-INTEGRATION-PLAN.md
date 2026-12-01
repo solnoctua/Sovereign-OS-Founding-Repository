@@ -1,5 +1,7 @@
 # Sovereign — Master execution plan (build, security foundation, SB-2, Builder)
 
+**Coordination update (after the first handoff):** the UI owner reported new user-authorized consolidation work and reopened `codex/generative-ui-model-registry`. `2ed5357` remains the previous tested snapshot, not the final head of that continuing work. Its new handoff, tests and final-head review are awaited; no UI merge or replacement of the operational application is authorized.
+
 **Status:** execution plan for founder review, consolidated 2026-10-22 from the founding investigation, two independent architecture reviews (2026-10-22) and the founder's implementation directive. **Supersedes** the provisional plan proposed in PR #7 (`docs/engineering-integration-plan-20261021`), whose verified starting position, integration seams and do-not-compromise checks are carried forward below. It is not an ADR, a constitutional amendment, a security certification or blanket approval to integrate software. **Snapshot:** `main` at `eeed753311382047fb2042515a5d2d0f68e94b04` (PR #4 merged 2026-10-22); §1 records that historical starting position and §1.1 the status on 2026-11-02. Reconcile against the live branch before acting.
 
 **Authority order:** Constitution candidate (NOT RATIFIED) → founder decisions (`../FOUNDER-DECISIONS.md`) → approved ADRs → `ARCHITECTURE.md` → `ROADMAP.md` §H → this plan → bounded PRs. This document never ratifies anything.

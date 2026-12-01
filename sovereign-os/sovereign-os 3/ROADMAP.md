@@ -1,5 +1,7 @@
 # SOVEREIGN — First steps and build plan
 
+**Coordination update (after the first handoff):** the UI owner reported new user-authorized consolidation work and reopened `codex/generative-ui-model-registry`. `2ed5357` remains the previous tested snapshot, not the final head of that continuing work. Its new handoff, tests and final-head review are awaited; no UI merge or replacement of the operational application is authorized.
+
 **Working draft v0.2 · October 16, 2026 · founding review branch**
 
 **Reconciled 2026-12-01:** M0–M5 and SB-0…SB-9 preserve their founding meaning; §H is the current dependency sequence. [Repository/branch evidence](docs/engineering/REPOSITORY-RECONCILIATION-2026-12-01.md), [Builder capability matrix](docs/engineering/BUILDER-CAPABILITY-MATRIX.md), [Builder history](docs/engineering/BUILDER-HISTORY.md) and [separate UI integration](docs/engineering/GENERATIVE-UI-INTEGRATION.md) distinguish implemented candidates, verification, proposals and approval.

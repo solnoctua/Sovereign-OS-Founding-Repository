@@ -54,7 +54,8 @@
       "browser": 95,
       "node": 6
     },
-    "review": "conditional earlier review; no final-head PASS; not integrated"
+    "review": "conditional earlier review; no final-head PASS; not integrated",
+    "coordination_update": "Previous tested handoff only. Owner subsequently reported user-authorized further consolidation; new handoff/tests/exact-head review awaited. No integration or merge."
   },
   "builder_proof": {
     "C": "bfaa19e049d3b9029f414c21ef12b60b8e786ef1",

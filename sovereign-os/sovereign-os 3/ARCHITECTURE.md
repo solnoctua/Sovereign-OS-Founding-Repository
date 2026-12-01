@@ -1,5 +1,7 @@
 # SOVEREIGN — Initial Architecture
 
+**Coordination update (after the first handoff):** the UI owner reported new user-authorized consolidation work and reopened `codex/generative-ui-model-registry`. `2ed5357` remains the previous tested snapshot, not the final head of that continuing work. Its new handoff, tests and final-head review are awaited; no UI merge or replacement of the operational application is authorized.
+
 **Architecture hypothesis v0.2 · October 18, 2026 · REVIEW BRANCH, NOT RATIFIED · Revisable**
 
 **Constitutional authority:** [`CONSTITUTION.md`](CONSTITUTION.md)  

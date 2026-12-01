@@ -1,5 +1,7 @@
 # Sovereign Builder — capability matrix and implementation roadmap
 
+**Coordination update (after the first handoff):** the UI owner reported new user-authorized consolidation work and reopened `codex/generative-ui-model-registry`. `2ed5357` remains the previous tested snapshot, not the final head of that continuing work. Its new handoff, tests and final-head review are awaited; no UI merge or replacement of the operational application is authorized.
+
 **Status:** reconciliation dated 2026-12-01, based on operational candidate `d59c1c87a1f9de20cdf11f66b7a31a7ec878134f`. This document inventories existing requirements and evidence; it approves no new architecture, runtime, disclosure, expenditure or merge. [ROADMAP §H](../../ROADMAP.md) remains the master sequence, [DEVELOPMENT.md](../DEVELOPMENT.md) owns review requirements, and [Builder history](BUILDER-HISTORY.md) preserves source lineage. See the [repository reconciliation](REPOSITORY-RECONCILIATION-2026-12-01.md) for publication/remote state and the [evidence index](../reviews/evidence/2026-12-01-operational/summary.json) for attributable receipts.
 
 Builder's remit is the whole authorized engineering lifecycle: explore a problem, challenge the design, establish contracts, build useful tools and applications, verify their behavior, preserve provenance, learn from confirmed outcomes and present consequential decisions to the human. The small execution proof establishes a foundation for that remit; it does not narrow the long-term product to chat or coding.

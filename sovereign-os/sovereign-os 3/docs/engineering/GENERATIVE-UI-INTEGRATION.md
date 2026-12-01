@@ -1,5 +1,7 @@
 # Generative UI, model registry and portable artifacts — integration record
 
+**Coordination update (after the first handoff):** the UI owner reported new user-authorized consolidation work and reopened `codex/generative-ui-model-registry`. `2ed5357` remains the previous tested snapshot, not the final head of that continuing work. Its new handoff, tests and final-head review are awaited; no UI merge or replacement of the operational application is authorized.
+
 Status: separate implemented candidate, not integrated in this tree, not an approved ADR or a private-data release. Frozen 2026-12-01 at `2ed535797ad345d20ba0b9da9c0899960d8ffa4c`, branch `codex/generative-ui-model-registry`, tree `9a780cfaa9c94c64bd5a01281b7d6b6421d52e1d`. The coordinating workstream waited for the feature owner to finish before recording this state. No files in its checkout were changed by reconciliation.
 
 ## Actual scope and evidence

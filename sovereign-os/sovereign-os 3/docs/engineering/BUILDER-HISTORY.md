@@ -1,5 +1,7 @@
 # Sovereign Builder — history, source map and reconciliation
 
+**Coordination update (after the first handoff):** the UI owner reported new user-authorized consolidation work and reopened `codex/generative-ui-model-registry`. `2ed5357` remains the previous tested snapshot, not the final head of that continuing work. Its new handoff, tests and final-head review are awaited; no UI merge or replacement of the operational application is authorized.
+
 **Status:** evidence reconciliation dated 2026-12-01; not an ADR, ratification, adoption approval or new execution grant. The operational implementation assessed here is `d59c1c87a1f9de20cdf11f66b7a31a7ec878134f`. Publication and merge state are recorded separately in the [repository reconciliation](REPOSITORY-RECONCILIATION-2026-12-01.md). The [capability matrix](BUILDER-CAPABILITY-MATRIX.md) maps this history to remaining work. [DEVELOPMENT.md](../DEVELOPMENT.md) remains the sole definition of the development loop and review tiers; [ROADMAP §H](../../ROADMAP.md) owns sequencing.
 
 ## Purpose and continuity

@@ -1,5 +1,7 @@
 # Repository and architecture reconciliation — 2026-12-01
 
+**Coordination update (after the first handoff):** the UI owner reported new user-authorized consolidation work and reopened `codex/generative-ui-model-registry`. `2ed5357` remains the previous tested snapshot, not the final head of that continuing work. Its new handoff, tests and final-head review are awaited; no UI merge or replacement of the operational application is authorized.
+
 This record distinguishes source, tests, independent review, approval and deployment. It consolidates existing decisions; it does not ratify the Constitution, proposed ADRs or the Security Gate. The master sequence remains [ROADMAP §H](../../ROADMAP.md#h-consolidated-execution-sequence-updated-2026-12-01), with existing WP-0…WP-6 in the [execution plan](BUILD-AND-INTEGRATION-PLAN.md).
 
 ## Source baselines and status vocabulary
@@ -63,7 +65,7 @@ The [inventory](repository-inventory-2026-12-01.json) records related local Git 
 
 Live inspection confirmed public visibility, remote main `f8457a4`, open draft PRs #12/#27/#28, and active ruleset 25374786 with required reviews/checks plus an **always-bypass RepositoryRole actor_id 5**. Connector list/direct lookups returned no records/404 for #18–21 and #24; their historical merge/specification evidence remains in Git and documents, so their live API status is not invented. No repository permissions changed.
 
-The founder explicitly authorized committing and publishing this reconciliation through the established process on 2026-12-01. That authorizes reviewed non-sensitive source/document publication to the known repository, not a merge, new bypass, constitutional ratification or private-data disclosure. D-F still requires the agent identity `owlbuilder`; the available connector reported `solnoctua`, and the local Git HTTPS helper supplied no usable identity. Publish a draft only through the correct agent identity; preserve the prepared commits/evidence if that connection is unavailable. This is a concrete publication prerequisite, not a request to reapprove the already-authorized work.
+The founder explicitly authorized committing and publishing this reconciliation through the established process on 2026-12-01. That authorizes reviewed non-sensitive source/document publication to the known repository, not a merge, new bypass, constitutional ratification or private-data disclosure. D-F still requires the agent identity `owlbuilder`; the available connector reported `solnoctua`, and the local Git HTTPS helper supplied no usable identity. Default SSH also authenticated as `solnoctua`; it was not used to push. Publish a draft only through the correct agent identity; preserve the prepared commits/evidence if that connection is unavailable. This is a concrete publication prerequisite, not a request to reapprove the already-authorized work.
 
 ## Verification and next actions
 
