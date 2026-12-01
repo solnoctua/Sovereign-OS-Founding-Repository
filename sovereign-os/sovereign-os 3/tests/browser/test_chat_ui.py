@@ -35,10 +35,12 @@ class Gate:
     """Holds the next call at one point until the test releases it (one-shot), to order asynchronous events."""
     def __init__(self):
         self._armed, self.entered, self._release = False, threading.Event(), threading.Event()
+        self.resumed = threading.Event()
 
     def arm(self):
         self._armed = True
         self.entered.clear()
+        self.resumed.clear()
         self._release.clear()
 
     def pause(self):
@@ -46,6 +48,7 @@ class Gate:
             self._armed = False
             self.entered.set()
             assert self._release.wait(30), "gate never released"
+            self.resumed.set()
 
     def release(self):
         self._release.set()
@@ -293,8 +296,8 @@ def test_a_reply_in_flight_when_its_chain_is_forgotten_never_appears(page, serve
     card.get_by_role("button", name="Approve & send").click()
     assert gate.entered.wait(10)                                              # transmitted; the reply is held
     forget(page, "Lantern stores readings in SQLite")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator("#messages")).not_to_contain_text("Reply 2 from")     # the late reply stays discarded
     expect(page.locator("#messages")).not_to_contain_text(STORAGE)
@@ -368,8 +371,8 @@ def test_a_regeneration_completing_after_invalidation_does_not_reintroduce_conte
     card.get_by_role("button", name="Approve & send").click()
     assert gate.entered.wait(10)
     forget(page, "Lantern stores readings in SQLite")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     for gone in ("Reply 1 from", "Reply 2 from", STORAGE):
         expect(page.locator("#messages")).not_to_contain_text(gone)
@@ -386,8 +389,8 @@ def test_deleting_a_conversation_during_a_pending_reply_keeps_it_deleted(page, s
     page.once("dialog", lambda dialog: dialog.accept())
     page.locator(".chat-item").first.locator(".chat-delete").click()
     expect(page.locator(".chat-item")).to_have_count(0)
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator(".chat-item")).to_have_count(0)
     expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
@@ -404,8 +407,8 @@ def test_out_of_order_completions_land_in_their_own_conversations(page, server):
     page.click("#new-chat")
     say(page, "Harbor sync interval", "local")                               # completes first
     expect(page.locator(".msg.local")).to_contain_text("Harbor syncs every 5 minutes.")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")    # not in the conversation on screen
     page.locator(".chat-open", has_text="How does Lantern").click()
@@ -691,8 +694,8 @@ def test_f4_any_restore_drops_a_reply_still_in_flight(page, server):
     assert gate.entered.wait(10)
     restore(page, server["app"].state.vault.export())                       # a restore that deletes nothing
     expect(page.locator("#capture-status")).to_contain_text("Restored")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     page.click("button[data-view=chat]")
     expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
@@ -707,8 +710,8 @@ def test_f4_a_restore_drops_a_local_search_still_in_flight(page, server):
     assert gate.entered.wait(10)
     restore(page, server["app"].state.vault.export())
     expect(page.locator("#capture-status")).to_contain_text("Restored")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     page.click("button[data-view=chat]")
     expect(page.locator(".msg.local")).to_have_count(0)
@@ -793,8 +796,8 @@ def test_f5_a_late_local_result_cannot_bring_back_a_deleted_claim(page, server):
     say(page, "Azimuth", "local")
     assert gate.entered.wait(10)                                              # compiled while the claim existed
     delete_claim(page, EXCLUDED_CLAIM)
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator(".msg.local")).to_be_visible()
     expect(page.locator("#messages")).not_to_contain_text("EXCLUDED_LOCAL_751")
@@ -812,8 +815,8 @@ def test_f5_a_late_cloud_reply_cannot_recache_a_forgotten_excluded_record(page, 
     assert gate.entered.wait(10)
     forget(page, "SENSITIVE_EXCL_552")
     assert "SENSITIVE_EXCL_552" not in held_state(page)                      # not even in the approved preview kept
-    with page.expect_response("**/api/ask"):                                 # while the request is in flight
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from kimi.")   # kept: it never used it
     expect(page.locator("#messages")).not_to_contain_text("SENSITIVE_EXCL_552")
@@ -876,8 +879,8 @@ def test_f6_a_kept_first_message_keeps_its_title_and_a_late_reply_cannot_restore
     page.locator(".msg.review").get_by_role("button", name="Approve & send").click()
     assert gate.entered.wait(10)
     forget(page, "Lantern battery lasts about 14 days")
-    with page.expect_response("**/api/ask"):
-        gate.release()
+    gate.release()
+    assert gate.resumed.wait(10)
     page.wait_for_timeout(300)
     expect(page.locator("#chat-title")).to_have_text("Conversation cleared")
     expect(page.locator("#chat-list")).not_to_contain_text("Lantern battery")

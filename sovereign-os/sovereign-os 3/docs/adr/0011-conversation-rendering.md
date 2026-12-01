@@ -31,3 +31,7 @@ PDF parsing, encrypted documents, OCR, large papers and multi-record document/pr
 - https://markdown-it.github.io/markdown-it/ — parser options and tokens.
 - https://katex.org/docs/security — trust and resource bounds.
 - https://highlightjs.readthedocs.io/en/latest/api.html — explicit-language highlighting and DOM behavior.
+
+## Independent review repair
+
+The first independent frontend audit reproduced stale source dependencies when retrying an interrupted stream: the old response context shadowed the newly approved plan. Preparation now clears the previous partial reply/context before compiling; the new plan owns dependencies. A stream start checks forgotten IDs and scrubs excluded-only items before any delta is displayed. Regression coverage holds a retry before its start, forgets a newly selected source, and verifies suffix invalidation; streamed restore, cancellation and provider refusal are also exercised. Existing asynchronous-deletion tests wait for upstream fixture resumption because aborted fetches no longer produce browser response events.

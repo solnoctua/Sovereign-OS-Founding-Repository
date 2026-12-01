@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from test_chat_ui import browser, server, page, open_page, say, approve, expect
+from test_chat_ui import browser, server, page, open_page, say, approve, expect, forget, restore
 from sovereign import providers
 
 
@@ -29,13 +29,18 @@ def streamed(server, monkeypatch):
                 await asyncio.sleep(25)
             if "BAD-STREAM" in question:
                 raise providers.ProviderError("incomplete")
+            if "REFUSED-STREAM" in question:
+                raise providers.ProviderError("refusal")
             yield {"type": "delta", "text": "**Complete** with $x^2$."}
             yield {"type": "done", "provider": provider, "model": profile["model"], "complete": True,
                    "usage": {"input_tokens": 10, "output_tokens": 8}, "request_id": "synthetic-id", "finish_reason": "stop"}
         finally:
             cancelled.set()
 
-    monkeypatch.setattr(providers, "generate", lambda p, m, *, profile, stream: events(p, m, profile))
+    def generate(p, m, *, profile, stream):
+        server["provider_gate"].pause()
+        return events(p, m, profile)
+    monkeypatch.setattr(providers, "generate", generate)
     server["cancelled"] = cancelled
     return server
 
@@ -88,6 +93,52 @@ def test_broken_stream_never_enters_completed_history(stream_page, streamed):
     assert page.evaluate("historyBefore(activeChat(),{}).history") == []
 
 
+def test_refused_stream_discards_partial_text(stream_page):
+    say(stream_page, "REFUSED-STREAM synthetic request")
+    approve(stream_page)
+    expect(stream_page.locator("#messages")).to_contain_text("Partial text was discarded")
+    expect(stream_page.locator("#messages")).not_to_contain_text("A synthetic reply")
+    assert stream_page.evaluate("historyBefore(activeChat(),{}).history") == []
+
+
+def test_retry_tracks_new_sources_and_forget_fences_late_stream_start(stream_page, streamed):
+    page = stream_page
+    first = streamed["app"].state.vault.add("HOLD-STREAM Orbitproof original source")
+    say(page, "HOLD-STREAM Orbitproof")
+    approve(page)
+    expect(page.locator(".stream-text")).to_contain_text("synthetic reply")
+    assert "record:" + first["id"] in page.evaluate("activeChat().turns[0].used")
+    page.get_by_role("button", name="Stop generation").click()
+    second = streamed["app"].state.vault.add("HOLD-STREAM Orbitproof newly selected source")
+    page.get_by_role("button", name="Retry with fresh approval").click()
+    expect(page.locator(".msg.review")).to_be_visible()
+    assert "record:" + second["id"] in page.evaluate("activeChat().turns[0].used")
+    gate = streamed["provider_gate"]
+    gate.arm()
+    approve(page)
+    assert gate.entered.wait(5)
+    forget(page, "Orbitproof newly selected source")
+    gate.release()
+    assert gate.resumed.wait(5)
+    page.wait_for_timeout(200)
+    expect(page.locator("#messages")).to_contain_text("cleared from this conversation")
+    expect(page.locator("#messages")).not_to_contain_text("A synthetic reply")
+    assert page.evaluate("activeChat().turns.every(t=>t.status==='cleared')")
+
+
+def test_restore_aborts_stream_and_clears_partial(stream_page, streamed):
+    page = stream_page
+    say(page, "HOLD-STREAM before restore")
+    approve(page)
+    expect(page.locator(".stream-text")).to_contain_text("synthetic reply")
+    restore(page, streamed["app"].state.vault.export())
+    expect(page.locator("#capture-status")).to_contain_text("Restored")
+    assert streamed["cancelled"].wait(5)
+    page.click("button[data-view=chat]")
+    expect(page.locator("#messages")).not_to_contain_text("A synthetic reply")
+    assert page.evaluate("activeChat().turns.every(t=>t.status==='cleared')")
+
+
 def test_selector_changes_do_not_retarget_an_existing_approval(stream_page, streamed):
     page = stream_page
     say(page, "Target stays bound")
@@ -136,11 +187,11 @@ def test_text_attachment_is_preview_only_and_export_is_explicit(page, server):
     page.set_input_files("#text-file", {"name": "synthetic.md", "mimeType": "text/markdown", "buffer": b"Synthetic note: a square has four sides."})
     expect(page.locator("#note")).to_have_value(__import__('re').compile("SHA-256"))
     assert "synthetic.md" in page.input_value("#note")
-    assert len(page.request.get("/api/memories").json()) == 3
+    assert len(page.request.get("http://127.0.0.1:8765/api/memories").json()["records"]) == 3
     assert server["calls"] == []
     page.get_by_role("button", name="Conversations", exact=True).click()
     say(page, "Synthetic export example", "local")
-    expect(page.locator("#messages")).to_contain_text("Local evidence")
+    expect(page.locator("#messages")).to_contain_text("no model was called")
     page.on("dialog", lambda d: d.accept())
     with page.expect_download() as download:
         page.locator("#export-chat").click()
@@ -150,7 +201,7 @@ def test_text_attachment_is_preview_only_and_export_is_explicit(page, server):
 
 
 def test_content_security_policy_and_no_remote_runtime_assets(page):
-    response = page.request.get("/")
+    response = page.request.get("http://127.0.0.1:8765/")
     assert "script-src 'self'" in response.headers["content-security-policy"]
     assert "object-src 'none'" in response.headers["content-security-policy"]
     scripts = page.locator("script[src]").evaluate_all("nodes=>nodes.map(n=>n.src)")
