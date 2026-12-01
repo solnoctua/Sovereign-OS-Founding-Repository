@@ -1,0 +1,16 @@
+{
+  "reviewer": "Codex gpt-6.1-terra, independent reviewer session; builder model distinction not independently attested",
+  "date": "2026-12-01",
+  "subject": "Launcher managed-process identity width repair",
+  "base_commit": "8cf749a13f978c0a8653a0db4bbbf9131a77deec",
+  "head_commit": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
+  "scope": "Narrow process identity ps width repair, synthetic lifecycle regression, and local run documentation. Excludes separate UI candidate and unrelated operational baseline.",
+  "verdict": "CONDITIONAL PASS",
+  "findings": [],
+  "review_notes": [
+    "No confirmed findings in the reviewed delta. The -ww change requests wide command output without changing the existing PID, start-time, token and script checks or process signaling logic.",
+    "Independent local verification: PYTHONPATH=src python -m pytest -q tests/test_local_launch.py: 21 passed on macOS using work/venv. The genuine synthetic-child lifecycle covers long command paths, columns 80 and 240, restart, and mismatch rejections. git diff --check 8cf749a d7d77e7 passed.",
+    "The original Linux failure was reported from PR #29 run 46762735797; this review did not independently reproduce it. macOS passing does not establish the truncation hypothesis or Linux repair. A completed, non-skipped required Linux CI run on the relevant integrated head remains necessary.",
+    "No live provider, actual database, occupied application server, or process environment was inspected. Different-model independence was requested, but the builder hosted model identity cannot be independently attested. Founder acceptance and merge decisions remain separate."
+  ]
+}
