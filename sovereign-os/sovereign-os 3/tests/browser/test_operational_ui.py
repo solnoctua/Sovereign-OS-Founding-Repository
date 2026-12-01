@@ -69,7 +69,7 @@ def test_stop_closes_stream_and_excludes_partial_from_future_history(stream_page
     page = stream_page
     say(page, "HOLD-STREAM first request")
     approve(page)
-    expect(page.locator(".stream-text")).to_contain_text("synthetic reply")
+    expect(page.locator(".streaming .mixed-response")).to_contain_text("synthetic reply")
     page.get_by_role("button", name="Stop generation").click()
     expect(page.locator("#messages")).to_contain_text("incomplete reply is excluded")
     assert streamed["cancelled"].wait(5)
@@ -136,7 +136,7 @@ def test_text_attachment_is_preview_only_and_export_is_explicit(page, server):
     page.set_input_files("#text-file", {"name": "synthetic.md", "mimeType": "text/markdown", "buffer": b"Synthetic note: a square has four sides."})
     expect(page.locator("#note")).to_have_value(__import__('re').compile("SHA-256"))
     assert "synthetic.md" in page.input_value("#note")
-    assert len(page.request.get("/api/memories").json()) == 3
+    assert len(page.request.get(server["url"]+"/api/memories").json()["records"]) == 3
     assert server["calls"] == []
     page.get_by_role("button", name="Conversations", exact=True).click()
     say(page, "Synthetic export example", "local")
@@ -149,9 +149,9 @@ def test_text_attachment_is_preview_only_and_export_is_explicit(page, server):
     assert data["messages"][0]["user"] == "Synthetic export example"
 
 
-def test_content_security_policy_and_no_remote_runtime_assets(page):
-    response = page.request.get("/")
+def test_content_security_policy_and_no_remote_runtime_assets(page, server):
+    response = page.request.get(server["url"]+"/")
     assert "script-src 'self'" in response.headers["content-security-policy"]
     assert "object-src 'none'" in response.headers["content-security-policy"]
     scripts = page.locator("script[src]").evaluate_all("nodes=>nodes.map(n=>n.src)")
-    assert all(s.startswith("http://127.0.0.1:8765/") for s in scripts)
+    assert all(s.startswith(server["url"]+"/") for s in scripts)

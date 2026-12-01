@@ -253,3 +253,5 @@ dialog p{color:#95a99c;font-size:12px;line-height:1.55}
 .hljs-keyword,.hljs-selector-tag,.hljs-literal{color:#c5a9e5}.hljs-string,.hljs-attr{color:#a8cf9b}
 .hljs-number,.hljs-title,.hljs-built_in{color:#edc88d}.hljs-comment{color:#83988b;font-style:italic}
 @media(max-width:600px){.chat-header h1{flex-basis:calc(100% - 45px)}.model-picker{flex:1;max-width:none}.model-picker select{max-width:none;min-width:0}.chat-header>.text-button{font-size:10px}.attachment-picker{flex-wrap:wrap}.md-table{min-width:100%}}
+
+.chat-header{flex-wrap:wrap}.chat-header .model-toolbar{flex-basis:100%;justify-content:flex-end}.model-toolbar label{display:flex;align-items:center;gap:7px}

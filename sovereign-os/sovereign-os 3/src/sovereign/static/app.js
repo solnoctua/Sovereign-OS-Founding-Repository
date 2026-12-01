@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id);
 const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers:[],editId:null,
   chats:[],activeId:null,query:"",forgotten:new Set(),
   conversation:{max_message_chars:16000,max_request_messages:64}};
-const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude"};
+const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference"};
 const providerName=id=>PROVIDER_NAME[id]||id;
 const s=n=>n===1?"":"s";
 function setStatus(message, bad=false){const p=$("capture-status");p.textContent=message;p.style.color=bad?"#e6a9a2":"#9ebda7"}
@@ -99,7 +99,7 @@ function historyBefore(chat,turn){
 }
 function cloudRequest(chat,turn){
   const {history,trimmed,clipped}=historyBefore(chat,turn);
-  return {request:{question:turn.message,provider:turn.provider,...(turn.model?{model:turn.model}:{}),stream:!!turn.stream,source_ids:turn.pins,conversation:{history}},trimmed,clipped};
+  return {request:{question:turn.message,provider:turn.provider,...(turn.model?{model:turn.model}:{}),stream:!!turn.stream,options:turn.options||{},visuals:!!turn.visuals,source_ids:turn.pins,conversation:{history}},trimmed,clipped};
 }
 // Which vault items a turn used (included) and listed (included or excluded), as kind-qualified keys kept apart
 // from its displayed context: a record and a claim can share an id, and an earlier Forget may drop the display.
@@ -150,7 +150,7 @@ async function send(){
   // the record of what that exchange used (ADR-0008 §6.2).
   for(const t of chat.turns)if(t.replaces&&["error","interrupted"].includes(t.status))retire(t);
   chat.turns=chat.turns.filter(t=>!(t.replaces&&["error","interrupted"].includes(t.status)));
-  const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),status:"preparing"};
+  const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:!!$("visual-mode")?.checked,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),status:"preparing"};
   chat.turns.push(turn);touch(chat);
   $("message").value="";autosize();draw(chat);
   await run(chat,turn);
@@ -194,7 +194,7 @@ async function approve(chat,turn){
     }else{
       const data=await api("/api/ask",{method:"POST",body:JSON.stringify(body),signal:turn.controller.signal});
       if(!current(chat,turn,seq))return;
-      Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});
+      Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});
       remember(turn);finish(chat,turn);
     }
   }catch(e){
@@ -229,7 +229,7 @@ async function streamReply(chat,turn,seq,body,started){
           if(performance.now()-lastDraw>100){draw(chat);lastDraw=performance.now()}
         }else if(event.type==="done"){
           if(!startedEvent||event.complete!==true||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Incomplete streaming response.");
-          done=true;Object.assign(turn,{usage:event.usage,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});
+          done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});
         }else if(event.type==="error")throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
         else throw new Error("Unknown streaming event.");
       }
@@ -250,7 +250,7 @@ function cancel(chat,turn){
 }
 function regenerate(chat,turn){
   if(pendingTurn(chat))return;
-  const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,status:"preparing",replaces:turn.id};
+  const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:!!$("visual-mode")?.checked,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,status:"preparing",replaces:turn.id};
   chat.turns.push(again);draw(chat);run(chat,again);
 }
 function editLast(chat,turn){
@@ -260,6 +260,7 @@ function editLast(chat,turn){
 }
 function deleteChat(chat){
   if(!confirm("Delete this conversation from this tab? Copies already sent to a provider are outside Sovereign's control."))return;
+  SovereignModels.clearTransient();
   for(const t of chat.turns)retire(t);
   state.chats=state.chats.filter(c=>c!==chat);if(state.activeId===chat.id)state.activeId=state.chats[0]?.id||null;
   drawChatList();drawChat();
@@ -268,6 +269,7 @@ function deleteChat(chat){
 // suffix from the earliest turn that used a forgotten item is cleared, a turn that only listed one keeps its message
 // and reply but no longer shows the item, and every remaining pending review is compiled again.
 function purgeForgotten(keys,reason="forget"){
+  SovereignModels.clearTransient();
   for(const k of keys)state.forgotten.add(k);
   for(const chat of state.chats){
     const index=chat.turns.findIndex(t=>t.status!=="cleared"&&usesForgotten(t));
@@ -277,6 +279,7 @@ function purgeForgotten(keys,reason="forget"){
   invalidateReviews("Your memory changed since this preview. Review the updated context before sending.");
 }
 function clearAllConversations(reason){
+  SovereignModels.clearTransient();
   for(const chat of state.chats)if(chat.turns.some(t=>t.status!=="cleared"))invalidateFrom(chat,0,reason);
   drawChat();drawChatList();
 }
@@ -304,7 +307,7 @@ function drawChatList(){
 function drawChat(){
   const chat=activeChat();const box=$("messages");box.replaceChildren();
   $("chat-title").textContent=chat?chatTitle(chat):"New conversation";
-  if(chat?.provider){$("provider").value=chat.provider;updateModels(chat.model)}
+  if(chat?.provider&&!modelPicker?.pinned){$("provider").value=chat.provider;updateModels(chat.model)}
   if(!chat||!chat.turns.length)box.append(emptyState());
   else{const last=chat.turns[chat.turns.length-1];for(const turn of chat.turns)turn.status==="cleared"?box.append(clearedNotice(turn)):box.append(userMessage(chat,turn,turn===last),turnView(chat,turn,turn===last))}
   updateComposer();box.scrollTop=box.scrollHeight;
@@ -334,7 +337,7 @@ function turnView(chat,turn,isLast){
   if(turn.status==="sending"){
     if(local)return pendingLine("Searching your vault…");
     const wrap=el("div","msg assistant streaming");
-    wrap.append(turn.reply?el("div","stream-text",turn.reply):pendingLine(`Waiting for ${providerName(turn.provider)}…`));
+    wrap.append(turn.reply?SovereignUI.mixed(turn.reply):pendingLine(`Waiting for ${providerName(turn.provider)}…`));
     wrap.append(button("Stop generation",()=>stopGeneration(chat,turn),"secondary"));return wrap;
   }
   if(turn.status==="interrupted"){
@@ -361,7 +364,7 @@ function reviewCard(chat,turn){
   const card=el("div","msg review");card.setAttribute("role","group");card.setAttribute("aria-label",`Review before sending to ${provider}`);
   card.append(el("div","review-title",`Review what leaves this device → ${provider}${turn.model?" / "+turn.model:""}`));
   const profile=plan.target||plan.outbound?.profile||plan.profile;
-  if(profile){const details=el("details","payload");details.append(el("summary","","Request configuration"),el("pre","",JSON.stringify(profile,null,2)));card.append(details)}
+  if(profile){const details=el("details","configuration-details");details.append(el("summary","","Request configuration"),el("pre","",JSON.stringify(profile,null,2)));card.append(details)}
   if(turn.notice)card.append(el("p","notice",turn.notice));
   if(plan.disclosure.blocked)card.append(el("p","blocked",`Blocked: ${plan.disclosure.blocked.detail}`));
   else{
@@ -385,6 +388,7 @@ function reviewCard(chat,turn){
   card.append(itemsDetails(`Memory and evidence to send (${plan.included.length})`,plan.included,plan.included.length>0&&plan.included.length<=3));
   if(plan.excluded.length)card.append(itemsDetails(`Considered but not used (${plan.excluded.length})`,plan.excluded,false));
   if(plan.outbound){const d=el("details","payload");d.append(el("summary","","Exact payload"),el("pre","",plan.outbound.messages.map(m=>`[${m.role}]\n${m.content}`).join("\n\n")));card.append(d)}
+  if(plan.outbound?.request){const wire=el("details","wire-payload");wire.append(el("summary","","Exact provider body including visual instructions"),el("pre","",JSON.stringify(plan.outbound.request,null,2)));card.append(wire)}
   const actions=el("div","review-actions");const go=button("Approve & send",()=>approve(chat,turn),"primary");go.disabled=!!plan.disclosure.blocked||!ready;
   actions.append(go,button("Cancel",()=>cancel(chat,turn),"secondary"));card.append(actions);
   card.append(el("p","micro","Approving sends exactly this payload, for this message only. Sensitive items never leave this device. The provider's retention policy applies."));
@@ -403,11 +407,12 @@ function replyView(chat,turn,isLast){
     const chip=button(label,()=>openProvenance(x.type==="claim"?"claim":"record",x.id),"cite");
     chip.title=`${x.role==="approved_memory"?"Approved memory":"Evidence"}: ${x.content.length>200?x.content.slice(0,200)+"…":x.content}`;return chip;
   };
-  wrap.append(renderMarkdown(turn.reply,cite));
+  wrap.append(SovereignUI.mixed(turn.reply,cite));
   const used=turn.context?.included.length,earlier=turn.receipt?.conversation?.sent_messages||0;
   const meta=el("div","msg-meta");
   meta.append(el("span","",[providerName(turn.provider),turn.model||"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:"",
     used===undefined?"":`sent ${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}`].filter(Boolean).join(" · ")));
+  meta.append(el("span","",`Reported model: ${turn.reportedModel||"not supplied"}${turn.reportedUpstream?" · upstream: "+turn.reportedUpstream:""}`));
   if(turn.usage){meta.append(el("span","usage",`Tokens: ${turn.usage.input_tokens??"?"} in / ${turn.usage.output_tokens??"?"} out · cost unavailable`))}
   meta.append(button("Copy",e=>copy(turn.reply,e.currentTarget)));
   if(isLast){const target=$("provider").value;meta.append(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)))}
@@ -477,12 +482,14 @@ function closeSidebar(){$("shell").classList.remove("sidebar-open")}
 // deletions and restores are refused, never partly applied (ADR-0006 D-B). Any other failure, including no answer at
 // all, leaves the outcome unknown, so the tab acts as if the change happened (fail closed) before the error is shown.
 async function vaultChange(url,options,ifUnknown,validResult=()=>true){
+  SovereignModels.suspend();
   try{
     const result=await api(url,options);
     if(!validResult(result))throw new Error("The server's response could not be verified.");
     return result;
   }
   catch(e){e.unknown=!(e.status>=400&&e.status<500);if(e.unknown)ifUnknown();throw e}
+  finally{SovereignModels.resume();}
 }
 // Forget is bound to the preview's impact token. A successful reply must name exactly that plan's identities,
 // once each, with consistent counts. Syntactically valid but incomplete JSON is still an unknown outcome.
@@ -741,8 +748,9 @@ function updateModels(preferred){
   const before=preferred??select.value;select.replaceChildren();
   for(const model of provider?.models||[]){const option=el("option","",model.id);option.value=model.id;select.append(option)}
   if(!select.options.length){const option=el("option","",provider?.cloud?"Set a model in Connections":"Evidence search");option.value="";select.append(option)}
+  if(preferred && ![...select.options].some(o=>o.value===preferred)){const missing=el("option","",preferred+" (unavailable — refresh or explicitly choose another)");missing.value=preferred;select.append(missing)}
   select.value=[...select.options].some(o=>o.value===before)?before:provider?.default_model||select.options[0].value;
-  select.disabled=!provider?.cloud;
+  select.disabled=!provider?.cloud||!!modelPicker?.pinned;
 }
 function showConnections(){
   const box=$("connections-body");box.replaceChildren();
@@ -758,7 +766,7 @@ function showConnections(){
 function exportConversation(){
   const chat=activeChat();if(!chat||!chat.turns.length){alert("There is no conversation to export.");return}
   if(!confirm("Export a user-held copy? Future deletion and Forget cannot erase downloaded copies. This file is not a vault backup."))return;
-  const data={format:"sovereign.transcript.v0",scope:"user-held copy; not canonical memory or restorable backup",title:chatTitle(chat),exported_at:new Date().toISOString(),messages:chat.turns.filter(t=>t.status!=="cleared").map(t=>({id:t.id,status:t.status,user:t.message,assistant:t.reply||null,provider:t.provider,model:t.model||null,usage:t.usage||null}))};
+  const data={format:"sovereign.transcript.v0",scope:"user-held copy; not canonical memory or restorable backup",title:chatTitle(chat),exported_at:new Date().toISOString(),messages:chat.turns.filter(t=>t.status!=="cleared").map(t=>({id:t.id,status:t.status,user:t.message,assistant:t.reply||null,provider:t.provider,model:t.model||null,usage:t.usage||null,configuration:t.options||{},reported_model:t.reportedModel||null,reported_upstream:t.reportedUpstream||null,visualization_version:t.visuals?SovereignUI.version:null}))};
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
   const a=el("a");a.href=url;a.download="sovereign-conversation.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -776,3 +784,15 @@ async function loadTextAttachment(){
     setStatus("File preview only. Review the text and classification, then Save to vault. Pin it to include eligible excerpts in a separately approved request. No model was contacted.");
   }catch(e){alert(`Attachment not loaded: ${e.message}`)}finally{input.value=""}
 }
+
+// Shared registry controls; all preferences are transient and never grant egress.
+let modelPicker=null,chosenOptions={},chosenKey="";
+function modelSettings(){return chosenKey===$("provider").value+"/"+$("model").value?{...chosenOptions}:{};}
+function initModelRegistry(){
+ const toolbar=el('div','model-toolbar');const pick=button('Browse models',()=>modelPicker.open()),compare=button('Compare models',()=>{const chat=activeChat(),turn={id:'comparison-end'};const history=chat?historyBefore(chat,turn).history:[];modelPicker.compare({question:$('message').value,conversation:{history},source_ids:selectedRecords().map(r=>r.id),visuals:true});});
+ const label=el('label','micro'),check=el('input');check.type='checkbox';check.id='visual-mode';label.append(check,document.createTextNode('Interactive visuals'));
+ toolbar.append(pick,compare,label);document.querySelector('.chat-header').append(toolbar);
+ modelPicker=SovereignModels.create({getSelection:()=>$("provider").value!=="local"&&$("model").value?{provider:$("provider").value,model:$("model").value,options:modelSettings()}:null,onPin:pin=>{$("provider").disabled=pin;$("model").disabled=pin||$("provider").value==="local";},onCatalog:providers=>{state.providers=providers;const selected=$('provider').value;const before=$('model').value;$('provider').replaceChildren(...providers.map(p=>{const o=el('option','',providerName(p.id));o.value=p.id;return o;}));$('provider').value=selected;updateModels(before);},onSelect:value=>{chosenOptions=value.options;chosenKey=value.provider+"/"+value.model;$('provider').value=value.provider;updateModels(value.model);const chat=activeChat();if(chat){chat.provider=value.provider;chat.model=value.model;}updateComposer();$('provider').disabled=modelPicker.pinned;}});
+ $('provider').addEventListener('change',()=>{chosenOptions={};});$('model').addEventListener('change',()=>{chosenOptions={};});
+}
+window.addEventListener('DOMContentLoaded',initModelRegistry);

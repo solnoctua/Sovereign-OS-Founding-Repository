@@ -16,7 +16,8 @@ REAL_ASYNC_CLIENT = httpx.AsyncClient
 
 @pytest.fixture
 def configured(monkeypatch):
-    for provider, config in providers.PROVIDERS.items():
+    for provider in MODELS:
+        config = providers.PROVIDERS[provider]
         monkeypatch.setenv(config["model"], MODELS[provider])
         monkeypatch.setenv(config["api_key"], "synthetic-test-key")
         monkeypatch.delenv(config["models"], raising=False)
@@ -154,12 +155,12 @@ def test_kimi_current_model_omits_fixed_sampling_and_rejects_replay(client, conf
 
 def test_status_reports_configured_not_verified_and_no_secret(configured, client):
     status = client.get("/api/status").json()
-    for p in status["providers"][1:]:
+    for p in [p for p in status["providers"] if p["id"] in MODELS]:
         assert p["configured"] and p["ready"] and not p["verified"]
         assert p["status"] == "configured_unverified"
         assert p["models"][0]["capabilities"]["streaming"]
     assert "synthetic-test-key" not in json.dumps(status)
-    assert not status["providers"][-1]["models"][0]["capabilities"]["history"]
+    assert not next(p for p in status["providers"] if p["id"]=="kimi")["models"][0]["capabilities"]["history"]
 
 
 def test_missing_config_status_and_unknown_model_refuse(client, monkeypatch):
@@ -348,7 +349,7 @@ def test_provider_completion_followed_by_cleanup_failure_is_not_done(client, con
 
 
 def test_allowlist_configuration_errors_do_not_echo_values(monkeypatch, client):
-    monkeypatch.setenv("OPENAI_MODELS", "SECRET/invalid/model")
+    monkeypatch.setenv("OPENAI_MODELS", "SECRET invalid model")
     value = next(p for p in client.get("/api/status").json()["providers"] if p["id"] == "openai")
     assert value["status"] == "invalid_configuration" and not value["ready"]
     assert "SECRET" not in json.dumps(value)

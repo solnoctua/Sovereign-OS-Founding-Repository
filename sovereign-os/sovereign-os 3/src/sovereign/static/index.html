@@ -12,6 +12,9 @@
   <script defer src="/assets/vendor/texmath.js"></script>
   <script defer src="/assets/vendor/highlight.min.js"></script>
   <script defer src="/assets/render.js"></script>
+  <link rel="stylesheet" href="/assets/visuals.css" />
+  <script defer src="/assets/visuals.js"></script>
+  <script defer src="/assets/model-selector.js"></script>
   <script defer src="/ui.js"></script>
 </head>
 <body>
@@ -21,7 +24,7 @@
       <button id="new-chat" class="new-chat" type="button"><span aria-hidden="true">＋</span> New conversation</button>
       <input type="search" id="chat-search" class="chat-search" placeholder="Search conversations" aria-label="Search conversations" />
       <nav id="chat-list" class="chat-list" aria-label="Conversations"></nav>
-      <div class="side-bottom">
+      <div class="side-bottom"><a href="/playground" class="nav">Visual laboratory</a>
         <div class="side-divider"></div>
         <button class="nav active" data-view="chat" type="button"><span aria-hidden="true">✳</span> Conversations</button>
         <button class="nav" data-view="memory" type="button"><span aria-hidden="true">▤</span> Memory</button>

@@ -10,6 +10,8 @@ import asyncio
 import hashlib
 import json
 import os
+import time
+from . import registry
 import re
 from typing import AsyncIterator
 
@@ -30,6 +32,63 @@ PROVIDERS = {
     "kimi": {"name": "Kimi", "api_key": "KIMI_API_KEY", "model": "KIMI_MODEL",
              "models": "KIMI_MODELS", "transport": "chat_completions", "endpoint": "https://api.moonshot.ai/v1/chat/completions"},
 }
+PROVIDERS.update({
+ "openrouter":{"name":"OpenRouter","api_key":"OPENROUTER_API_KEY","model":"OPENROUTER_MODEL","models":"OPENROUTER_MODELS","transport":"chat_completions","endpoint":"https://openrouter.ai/api/v1/chat/completions"},
+ "ollama":{"name":"Ollama (local inference)","api_key":"SOVEREIGN_OLLAMA_ENABLED","model":"OLLAMA_MODEL","models":"OLLAMA_MODELS","transport":"chat_completions","endpoint":"http://127.0.0.1:11434/v1/chat/completions"}
+})
+CATALOG_URLS={"openai":"https://api.openai.com/v1/models", "anthropic":"https://api.anthropic.com/v1/models", "kimi":"https://api.moonshot.ai/v1/models", "openrouter":"https://openrouter.ai/api/v1/models", "ollama":"http://127.0.0.1:11434/api/tags"}
+CATALOGS={}
+CATALOG_ERRORS={}
+
+def credential_fingerprint(provider):
+    return hashlib.sha256(os.getenv(PROVIDERS[provider]["api_key"], "").encode()).hexdigest()
+
+def cached(provider):
+    c=CATALOGS.get(provider,{})
+    return c if c.get("credential")==credential_fingerprint(provider) else {}
+
+async def discover(provider):
+    """Explicit metadata-only refresh, no context or question; atomic cache replacement."""
+    if provider not in PROVIDERS: raise ValueError("Unknown provider")
+    key=os.getenv(PROVIDERS[provider]["api_key"],"")
+    if not key or (provider=="ollama" and key!="1"): raise ValueError("Connection is not configured")
+    fingerprint=credential_fingerprint(provider)
+    headers={"Authorization":f"Bearer {key}","anthropic-version":"2026-10-21"} if provider=="anthropic" else ({"Authorization":f"Bearer {key}"} if provider!="ollama" else {})
+    found={}; params={}; total=0
+    try:
+        async with asyncio.timeout(20):
+            async with httpx.AsyncClient(timeout=10,follow_redirects=False,trust_env=False) as client:
+                for page in range(10):
+                    async with client.stream("GET",CATALOG_URLS[provider],headers=headers,params=params) as response:
+                        if response.status_code!=200: raise ValueError("Catalog request failed; check connection")
+                        chunks=bytearray()
+                        async for chunk in response.aiter_bytes():
+                            total+=len(chunk)
+                            if total>4*1024*1024: raise ValueError("Catalog exceeds size limit")
+                            chunks.extend(chunk)
+                    body=json.loads(chunks)
+                    rows=body.get("models" if provider=="ollama" else "data",[])
+                    if not isinstance(rows,list): raise ValueError("Invalid catalog")
+                    for raw in rows:
+                        if not isinstance(raw,dict): raise ValueError("Invalid catalog entry")
+                        identifier=raw.get("name" if provider=="ollama" else "id")
+                        if not isinstance(identifier,str) or not registry.MODEL_ID.fullmatch(identifier): continue
+                        if provider=="ollama" and (re.search(r"[-:]cloud(?:$|:)",identifier) or raw.get("remote_host") or raw.get("remote_model")): continue
+                        found[identifier]=registry.model(provider,identifier,raw,"provider_catalog")
+                        if len(found)>2500: raise ValueError("Catalog has too many models")
+                    if not body.get("has_more"): break
+                    cursor=body.get("last_id")
+                    if not isinstance(cursor,str) or not registry.MODEL_ID.fullmatch(cursor) or cursor==params.get("after_id"): raise ValueError("Invalid catalog pagination")
+                    params={"after_id":cursor,"limit":100}
+                else: raise ValueError("Catalog pagination limit")
+        if fingerprint!=credential_fingerprint(provider): raise ValueError("Connection changed during discovery")
+        CATALOGS[provider]={"credential":fingerprint,"models":found,"fetched_at":time.time()}
+        CATALOG_ERRORS.pop(provider,None)
+        return {"provider":provider,"count":len(found),"fetched_at":CATALOGS[provider]["fetched_at"],"verified_generation":False}
+    except (ValueError,TypeError,AttributeError,httpx.HTTPError,TimeoutError):
+        CATALOG_ERRORS[provider]="Discovery failed. Existing catalog retained; retry explicitly."
+        raise ValueError(CATALOG_ERRORS[provider]) from None
+
 KIMI_MODELS = frozenset({"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"})
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 MESSAGES = {
@@ -65,28 +124,33 @@ def _configuration(provider: str):
         models.insert(0, default)
     if not default and models:
         default = models[0]
-    if len(models) > 24 or any(not MODEL_ID.fullmatch(m) for m in models):
-        raise ValueError("Model configuration must contain at most 24 valid model identifiers.")
-    if provider == "kimi" and any(m not in KIMI_MODELS for m in models):
-        raise ValueError("This Kimi adapter supports kimi-k3, kimi-k3.1-pro and kimi-k3.1-pro-highspeed only.")
+    discovered=cached(provider).get("models",{})
+    models=list(dict.fromkeys([*models,*discovered]))
+    if len(models)>2500 or any(not registry.MODEL_ID.fullmatch(m) for m in models):
+        raise ValueError("Invalid model configuration")
+    if provider=="ollama" and any(re.search(r"[-:]cloud(?:$|:)",m) for m in models):
+        raise ValueError("Cloud Ollama models are excluded from local inference")
     return config, default or None, models
 
 
-def resolve_profile(provider: str, model: str | None = None, stream: bool = False) -> dict | None:
-    """Local configuration only. No key read, no discovery call; the allowlist is explicit."""
+def resolve_profile(provider: str, model: str | None = None, stream: bool = False, options: dict | None = None, visuals: bool = False) -> dict | None:
+    """Local configuration and cached discovery only; never performs discovery or generation."""
     if provider == "local":
-        if model is not None or stream:
+        if model is not None or stream or options or visuals:
             raise ValueError("Local evidence has no model or streaming generation.")
         return None
     config, default, models = _configuration(provider)
     selected = model if model is not None else default
     if model is not None and model not in models:
         raise ValueError("Selected model is not in the configured provider allowlist.")
-    configuration = json.dumps({"default": default, "models": models}, sort_keys=True, separators=(",", ":"))
+    metadata=cached(provider).get("models",{}).get(selected) or (registry.model(provider,selected) if selected else None)
+    configuration = json.dumps({"default": default, "models": models,"selected_metadata":metadata}, sort_keys=True, separators=(",", ":"))
     return {"version": VERSION, "provider": provider, "model": selected, "transport": config["transport"],
             "endpoint": config["endpoint"], "stream": stream, "max_output_tokens": MAX_OUTPUT_TOKENS,
             "max_output_chars": MAX_OUTPUT_CHARS, "timeout_seconds": TIMEOUT_SECONDS,
+            "credential_sha256": credential_fingerprint(provider),
             "history": provider != "kimi" or selected is None,
+            "options": registry.options(provider, selected, options, metadata), "visuals": visuals, "registry_version": registry.VERSION,
             "configuration_sha256": hashlib.sha256(configuration.encode()).hexdigest()}
 
 
@@ -100,30 +164,37 @@ def available() -> list[dict]:
         except ValueError as exc:
             default, models, error = None, [], str(exc)
         # Presence only. This never verifies an account or makes a billable request.
-        has_key = bool(os.getenv(config["api_key"]))
+        has_key = (os.getenv(config["api_key"]) == "1") if provider=="ollama" else bool(os.getenv(config["api_key"]))
         ready = bool(has_key and models and not error)
         options.append({"id": provider, "name": config["name"], "cloud": True, "ready": ready,
                         "configured": ready, "verified": False, "default_model": default,
                         "status": "invalid_configuration" if error else "configured_unverified" if ready else "awaiting_credentials",
-                        "error": error, "models": [{"id": m, "ready": ready, "capabilities": {
-                            "text": True, "streaming": True, "history": provider != "kimi", "tools": False,
-                            "attachments": False}} for m in models]})
+                        "error": error or CATALOG_ERRORS.get(provider), "local_inference":provider=="ollama",
+                        "discovery": {"fetched_at":cached(provider).get("fetched_at"),"generation_verified":False},
+                        "models": [{**cached(provider).get("models",{}).get(m,registry.model(provider,m)), "ready":ready} for m in models]})
     return options
 
 
 def payload(profile: dict, messages: list[dict]) -> dict:
-    """Deterministic HTTP body exposed in the preview and bound into its token; no added prompt."""
+    """Deterministic HTTP body, including optional UI instructions, exposed and token-bound."""
+    if profile.get("visuals"):
+        from .visuals import PROMPT
+        messages=[dict(m) for m in messages]
+        messages[0]={**messages[0],"content":messages[0]["content"]+"\n\n"+PROMPT}
+    settings=profile.get("options",{})
     common = {"model": profile["model"], "stream": profile["stream"]}
     if profile["provider"] == "openai":
-        return {**common, "input": messages, "max_output_tokens": profile["max_output_tokens"], "store": False}
+        return {**common, "input": messages, "max_output_tokens": profile["max_output_tokens"], "store": False, **({"reasoning":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
     if profile["provider"] == "anthropic":
         if not messages or messages[0]["role"] != "system":
             raise ValueError("Claude requires the compiler's system message.")
         return {**common, "system": messages[0]["content"], "messages": messages[1:],
-                "max_tokens": profile["max_output_tokens"]}
+                "max_tokens": profile["max_output_tokens"], **({"output_config":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
     if not profile["history"] and any(m["role"] == "assistant" for m in messages):
         raise ValueError("Kimi K3 continuation requires a separately approved reasoning-state contract. Start a new conversation.")
-    result = {**common, "messages": messages, "max_completion_tokens": profile["max_output_tokens"], "reasoning_effort": "low"}
+    result = {**common, "messages": messages, "max_tokens" if profile["provider"]=="ollama" else "max_completion_tokens": profile["max_output_tokens"]}
+    if profile["provider"]=="kimi": result["reasoning_effort"]=settings.get("reasoning_effort","low")
+    if profile["provider"]=="openrouter": result["provider"]={"only":[settings["upstream"]],"allow_fallbacks":False,"require_parameters":True}
     if profile["stream"]:
         result["stream_options"] = {"include_usage": True}
     return result
@@ -135,8 +206,8 @@ def _integer(value):
 
 def _usage(raw: dict | None, provider: str) -> dict:
     raw = raw if isinstance(raw, dict) else {}
-    return {"input_tokens": _integer(raw.get("prompt_tokens" if provider == "kimi" else "input_tokens")),
-            "output_tokens": _integer(raw.get("completion_tokens" if provider == "kimi" else "output_tokens")),
+    return {"input_tokens": _integer(raw.get("prompt_tokens" if provider in {"kimi","openrouter","ollama"} else "input_tokens")),
+            "output_tokens": _integer(raw.get("completion_tokens" if provider in {"kimi","openrouter","ollama"} else "output_tokens")),
             "total_tokens": _integer(raw.get("total_tokens")), "cost_usd": None}
 
 
@@ -226,10 +297,19 @@ def _complete_nonstream(data: dict, provider: str):
 async def _stream_events(response, provider: str):
     usage, reason = _usage(None, provider), None
     terminal = False
+    reported_model = reported_provider = None
     async for event in _sse(response):
         if terminal:
             raise ProviderError("protocol")
-        if provider == "kimi":
+        if isinstance(event,dict):
+            identity=event.get("response") or event.get("message") or event
+            if isinstance(identity,dict) and isinstance(identity.get("model"),str) and registry.MODEL_ID.fullmatch(identity["model"]):
+                if reported_model is not None and reported_model!=identity["model"]: raise ProviderError("protocol")
+                reported_model=identity["model"]
+            if isinstance(event.get("provider"),str) and re.fullmatch(r"[A-Za-z0-9 _./:-]{1,100}",event["provider"]):
+                if reported_provider is not None and reported_provider!=event["provider"]: raise ProviderError("protocol")
+                reported_provider=event["provider"]
+        if provider in {"kimi","openrouter","ollama"}:
             if event == "[DONE]":
                 if reason != "stop":
                     raise ProviderError("incomplete")
@@ -288,13 +368,13 @@ async def _stream_events(response, provider: str):
                 break
     if not terminal:
         raise ProviderError("incomplete")
-    yield {"type": "done", "usage": usage, "finish_reason": reason, "complete": True}
+    yield {"type": "done", "usage": usage, "finish_reason": reason, "complete": True, "reported_model":reported_model, "reported_upstream":reported_provider}
 
 
 async def _execute(provider: str, messages: list[dict], profile: dict):
     # Compare immediately before egress, including allowlist/default changes. Never consult a new model silently.
     try:
-        current = resolve_profile(provider, profile.get("model"), profile.get("stream", False))
+        current = resolve_profile(provider, profile.get("model"), profile.get("stream", False), profile.get("options"), profile.get("visuals",False))
     except ValueError:
         raise ProviderError("configuration_changed") from None
     if current != profile:
@@ -306,7 +386,7 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
     headers = {"content-type": "application/json"}
     if provider == "anthropic":
         headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
-    else:
+    elif provider!="ollama":
         headers["Authorization"] = f"Bearer {key}"
     chars = 0
     try:
@@ -328,14 +408,15 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
                             else:
                                 if not chars:
                                     raise ProviderError("incomplete")
-                                yield {**event, "provider": provider, "model": profile["model"], "request_id": request_id}
+                                yield {**event, "provider": provider, "model": profile["model"], "request_id": request_id, "configuration":profile.get("options",{}), "transport":profile["transport"]}
                     else:
                         chunks = bytearray()
                         async for chunk in response.aiter_bytes():
                             if len(chunks) + len(chunk) > MAX_STREAM_BYTES:
                                 raise ProviderError("output_limit")
                             chunks.extend(chunk)
-                        text, usage, reason = _complete_nonstream(json.loads(chunks), provider)
+                        data=json.loads(chunks)
+                        text, usage, reason = _complete_nonstream(data, provider)
                         event = _delta(text)
                         if not event["text"]:
                             raise ProviderError("incomplete")
@@ -343,7 +424,9 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
                             raise ProviderError("output_limit")
                         yield event
                         yield {"type": "done", "provider": provider, "model": profile["model"], "request_id": request_id,
-                               "usage": usage, "finish_reason": reason, "complete": True}
+                               "usage": usage, "finish_reason": reason, "complete": True,
+                               "reported_model": data.get("model") if isinstance(data.get("model"),str) and registry.MODEL_ID.fullmatch(data["model"]) else None,
+                               "reported_upstream": _identifier(data.get("provider")), "configuration":profile.get("options",{})}
     except (TimeoutError, httpx.TimeoutException):
         raise ProviderError("timeout") from None
     except httpx.HTTPError:
