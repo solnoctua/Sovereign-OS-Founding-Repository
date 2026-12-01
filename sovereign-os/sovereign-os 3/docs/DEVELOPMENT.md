@@ -53,7 +53,7 @@ Every PR body, using `.github/pull_request_template.md`, states: (1) the exact g
 
 A coding agent with shell and repository write access can edit `store.py`, `context.py` or the triggers; no Python check contains it. What does:
 
-- **The GitHub ruleset on `main`.** Ruleset `25374786` "Main branch protection" is active on the default branch. It has no bypass actors and was last updated on 2026-10-27 (decision D-F). There is no legacy branch protection. This was verified through the REST API on 2026-10-27. The state before D-F, verified on 2026-10-22 (Codex audit F-10), is recorded in `docs/engineering/GITHUB-GOVERNANCE-SETUP.md`.
+- **The GitHub ruleset on `main`.** Ruleset `25374786` "Main branch protection" is active on the default branch. The historical 2026-10-27 D-F snapshot had no bypass actors. The 2026-12-01 inspection instead found an always-bypass RepositoryRole actor_id 5; the founder must reconcile the persistent exception with PR #26's explicitly one-time authorization (GITHUB-GOVERNANCE-SETUP.md). The rules below apply subject to that bypass. There is no legacy branch protection. This was verified through the REST API on 2026-10-27. The state before D-F, verified on 2026-10-22 (Codex audit F-10), is recorded in `docs/engineering/GITHUB-GOVERNANCE-SETUP.md`.
   - **Enforced:**
     - a pull request before merging, with one approving review;
     - review from `.github/CODEOWNERS`, once the file is on `main` (GitHub reads it from the target branch);
