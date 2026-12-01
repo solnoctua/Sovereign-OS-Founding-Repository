@@ -456,9 +456,24 @@ function closeSidebar(){$("shell").classList.remove("sidebar-open")}
 // A request that changes the vault (ADR-0008 §6.2). A 4xx answer is a refusal and the vault is unchanged: invalid
 // deletions and restores are refused, never partly applied (ADR-0006 D-B). Any other failure, including no answer at
 // all, leaves the outcome unknown, so the tab acts as if the change happened (fail closed) before the error is shown.
-async function vaultChange(url,options,ifUnknown){
-  try{return await api(url,options)}
+async function vaultChange(url,options,ifUnknown,validResult=()=>true){
+  try{
+    const result=await api(url,options);
+    if(!validResult(result))throw new Error("The server's response could not be verified.");
+    return result;
+  }
   catch(e){e.unknown=!(e.status>=400&&e.status<500);if(e.unknown)ifUnknown();throw e}
+}
+// Forget is bound to the preview's impact token. A successful reply must name exactly that plan's identities,
+// once each, with consistent counts. Syntactically valid but incomplete JSON is still an unknown outcome.
+function validForgetResult(plan,result){
+  const sameIds=(actual,expected)=>{
+    if(!Array.isArray(actual)||actual.length!==expected.length||!actual.every(id=>typeof id==="string"))return false;
+    const ids=new Set(actual);
+    return ids.size===expected.length&&expected.every(item=>ids.has(item.id));
+  };
+  return result?.removed===true&&sameIds(result.record_ids,plan.records)&&sameIds(result.claim_ids,plan.claims)&&
+    result.records_forgotten===plan.records.length&&result.claims_forgotten===plan.claims.length;
 }
 async function refresh(){
   const q=$("search").value.trim();
@@ -561,7 +576,7 @@ function drawRecords(){
         const rest=plan.claims_forgotten>5?`\n  …and ${plan.claims_forgotten-5} more`:"";
         if(!confirm(`Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\nThey are removed from the active vault and will not return on import or restore. In this tab's conversations, everything from the first message that used them onward is cleared. Backups and copies already sent to a provider may retain them.`))return;
         const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id)];
-        const r=await vaultChange(`/api/memories/${encodeURIComponent(record.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"));
+        const r=await vaultChange(`/api/memories/${encodeURIComponent(record.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"),result=>validForgetResult(plan,result));
         state.selected.delete(record.id);purgeForgotten([...r.record_ids.map(i=>"record:"+i),...r.claim_ids.map(i=>"claim:"+i)]);
         const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s); conversations in this tab no longer show them. Backups and provider copies are not covered.`;
         try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}).`,true);return}

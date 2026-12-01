@@ -88,12 +88,7 @@ Each mutant was injected alone into `static/app.js`, and `tests/browser/test_cha
   - the regeneration rule.
 
   Nothing else in the contract changes. The exact preview, the approval token, the conversation policy, rendering and selection are untouched. ADR-0004's single question stays byte-identical, and Benchmark 0003 is unchanged.
-- **Governance status, flagged for the founder.** ADR-0008 revision 4 reached `main` with status **PROPOSED**, and `docs/FOUNDER-DECISIONS.md` records no ratification. The merge is not a ratification, and this branch does not infer one. The minimal reconciliation is one founder-authorized change, by the founder or at their explicit instruction, that does all of the following:
-  1. records the ratification, with its date and the exact text ratified (revision 4 as merged, or revision 5 if this PR merges first), under *Approved* in `docs/FOUNDER-DECISIONS.md`;
-  2. changes ADR-0008's status line from PROPOSED to ACCEPTED;
-  3. updates the ROADMAP §H row.
-
-  Until then, the conversation contract is implemented on `main` but unratified.
+- **Governance correction (2026-12-01, independent finding F-2).** Revision 4's file retained PROPOSED text, but the founder explicitly ratified that revision in the message of [merge commit `f8457a4`](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/commit/f8457a468d820cac9d158b1accf584f85772213e), limited to the non-sensitive V0 foundation. The earlier statement that it was unratified was inaccurate. The canonical register and roadmap need to record this existing decision. Revision 5, including the additional response-validation contract, remains PROPOSED and requires its own review and founder approval. No new ratification is inferred here.
 
 ## Remaining limitations
 

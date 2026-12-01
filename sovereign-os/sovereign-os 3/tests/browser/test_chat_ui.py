@@ -1134,3 +1134,52 @@ def test_pm2_a_failed_regeneration_can_still_be_retried_or_removed_while_it_is_t
     expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from kimi.")
     expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")        # it replaced the original
     expect(page.locator(".msg.user")).to_have_count(1)
+
+
+@pytest.mark.parametrize("corruption", ["object", "null", "array", "empty_ids", "wrong_id", "duplicate_id", "wrong_count", "not_removed", "missing_claims"])
+def test_forget_valid_json_must_match_the_confirmed_impact_before_history_survives(page, server, corruption):
+    """F-1: valid JSON is not evidence that a successful mutation's result can be trusted."""
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+
+    def corrupt_success(route):
+        if route.request.method != "DELETE":
+            return route.continue_()
+        response = route.fetch()  # actually commit, then corrupt only the receipt
+        result = response.json()
+        assert response.status == 200 and result["removed"] is True
+        if corruption == "object":
+            result = {}
+        elif corruption == "null":
+            result = None
+        elif corruption == "array":
+            result = []
+        elif corruption == "empty_ids":
+            result.update(record_ids=[], claim_ids=[], records_forgotten=0, claims_forgotten=0)
+        elif corruption == "wrong_id":
+            result["record_ids"] = ["different-record"]
+        elif corruption == "duplicate_id":
+            result["record_ids"] *= 2
+            result["records_forgotten"] *= 2
+        elif corruption == "wrong_count":
+            result["records_forgotten"] = "1"
+        elif corruption == "not_removed":
+            result["removed"] = False
+        elif corruption == "missing_claims":
+            del result["claim_ids"]
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(result))
+
+    page.route("**/api/memories/*", corrupt_success)
+    page.click("button[data-view=memory]")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator(".record", has_text=STORAGE).get_by_role("button", name="Forget", exact=True).click()
+    expect(page.locator("#capture-status")).to_contain_text("outcome is unknown")
+    expect(page.locator("#capture-status")).to_contain_text("response could not be verified")
+    assert server["storage"]["id"] not in {r["id"] for r in server["app"].state.vault.export()["records"]}
+    page.unroute("**/api/memories/*")
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.cleared")).to_be_visible()
+    assert STORAGE not in held_state(page)
+    say(page, "Continue.", "openai")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from openai.")
+    assert STORAGE not in payload_text(server["calls"][-1])
