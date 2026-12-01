@@ -80,3 +80,7 @@ Claude Code sessions acted as `solnoctua`, the founder's own account, which was 
 Fresh connector inspection confirmed public visibility, `main` at `f8457a4`, the required review/check rules and the persistent always-bypass RepositoryRole actor_id 5. This session's connector identifies as `solnoctua`; the local HTTPS helper supplied no usable agent identity. A read-only default SSH authentication check also identified `solnoctua`, so it is not an alternative agent publication path. The historical “done” entries above are not proof that this session uses `owlbuilder`.
 
 The founder has authorized committing/publishing this reconciliation through the established process. Prepare reviewed commits and a draft PR, then publish as `owlbuilder`; do not substitute founder credentials or treat Git author metadata as authenticated identity. No settings change, new bypass or merge is authorized. [Current inventory and report](REPOSITORY-RECONCILIATION-2026-12-01.md).
+
+### Subsequent founder instruction
+
+On 2026-12-01 the founder explicitly authorized using `solnoctua` temporarily to publish this workstream, and prohibited final merges. This is a session-scoped publication exception to D-F, not a new default identity, settings change, CI/review waiver or permission to use the ruleset bypass for a merge. Founder-authored PR approval limitations remain unresolved before any future merge. The earlier identity block is resolved for this publication only. No setting or bypass was changed or exercised to merge.

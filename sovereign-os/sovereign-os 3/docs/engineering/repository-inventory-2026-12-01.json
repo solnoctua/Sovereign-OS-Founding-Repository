@@ -13,7 +13,7 @@
       "store": "store-15",
       "label": "sovereign",
       "date_group": "2026-12-01",
-      "head": "2ed535797ad345d20ba0b9da9c0899960d8ffa4c",
+      "head": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
       "branch": "codex/generative-ui-model-registry",
       "dirty_paths": [],
       "note": "Read-only inspection; no reset, cleanup or merge."
@@ -157,32 +157,24 @@
       "store": "store-15",
       "label": "reconciliation-final",
       "date_group": "2026-12-01",
-      "head": "62c2c813e1d05e6a1559f20d385d22319db27736",
+      "head": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
       "branch": "codex/repository-reconciliation-20261201",
       "dirty_paths": [
         " M README.md",
         " M \"sovereign-os/sovereign-os 3/ARCHITECTURE.md\"",
         " M \"sovereign-os/sovereign-os 3/README.md\"",
         " M \"sovereign-os/sovereign-os 3/ROADMAP.md\"",
-        " M \"sovereign-os/sovereign-os 3/docs/CONSTITUTIONAL-AMENDMENT-CANDIDATES.md\"",
-        " M \"sovereign-os/sovereign-os 3/docs/DEVELOPMENT.md\"",
         " M \"sovereign-os/sovereign-os 3/docs/FOUNDER-DECISIONS.md\"",
         " M \"sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md\"",
-        " M \"sovereign-os/sovereign-os 3/docs/adr/0010-provider-streaming.md\"",
-        " M \"sovereign-os/sovereign-os 3/docs/adr/0011-conversation-rendering.md\"",
-        " M \"sovereign-os/sovereign-os 3/docs/architecture/systems-registry.toml\"",
         " M \"sovereign-os/sovereign-os 3/docs/engineering/BUILD-AND-INTEGRATION-PLAN.md\"",
-        " M \"sovereign-os/sovereign-os 3/docs/engineering/BUILDER-PROOF-AMENDMENT.md\"",
-        " M \"sovereign-os/sovereign-os 3/docs/engineering/GITHUB-GOVERNANCE-SETUP.md\"",
-        " M \"sovereign-os/sovereign-os 3/docs/engineering/PROVIDER-SETUP.md\"",
-        " M \"sovereign-os/sovereign-os 3/docs/research/INTEGRATION-RESEARCH-CATALOG.md\"",
-        "?? \"sovereign-os/sovereign-os 3/docs/engineering/BUILDER-CAPABILITY-MATRIX.md\"",
-        "?? \"sovereign-os/sovereign-os 3/docs/engineering/BUILDER-HISTORY.md\"",
-        "?? \"sovereign-os/sovereign-os 3/docs/engineering/GENERATIVE-UI-INTEGRATION.md\"",
-        "?? \"sovereign-os/sovereign-os 3/docs/engineering/REPOSITORY-RECONCILIATION-2026-12-01.md\"",
-        "?? \"sovereign-os/sovereign-os 3/docs/engineering/history/\"",
-        "?? \"sovereign-os/sovereign-os 3/docs/engineering/repository-inventory-2026-12-01.json\"",
-        "?? \"sovereign-os/sovereign-os 3/docs/reviews/evidence/\""
+        " M \"sovereign-os/sovereign-os 3/docs/engineering/BUILDER-CAPABILITY-MATRIX.md\"",
+        " M \"sovereign-os/sovereign-os 3/docs/engineering/BUILDER-HISTORY.md\"",
+        " M \"sovereign-os/sovereign-os 3/docs/engineering/GENERATIVE-UI-INTEGRATION.md\"",
+        " M \"sovereign-os/sovereign-os 3/docs/engineering/REPOSITORY-RECONCILIATION-2026-12-01.md\"",
+        "?? \"sovereign-os/sovereign-os 3/docs/reviews/2026-12-01-launcher-identity-findings.json\"",
+        "?? \"sovereign-os/sovereign-os 3/docs/reviews/2026-12-01-launcher-identity-review.md\"",
+        "?? \"sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-01-operational/ui-handoff.json\"",
+        "?? \"sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-01-operational/ui/\""
       ],
       "note": "Reconciliation authoring state; final tip is recorded in publication handoff."
     },
@@ -2391,13 +2383,7 @@
             "branch_only_commits": 9
           },
           "commits_not_in_cached_remote_refs": [
-            "07aee7d7916af55fc0b6def94cb234472cb21cba",
-            "a412d9371eb47e1c2d4c716959ec25c171db33e8",
-            "901587e7898a220cbc4d6892faf695e2f59dfe71",
-            "1c85cdb00e4781e9ab41af3cce12f3d3dfafc2b0",
-            "5ce4bdfc8cda724ebb0f4a98cbb278c14ad27cb9",
-            "f945c27702ed320049d18adec86ca7c894dc9207",
-            "88bef2b2d962fd0557ab1564e9a38da34154b76d"
+            "07aee7d7916af55fc0b6def94cb234472cb21cba"
           ],
           "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
         },
@@ -2410,13 +2396,7 @@
             "branch_only_commits": 9
           },
           "commits_not_in_cached_remote_refs": [
-            "087f44c609c2c7f28a44e69ac92c500ee061dbee",
-            "a412d9371eb47e1c2d4c716959ec25c171db33e8",
-            "901587e7898a220cbc4d6892faf695e2f59dfe71",
-            "1c85cdb00e4781e9ab41af3cce12f3d3dfafc2b0",
-            "5ce4bdfc8cda724ebb0f4a98cbb278c14ad27cb9",
-            "f945c27702ed320049d18adec86ca7c894dc9207",
-            "88bef2b2d962fd0557ab1564e9a38da34154b76d"
+            "087f44c609c2c7f28a44e69ac92c500ee061dbee"
           ],
           "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
         },
@@ -2428,34 +2408,26 @@
             "target_only_commits": 0,
             "branch_only_commits": 4
           },
-          "commits_not_in_cached_remote_refs": [
-            "f945c27702ed320049d18adec86ca7c894dc9207",
-            "88bef2b2d962fd0557ab1564e9a38da34154b76d"
-          ],
+          "commits_not_in_cached_remote_refs": [],
           "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
         },
         {
           "ref": "refs/heads/codex/generative-ui-model-registry",
-          "sha": "2ed535797ad345d20ba0b9da9c0899960d8ffa4c",
+          "sha": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
           "relation_to_remote_main": {
             "ancestor": false,
             "target_only_commits": 0,
-            "branch_only_commits": 15
+            "branch_only_commits": 26
           },
           "commits_not_in_cached_remote_refs": [
+            "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+            "87521814db6ca2774d13280ec450a40b9bf1a579",
+            "5705cba9227c1b36e01570d7865a4abe6306b779",
+            "984c9751cba182c6104dadf16ca86bb24aff19a2",
+            "d927acae7572afc0ba6ec5b415b4d7581846ecbb",
             "2ed535797ad345d20ba0b9da9c0899960d8ffa4c",
             "3ede17865c5fa500f0e4203c654e97d66a8858f2",
-            "6bf8352a1cb84db999ec035377e0a6a02039cdd8",
-            "e0ee3a13f025c63796b86220ea3ea416ea576277",
-            "8bb18b3923a91935f1b900a6981a6b26031b3080",
-            "08ead117d0ae7d104b5fadc37585b6a0d4d8c3c3",
-            "dfaf1dab6e7b494d59c4507ed7c495e004ff2df7",
-            "a412d9371eb47e1c2d4c716959ec25c171db33e8",
-            "901587e7898a220cbc4d6892faf695e2f59dfe71",
-            "1c85cdb00e4781e9ab41af3cce12f3d3dfafc2b0",
-            "5ce4bdfc8cda724ebb0f4a98cbb278c14ad27cb9",
-            "f945c27702ed320049d18adec86ca7c894dc9207",
-            "88bef2b2d962fd0557ab1564e9a38da34154b76d"
+            "6bf8352a1cb84db999ec035377e0a6a02039cdd8"
           ],
           "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
         },
@@ -2468,13 +2440,7 @@
             "branch_only_commits": 9
           },
           "commits_not_in_cached_remote_refs": [
-            "defd17c6f55f1c3d0490fb9e1e9fee4de748fe96",
-            "a412d9371eb47e1c2d4c716959ec25c171db33e8",
-            "901587e7898a220cbc4d6892faf695e2f59dfe71",
-            "1c85cdb00e4781e9ab41af3cce12f3d3dfafc2b0",
-            "5ce4bdfc8cda724ebb0f4a98cbb278c14ad27cb9",
-            "f945c27702ed320049d18adec86ca7c894dc9207",
-            "88bef2b2d962fd0557ab1564e9a38da34154b76d"
+            "defd17c6f55f1c3d0490fb9e1e9fee4de748fe96"
           ],
           "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
         },
@@ -2486,20 +2452,7 @@
             "target_only_commits": 0,
             "branch_only_commits": 14
           },
-          "commits_not_in_cached_remote_refs": [
-            "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
-            "f58e270d73c49177dfa613eafa96a10c69ee1de3",
-            "e0ee3a13f025c63796b86220ea3ea416ea576277",
-            "8bb18b3923a91935f1b900a6981a6b26031b3080",
-            "08ead117d0ae7d104b5fadc37585b6a0d4d8c3c3",
-            "dfaf1dab6e7b494d59c4507ed7c495e004ff2df7",
-            "a412d9371eb47e1c2d4c716959ec25c171db33e8",
-            "901587e7898a220cbc4d6892faf695e2f59dfe71",
-            "1c85cdb00e4781e9ab41af3cce12f3d3dfafc2b0",
-            "5ce4bdfc8cda724ebb0f4a98cbb278c14ad27cb9",
-            "f945c27702ed320049d18adec86ca7c894dc9207",
-            "88bef2b2d962fd0557ab1564e9a38da34154b76d"
-          ],
+          "commits_not_in_cached_remote_refs": [],
           "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
         },
         {
@@ -2525,13 +2478,7 @@
             "branch_only_commits": 9
           },
           "commits_not_in_cached_remote_refs": [
-            "5eeb2203b27038fcd8809bf4e565036135df44dc",
-            "a412d9371eb47e1c2d4c716959ec25c171db33e8",
-            "901587e7898a220cbc4d6892faf695e2f59dfe71",
-            "1c85cdb00e4781e9ab41af3cce12f3d3dfafc2b0",
-            "5ce4bdfc8cda724ebb0f4a98cbb278c14ad27cb9",
-            "f945c27702ed320049d18adec86ca7c894dc9207",
-            "88bef2b2d962fd0557ab1564e9a38da34154b76d"
+            "5eeb2203b27038fcd8809bf4e565036135df44dc"
           ],
           "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
         },
@@ -2550,27 +2497,13 @@
         },
         {
           "ref": "refs/heads/codex/repository-reconciliation-20261201",
-          "sha": "62c2c813e1d05e6a1559f20d385d22319db27736",
+          "sha": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
           "relation_to_remote_main": {
             "ancestor": false,
             "target_only_commits": 0,
-            "branch_only_commits": 15
+            "branch_only_commits": 21
           },
-          "commits_not_in_cached_remote_refs": [
-            "62c2c813e1d05e6a1559f20d385d22319db27736",
-            "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
-            "f58e270d73c49177dfa613eafa96a10c69ee1de3",
-            "e0ee3a13f025c63796b86220ea3ea416ea576277",
-            "8bb18b3923a91935f1b900a6981a6b26031b3080",
-            "08ead117d0ae7d104b5fadc37585b6a0d4d8c3c3",
-            "dfaf1dab6e7b494d59c4507ed7c495e004ff2df7",
-            "a412d9371eb47e1c2d4c716959ec25c171db33e8",
-            "901587e7898a220cbc4d6892faf695e2f59dfe71",
-            "1c85cdb00e4781e9ab41af3cce12f3d3dfafc2b0",
-            "5ce4bdfc8cda724ebb0f4a98cbb278c14ad27cb9",
-            "f945c27702ed320049d18adec86ca7c894dc9207",
-            "88bef2b2d962fd0557ab1564e9a38da34154b76d"
-          ],
+          "commits_not_in_cached_remote_refs": [],
           "remote_tracking_freshness": "Fetched 2026-12-01 in current operational store"
         },
         {
@@ -2618,6 +2551,15 @@
             "ancestor": true,
             "target_only_commits": 68,
             "branch_only_commits": 0
+          }
+        },
+        {
+          "ref": "refs/remotes/origin/codex/repository-reconciliation-20261201",
+          "sha": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
+          "relation_to_remote_main": {
+            "ancestor": false,
+            "target_only_commits": 0,
+            "branch_only_commits": 21
           }
         },
         {
@@ -2867,22 +2809,30 @@
     },
     {
       "branch": "codex/generative-ui-model-registry",
-      "sha": "2ed535797ad345d20ba0b9da9c0899960d8ffa4c",
+      "sha": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
       "relative_to_main": {
         "ancestor": false,
         "target_only_commits": 0,
-        "branch_only_commits": 15
+        "branch_only_commits": 26
       },
       "relative_to_operational": {
         "ancestor": false,
-        "target_only_commits": 2,
-        "branch_only_commits": 3
+        "target_only_commits": 0,
+        "branch_only_commits": 12
       },
       "patch_equivalent_to_operational": [],
       "patch_not_equivalent_to_operational": [
         "6bf8352a1cb84db999ec035377e0a6a02039cdd8",
         "3ede17865c5fa500f0e4203c654e97d66a8858f2",
-        "2ed535797ad345d20ba0b9da9c0899960d8ffa4c"
+        "2ed535797ad345d20ba0b9da9c0899960d8ffa4c",
+        "62c2c813e1d05e6a1559f20d385d22319db27736",
+        "58aa2c3a9664de827820b199d2089358b0f1267c",
+        "390cb5376603e11e6d9313ab569e3d62d528c237",
+        "2cf2dc1d7d43ce1f424a6d784a55675a536da3d7",
+        "d927acae7572afc0ba6ec5b415b4d7581846ecbb",
+        "5705cba9227c1b36e01570d7865a4abe6306b779",
+        "87521814db6ca2774d13280ec450a40b9bf1a579",
+        "b8d3ddcdc5e945d7852ba71a9fe674570e918571"
       ]
     },
     {
@@ -2977,20 +2927,26 @@
     },
     {
       "branch": "codex/repository-reconciliation-20261201",
-      "sha": "62c2c813e1d05e6a1559f20d385d22319db27736",
+      "sha": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
       "relative_to_main": {
         "ancestor": false,
         "target_only_commits": 0,
-        "branch_only_commits": 15
+        "branch_only_commits": 21
       },
       "relative_to_operational": {
         "ancestor": false,
         "target_only_commits": 0,
-        "branch_only_commits": 1
+        "branch_only_commits": 7
       },
       "patch_equivalent_to_operational": [],
       "patch_not_equivalent_to_operational": [
-        "62c2c813e1d05e6a1559f20d385d22319db27736"
+        "62c2c813e1d05e6a1559f20d385d22319db27736",
+        "58aa2c3a9664de827820b199d2089358b0f1267c",
+        "390cb5376603e11e6d9313ab569e3d62d528c237",
+        "2cf2dc1d7d43ce1f424a6d784a55675a536da3d7",
+        "2215badd068425cb246b8f5ba25edf90ecb3a1d1",
+        "8cf749a13f978c0a8653a0db4bbbf9131a77deec",
+        "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe"
       ]
     },
     {
@@ -3072,6 +3028,30 @@
       },
       "patch_equivalent_to_operational": [],
       "patch_not_equivalent_to_operational": []
+    },
+    {
+      "branch": "origin/codex/repository-reconciliation-20261201",
+      "sha": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
+      "relative_to_main": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 21
+      },
+      "relative_to_operational": {
+        "ancestor": false,
+        "target_only_commits": 0,
+        "branch_only_commits": 7
+      },
+      "patch_equivalent_to_operational": [],
+      "patch_not_equivalent_to_operational": [
+        "62c2c813e1d05e6a1559f20d385d22319db27736",
+        "58aa2c3a9664de827820b199d2089358b0f1267c",
+        "390cb5376603e11e6d9313ab569e3d62d528c237",
+        "2cf2dc1d7d43ce1f424a6d784a55675a536da3d7",
+        "2215badd068425cb246b8f5ba25edf90ecb3a1d1",
+        "8cf749a13f978c0a8653a0db4bbbf9131a77deec",
+        "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe"
+      ]
     },
     {
       "branch": "origin/docs/builder1-spec",
