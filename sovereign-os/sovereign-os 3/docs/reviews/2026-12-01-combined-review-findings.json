@@ -1,0 +1,16 @@
+{
+  "reviewer": "Codex gpt-6.1-terra, independent reviewer session; builder model distinction not independently attested",
+  "date": "2026-12-01",
+  "subject": "Combined UI and reconciliation candidate integration",
+  "base_commit": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+  "head_commit": "e55d378307ac4988b623e31f2b415bad78c43ed0",
+  "scope": "Integration delta over independently reviewed UI final head, with second parent 575eadb501f6a9b8b219e30a678b712a2cb4260f. Later eb915ea documentation fix is not in this head.",
+  "verdict": "CONDITIONAL PASS",
+  "findings": [],
+  "review_notes": [
+    "No additional confirmed executable integration finding. This candidate inherits open documentation finding final-docs-findings.json F-1 from parent 575eadb; correction eb915ea was separately accepted and must be incorporated and reviewed on its resulting head.",
+    "All 20 UI source hashes from the prior reviewer record independently matched 8752181, b8d3ddc and e55d378. Builder implementation directory and tests/test_builder_execution.py are byte-identical to parent 575eadb. Compared with b8d3ddc the only executable change is the previously reviewed launcher -ww repair and corresponding tests.",
+    "Independent synthetic local run: PYTHONPATH=src python -m pytest -q tests/test_local_launch.py tests/test_systems_registry.py tests/test_policy_invariants.py: 40 passed. git diff --check b8d3ddc e55d378 passed. Full combined suite was running separately and was not independently observed here.",
+    "This conditional result is not approval of a later documentation merge, founder acceptance, final merge, sensitive-data use or replacing the running application. No paid calls, live database or occupied application server were accessed; different-model separation cannot be independently attested."
+  ]
+}

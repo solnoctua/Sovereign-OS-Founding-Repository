@@ -1,6 +1,6 @@
 # Repository and architecture reconciliation — 2026-12-01
 
-**Final UI handoff (2026-12-01):** the owner completed `codex/generative-ui-model-registry` at `b8d3ddc`, with independently reviewed source `8752181` and an exact-head evidence-only successor attestation. It joins core `2cf2dc1` locally and preserves `f58e270`/`d59c1c8`. Later core governance and launcher changes require a separately reviewed combined candidate. No final merge or replacement of the running application is authorized.
+**Combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Subsequent changes are documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
 
 This record distinguishes source, tests, independent review, approval and deployment. It consolidates existing decisions; it does not ratify the Constitution, proposed ADRs or the Security Gate. The master sequence remains [ROADMAP §H](../../ROADMAP.md#h-consolidated-execution-sequence-updated-2026-12-01), with existing WP-0…WP-6 in the [execution plan](BUILD-AND-INTEGRATION-PLAN.md).
 
@@ -11,7 +11,7 @@ This record distinguishes source, tests, independent review, approval and deploy
 | Remote `main` | `f8457a468d820cac9d158b1accf584f85772213e`, PR #26 merged; this does not contain the later local operational increment |
 | Operational candidate | `codex/operational-integration`, `d59c1c87a1f9de20cdf11f66b7a31a7ec878134f`; running local build at port 8765; tested and independently reviewed, not founder-accepted or merged |
 | Reconciliation branch | `codex/repository-reconciliation-20261201`, based on `d59c1c8`; canonical documentation, historical recovery, vendor whitespace normalization and launcher identity repair `d7d77e7`; published as draft PR #29, with final status in the handoff |
-| Separate UI candidate | `codex/generative-ui-model-registry`, `b8d3ddcdc5e945d7852ba71a9fe674570e918571`; completed separate preview on port 8766; local core `2cf2dc1` join, exact-head conditional synthetic acceptance; later core join pending |
+| Separate UI candidate | `codex/generative-ui-model-registry`, `b8d3ddcdc5e945d7852ba71a9fe674570e918571`; completed separate preview on port 8766; local core `2cf2dc1` join, exact-head conditional synthetic acceptance; later core join included in this branch with separate evidence |
 | Historical Builder 1 proposal | `docs/builder1-spec`, `11affa3c0d58ea288af9d3fcd9366981c0a61626`; specification/benchmark-freeze tooling, not the planned compiler |
 | Separate upstream Symphony repair | `a0030ed1c585ae6f1ebde332c4324806fa62b01f` over `be10a1b79df723d6d7612b5651c8522704dafb2e`; tested and independently reviewed narrow patch, not adopted into Sovereign |
 
@@ -77,3 +77,7 @@ Next steps are governed work packages, not a new master plan: publish/review thi
 ## Linux CI repair after draft publication
 
 The first PR #29 Linux run failed real-child managed identity after readiness (1,039 passed, two skipped, one failed); the separate adversarial job passed. Repair `d7d77e7` requests unlimited `ps` command width and strengthens the real lifecycle regression with long paths, widths 80/240 and mismatched identity rejection. Independent macOS review ran all 21 lifecycle tests and found no confirmed defect. Both required Linux jobs then executed and passed in [run 46764508449](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/actions/runs/46764508449): 1,041 full-suite tests, two browser-module skips, plus adversarial checks, compile and whitespace gates. No check was weakened; no running application was restarted. See [machine-readable CI evidence](../reviews/evidence/2026-12-01-operational/launcher-ci.json). Original process output was not logged, so the width mechanism is inferred; the regression outcome is observed.
+
+## Completed combined candidate
+
+The separate workstream finished before reconciliation concluded. Parent-owned branch `codex/reconciled-ui-candidate-20261201` joins owner `b8d3ddc` with core `229fce5`; no protected branch or running service changed. The earlier “later core join included in this branch with separate evidence” statements above describe the owner handoff, not this successor. See the [combined candidate record](COMBINED-CANDIDATE-2026-12-01.md) for exact source, tests, review, publication and inventory delta.
