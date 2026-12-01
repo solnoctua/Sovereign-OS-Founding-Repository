@@ -32,3 +32,10 @@ Catalog metadata can be wrong or stale. Account availability does not establish 
 Conversation history/favorites/task assignments/control state remain tab-only; no durable model preference store was added. Cross-tab/API Forget synchronization is not newly implemented. Provider copies and user-exported transcripts cannot be erased by local Forget. The inherited Kimi continuation restriction remains until full reasoning-state replay has a separate approved disclosure contract. There is no automatic agent execution, quality-based routing, MCP tool access or arbitrary artifact DOM.
 
 No live API credential was available in this environment. All automated model streams/catalogs used synthetic doubles. Live generation reliability, cost and latency remain unmeasured.
+
+
+## Consolidation review response — artifact listener cleanup
+
+Independent reviewer `/root/consolidation_review` reproduced a P2 resource-retention defect at source `5705cba`: manual termination or replacement removed the sandbox iframe but retained its window message listener and captured code/frame/token until page unload. Builder reproduced the exact reviewer test (one failure, listener count 1 instead of 0). No sandbox escape was demonstrated.
+
+The repair makes `stopWorker` own frame, timer and listener cleanup for every exit path. The regression instruments message listeners and verifies replacement retains exactly one active listener, then manual stop, execution deadline, valid completion, invalid output and pagehide each leave none. No sandbox permission, network policy, source authority or execution capability is expanded. Independent verification is recorded in the new reviewer-owned consolidation evidence, separate from this builder response.

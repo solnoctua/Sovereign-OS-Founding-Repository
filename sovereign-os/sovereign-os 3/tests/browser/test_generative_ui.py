@@ -217,3 +217,36 @@ def test_comparison_refusal_discards_partial_text(stream_page,streamed):
     expect(column).to_contain_text('Partial text was discarded')
     expect(column).not_to_contain_text('A synthetic reply')
     assert page.evaluate('state.chats.every(c=>c.turns.length===0)')
+
+
+def test_artifact_cleanup_covers_stop_replacement_deadline_and_completion(lab):
+    lab.evaluate('''() => {
+      window.activeArtifactListeners=new Set();
+      const add=window.addEventListener.bind(window),remove=window.removeEventListener.bind(window);
+      window.addEventListener=(type,handler,...args)=>{if(type==='message')activeArtifactListeners.add(handler);return add(type,handler,...args)};
+      window.removeEventListener=(type,handler,...args)=>{if(type==='message')activeArtifactListeners.delete(handler);return remove(type,handler,...args)};
+    }''')
+    code=lab.get_by_label('Artifact source code')
+    run=lab.get_by_role('button',name='Run inspected code locally')
+    code.fill('while(true){}')
+    run.click();run.click()
+    assert lab.evaluate('activeArtifactListeners.size')==1
+    lab.get_by_role('button',name='Terminate',exact=True).click()
+    assert lab.evaluate('activeArtifactListeners.size')==0
+    assert lab.locator('iframe').count()==0
+    run.click()
+    expect(lab.locator('#artifact-status')).to_contain_text('deadline',timeout=10000)
+    assert lab.evaluate('activeArtifactListeners.size')==0
+    code.fill('return {version:"sovereign.ui.v1",blocks:[]}')
+    run.click()
+    expect(lab.locator('#artifact-status')).to_contain_text('Complete',timeout=10000)
+    assert lab.evaluate('activeArtifactListeners.size')==0
+    code.fill('return {invalid:true}')
+    run.click()
+    expect(lab.locator('#artifact-status')).to_contain_text('Invalid',timeout=10000)
+    assert lab.evaluate('activeArtifactListeners.size')==0
+    code.fill('while(true){}')
+    run.click()
+    lab.evaluate('window.dispatchEvent(new Event("pagehide"))')
+    assert lab.evaluate('activeArtifactListeners.size')==0
+    assert lab.locator('iframe').count()==0
