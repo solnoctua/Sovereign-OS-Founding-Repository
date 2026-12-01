@@ -58,6 +58,6 @@ The roadmap retains secure phone capture/sync, local generative inference, cogni
 
 ## Repository governance
 
-This is the canonical active project; obsolete founding v0.1 files remain in Git at `37553c0`, not as live authority. The repository is public. The founder authorized publishing this reconciliation through the established process: agents use `owlbuilder`; founder `solnoctua` approves and merges. The available founder-account connection is not an agent publication credential. No automatic merge, bypass change, private-data publication or constitutional ratification is authorized.
+This is the canonical active project; obsolete founding v0.1 files remain in Git at `37553c0`, not as live authority. The repository is public. The founder authorized publishing this reconciliation through the established process: agents use `owlbuilder`; founder `solnoctua` approves and merges. For this workstream only, the founder subsequently authorized temporary publication as `solnoctua`; normal D-F remains the default and founder-authored PR review limitations remain unresolved. No automatic merge, bypass change, private-data publication or constitutional ratification is authorized.
 
 Never commit API keys, credentials, runtime databases, personal records, recordings or private exports. Ignore rules do not remove already tracked data or replace a content/history check. Required tests, independent review, founder decisions and the [GitHub governance record](docs/engineering/GITHUB-GOVERNANCE-SETUP.md) remain applicable.
