@@ -205,3 +205,15 @@ def test_comparison_requires_separate_approvals_and_keeps_results_separate(strea
     assert len(streamed['calls'])==2
     assert streamed['calls'][0]['messages']==streamed['calls'][1]['messages']
     assert page.evaluate('state.chats.every(c=>c.turns.length===0)')
+
+
+def test_comparison_refusal_discards_partial_text(stream_page,streamed):
+    page=stream_page
+    page.get_by_role('button',name='Compare models',exact=True).click()
+    page.get_by_label('Comparison question').fill('REFUSED-STREAM synthetic comparison')
+    column=page.locator('.comparison-grid > section').first
+    column.get_by_role('button',name='Preview this target').click()
+    column.get_by_role('button',name='Approve & send to openai').click()
+    expect(column).to_contain_text('Partial text was discarded')
+    expect(column).not_to_contain_text('A synthetic reply')
+    assert page.evaluate('state.chats.every(c=>c.turns.length===0)')

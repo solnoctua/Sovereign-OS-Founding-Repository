@@ -1,6 +1,6 @@
 # Generative UI and model registry — implementation guide
 
-Status: isolated integration candidate on `codex/generative-ui-model-registry`, based on `e0ee3a1`. ADR-0012 is proposed. No merge, deployment or Security Gate approval is implied.
+Status: isolated integration candidate on `codex/generative-ui-model-registry`, based on `e0ee3a1`, with core security repair `d59c1c8` incorporated as `3ede178`. ADR-0012 is proposed. No merge, deployment or Security Gate approval is implied.
 
 ## Test the application
 
