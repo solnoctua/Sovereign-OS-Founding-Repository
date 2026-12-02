@@ -197,6 +197,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def status():
         # `conversation`: the bounds a client must respect when it sends earlier turns (ADR-0008); nothing is stored.
         return {"mode": "prototype", "local": True, "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
+                "application_identity": context.identity.describe(),
                 "providers": providers.available(),
                 "conversation": {"policy_version": context.CONVERSATION.version,
                                  "max_message_chars": context.CONVERSATION.max_message_chars,
