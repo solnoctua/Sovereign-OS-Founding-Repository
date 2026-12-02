@@ -310,3 +310,267 @@ def test_git_resource_limits_sanitise_stderr(repo,monkeypatch):
     assert e.value.code==5
     with pytest.raises(Refused) as e:Git(repo).resolve('secret-derived-missing-revision')
     assert 'secret-derived' not in e.value.message
+
+
+@pytest.mark.parametrize('count',[17,1000])
+def test_real_thousand_definition_resolution_is_not_display_limited(repo,count):
+    (repo/'src/many.py').write_text(''.join(f'class Member{i:04d}:\n    def shared(self):\n        return 1\n\n' for i in range(count)))
+    git(repo,'add','.');git(repo,'commit','-qm','definition cardinality fixture')
+    result=compile_repo(repo,'shared()')[0]
+    a=result['package']['task']['anchors'][0]
+    assert a['target_count']==count and len(a['targets'])==8 and a['resolution']=='ambiguous'
+    assert not any(o['kind']=='symbol' for o in result['package']['obligations'])
+    validate(result,json.loads((ARCHIVE/'context-package.schema.json').read_text()))
+
+
+@pytest.mark.parametrize('count',[9,1000])
+def test_actual_finalization_bounds_full_reason_count(repo,count):
+    # Intake has <=32 anchors. Like archived F15, stress the downstream reason
+    # boundary directly; do not claim a 1000-anchor user task is admissible.
+    g=Git(repo);o=g.preflight();o['python_version']='3.12'
+    r=Reader(g,g.resolve('HEAD'));s=Selection(r,'synthetic solution',dict(PARAMETERS))
+    w=next(w for w in s.selected if w.role=='optional')
+    w.reasons=[f'anchor:F-{i}' for i in range(1,count+1)]+['terms:synthetic']
+    result=build(s,o)[0]
+    item=next(i for i in result['package']['items'] if i['source']==next(x['id'] for x in result['package']['sources'] if x['path']==w.source.path) and i['lines']==[w.first,w.last])
+    assert len(item['reasons'])==8 and item['reasons_total']==count+1
+    validate(result,json.loads((ARCHIVE/'context-package.schema.json').read_text()))
+
+
+def test_exact_window_bound_and_source_line_fidelity():
+    # Precisely 2048 UTF-8 bytes including the joining newline, then overflow.
+    a='a'*1024;b='b'*1023
+    source=Source('data.txt','a'*40,'b'*40,a+'\n'+b+'\n'+'c\n','')
+    assert source.windows[0].size==2048
+    assert source.windows[0].text==a+'\n'+b
+    assert source.windows[1].text=='c'
+    unicode=Source('data.txt','a'*40,'b'*40,'é'*1024+'\n'+'z\n','')
+    assert unicode.windows[0].size==2048 and unicode.windows[1].text=='z'
+    lines=Source('data.txt','a'*40,'b'*40,'a\rb\fc\u2028d\nlast\n','')
+    assert len(lines.lines)==2 and lines.lines[0]=='a\rb\fc\u2028d'
+
+
+def test_canonical_bound_pruning_and_exact_final_measurement(repo):
+    text='\n'.join('# synthetic solution '+str(i)+' '+'x'*170 for i in range(240))+'\n'
+    (repo/'src/large.py').write_text(text);git(repo,'add','.');git(repo,'commit','-qm','pruning boundary')
+    outputs=[]
+    for budget in (16384,16385,49152,49158):
+        g=Git(repo);o=g.preflight();o['python_version']='3.12'
+        r=Reader(g,g.resolve('HEAD'));s=Selection(r,'synthetic solution',dict(PARAMETERS,max_output_bytes=budget))
+        result,serialized,md=build(s,o)
+        canonical=dict(result);canonical.pop('observations')
+        assert len(compact(canonical).encode())<=budget-512
+        assert len(render(canonical,canonical=True).encode())<=budget-512
+        assert max(len(serialized.encode()),len(md.encode()))<=budget
+        before=result['package']
+        for git_version in ('git version 2.43.0','g'*64):
+            for kind,dirty in (('bare','none'),('work_tree','clean'),('work_tree','dirty')):
+                other=dict(o,git_version=git_version,repository_kind=kind,working_tree=dirty)
+                assert build(s,other)[0]['package']==before
+        assert result['package']['omitted']['count']>0
+        outputs.append(result)
+    assert outputs[0]['package']['usage']['items']<outputs[-1]['package']['usage']['items']
+
+
+def test_external_cli_all_failure_codes_and_empty_error_stdout(repo,tmp_path):
+    command=[sys.executable,'-m','devcontext','--repo',str(repo),'--task','solve()','--format','json']
+    def run(extra=(),env=None):
+        return subprocess.run(command+list(extra),cwd=Path.cwd(),env=env,capture_output=True)
+    assert run().returncode==0
+    for extra,code in [(['--max-items','0'],2),(['--rev','does-not-exist'],3),(['--max-items','1'],4)]:
+        result=run(extra)
+        assert result.returncode==code and result.stdout==b''
+    (repo/'src/example.py').write_text('def solve(x, token="synthetic"):\n    return x\n')
+    git(repo,'add','.');git(repo,'commit','-qm','mandatory disclosure fixture')
+    result=run();assert result.returncode==6 and result.stdout==b''
+    git(repo,'config','remote.origin.promisor','true')
+    result=run();assert result.returncode==5 and result.stdout==b''
+    git(repo,'config','--unset','remote.origin.promisor')
+    # An unexpected decoder exception from an operator-selected malformed Git
+    # executable must produce bounded code1 without traceback or content.
+    shim=tmp_path/'bin';shim.mkdir();fake=shim/'git'
+    fake.write_text('#!/bin/sh\nprintf "\\377"\n');fake.chmod(0o755)
+    env=dict(os.environ,PATH=str(shim)+':/usr/bin:/bin')
+    result=run(env=env)
+    assert result.returncode==1 and result.stdout==b''
+    assert b'Traceback' not in result.stderr and len(result.stderr)<100
+
+
+def test_forbidden_blobs_never_read_and_tree_entry_cap(repo,monkeypatch):
+    (repo/'.env').write_text('PRIVATE CONTENT NOT TO READ')
+    (repo/'private-exports').mkdir();(repo/'private-exports/note.md').write_text('DO NOT READ')
+    git(repo,'add','-f','.env','private-exports/note.md');git(repo,'commit','-qm','forbidden path fixtures')
+    excluded={git(repo,'rev-parse','HEAD:.env'),git(repo,'rev-parse','HEAD:private-exports/note.md')}
+    g=Git(repo);g.preflight();original=g.run;seen=[]
+    def traced(*args,**kwargs):
+        if args[:2]==('cat-file','blob'):seen.append(args[2])
+        return original(*args,**kwargs)
+    monkeypatch.setattr(g,'run',traced)
+    reader=Reader(g,g.resolve('HEAD'))
+    assert not excluded.intersection(seen) and reader.excluded['forbidden_path']==2
+    # The real parser must refuse a 5001-entry listing before attempting blobs.
+    raw=b''.join(f'100644 blob {"a"*40}       1\tf{i}\0'.encode() for i in range(5001))
+    monkeypatch.setattr(g,'run',lambda *a,**kw:(raw,0))
+    with pytest.raises(Refused) as e:g.tree('a'*40)
+    assert e.value.code==5
+
+
+def test_real_partial_clone_transport_is_refused_even_without_preflight(repo,tmp_path):
+    git(repo,'config','uploadpack.allowFilter','true')
+    clone=tmp_path/'partial'
+    subprocess.run(['git','clone','-q','--filter=blob:none','--no-checkout',repo.as_uri(),str(clone)],check=True,capture_output=True)
+    blob=git(repo,'rev-parse','HEAD:src/example.py')
+    g=Git(clone)
+    with pytest.raises(Refused) as e:g.preflight()
+    assert e.value.code==5
+    # Bypass only the preflight test seam, not transport controls; disable the
+    # optional version-dependent safety net to exercise protocol.allow itself.
+    g.env.pop('GIT_NO_LAZY_FETCH',None)
+    with pytest.raises(Refused):g.run('cat-file','blob',blob)
+    assert not (clone/'.git/objects'/blob[:2]/blob[2:]).exists()
+
+
+def test_minimum_git_version_and_unicode_clone_path(repo,tmp_path):
+    first=compile_repo(repo)[0]['package']
+    clone=tmp_path/'space é project'
+    subprocess.run(['git','clone','-q',str(repo),str(clone)],check=True,capture_output=True)
+    assert compile_repo(clone)[0]['package']==first
+    g=Git(repo);original=g.text
+    def old(*args,**kwargs):
+        return 'git version 2.23.9' if args==('--version',) else original(*args,**kwargs)
+    g.text=old
+    with pytest.raises(Refused) as e:g.preflight()
+    assert e.value.code==5
+
+
+def test_atomic_output_cleanup_and_invalid_task_precedes_repository(repo,tmp_path,monkeypatch,capsys):
+    taskfile=tmp_path/'invalid-task';taskfile.write_bytes(b'\xff')
+    assert main(['--repo',str(tmp_path/'not-a-repository'),'--task-file',str(taskfile)])==2
+    from devcontext import __main__ as cli
+    original=cli.os.fdopen
+    class Broken:
+        def __init__(self,f):self.f=f
+        def __enter__(self):return self
+        def write(self,text):self.f.write('partial');raise OSError('synthetic write failure')
+        def __exit__(self,*args):self.f.close()
+    monkeypatch.setattr(cli.os,'fdopen',lambda *args,**kwargs:Broken(original(*args,**kwargs)))
+    destination=tmp_path/'partial-output'
+    assert main(['--repo',str(repo),'--task','solve()','--out',str(destination)])==2
+    assert not destination.exists() and capsys.readouterr().out==''
+
+
+def test_blob_size_and_cumulative_byte_limit_without_reading_excluded_blob(repo,monkeypatch):
+    path=repo/'src/oversized.py';path.write_bytes(b'x'*262145)
+    git(repo,'add','.');git(repo,'commit','-qm','oversized blob')
+    excluded=git(repo,'rev-parse','HEAD:src/oversized.py')
+    g=Git(repo);g.preflight();original=g.run;seen=[]
+    def traced(*args,**kwargs):
+        if args[:2]==('cat-file','blob'):seen.append(args[2])
+        return original(*args,**kwargs)
+    monkeypatch.setattr(g,'run',traced)
+    reader=Reader(g,g.resolve('HEAD'))
+    assert excluded not in seen and reader.excluded['oversized']==1
+    reader.bytes=64*1024*1024
+    monkeypatch.setattr(g,'run',lambda *a,**kw:(b'x',0))
+    with pytest.raises(Refused) as e:reader.blob('f'*40)
+    assert e.value.code==5
+
+
+@pytest.mark.parametrize('task,expected',[
+    ('Improve schema migration validation and test schema version five.',{'store.py','test_schema_v5_migration.py','0006-rowid-free-canonical-tables.md'}),
+    ('Check Context Compiler invariants for disclosure token validation and adversarial history.',{'context.py','0004-governed-retrieval-context-compiler.md'}),
+    ('Inspect provenance navigation and handling of dot and parent IDs.',{'provenance.py','test_provenance.py'}),
+    ('Plan SB-2b Obsidian snapshot export.',{'OBSIDIAN-PROJECTION.md'}),
+    ('Strengthen import bounds against oversized records.',{'store.py','app.py'}),
+    ('Document the server address and loopback security requirements.',{'SECURITY-GATE.md','app.py'}),
+    ('Explain the scope of ADR-0005.',{'0005-governed-second-brain-architecture.md'}),
+])
+def test_new_labeled_lexical_cases_against_historical_source(task,expected):
+    # Newly authored regression statements; not reconstructed original AT15 or
+    # independent/held-out gold, and never evidence of productivity gain.
+    result=compile_repo(Path.cwd(),task,rev='3740119')[0]
+    paths={s['path'].rsplit('/',1)[-1] for s in result['package']['sources']}
+    assert expected<=paths
+
+
+def test_exact_49152_49158_clone_boundary_cannot_change_pruning(repo,tmp_path):
+    # Construct the historical six-byte observation difference with real source
+    # bytes, not a mocked serializer. Wide-bound outputs land exactly at the
+    # original failure sizes; default-bound runs must prune identically.
+    notes=repo/'docs/notes';notes.mkdir()
+    for i in range(10):(notes/f'solve{i}.md').write_text('# Solve\nsolve '+str(i)+' '+('y'*990)+'\n')
+    length=30000
+    def commit_body(n):
+        (repo/'src/example.py').write_text('def solve():\n    # '+('x'*n)+'\n    return 1\n')
+        git(repo,'add','.');git(repo,'commit','-qm','exact serialized byte fixture')
+    commit_body(length)
+    result,j,_=compile_repo(repo,'solve()',max_output_bytes=262144,max_items=200)
+    length+=49158-len(j.encode())
+    assert length>2048
+    commit_body(length)
+    result,j,_=compile_repo(repo,'solve()',max_output_bytes=262144,max_items=200)
+    assert len(j.encode())==49158
+    bare=tmp_path/'exact-bare.git';subprocess.run(['git','clone','--bare','-q',str(repo),str(bare)],check=True,capture_output=True)
+    other,bare_json,_=compile_repo(bare,'solve()',max_output_bytes=262144,max_items=200)
+    assert len(bare_json.encode())==49152 and result['package']==other['package']
+    normal=compile_repo(repo,'solve()')[0]
+    bare_normal=compile_repo(bare,'solve()')[0]
+    assert normal['package']==bare_normal['package']
+    assert normal['package']['omitted']['count']>0
+
+
+def test_unresolved_obligation_path_outline_and_internal_core_threshold(repo):
+    result=compile_repo(repo,'Vault.not_yet_created')[0]
+    assert result['package']['coverage']['task_obligations']==0
+    assert any(m['reason']=='unresolved' for m in result['package']['missing'])
+    result=compile_repo(repo,'src/example.py')[0]
+    path=next(o for o in result['package']['obligations'] if o['kind']=='path')
+    assert path['items']==[] and path['sources']
+    source=next(s for s in result['package']['sources'] if s['id']==path['sources'][0])
+    assert any(e[0]=='Vault.delete' for e in source['outline']['entries'])
+    g=Git(repo);g.preflight();r=Reader(g,g.resolve('HEAD'))
+    with pytest.raises(Refused) as e:Selection(r,'synthetic',dict(PARAMETERS,core_bytes=1))
+    assert e.value.code==4
+
+
+def test_ambiguous_merge_base_and_candidate_path_limit(repo):
+    root=git(repo,'rev-parse','HEAD');tree=git(repo,'rev-parse','HEAD^{tree}')
+    left=git(repo,'commit-tree',tree,'-p',root,'-m','left')
+    right=git(repo,'commit-tree',tree,'-p',root,'-m','right')
+    first=git(repo,'commit-tree',tree,'-p',left,'-p',right,'-m','first merge')
+    second=git(repo,'commit-tree',tree,'-p',right,'-p',left,'-m','second merge')
+    with pytest.raises(Refused) as e:compile_repo(repo,rev=first,candidate=second)
+    assert e.value.code==3
+    for i in range(101):(repo/f'file{i:03d}.txt').write_text('synthetic\n')
+    git(repo,'add','.');git(repo,'commit','-qm','candidate path overflow')
+    with pytest.raises(Refused) as e:compile_repo(repo,rev=root,candidate='HEAD')
+    assert e.value.code==4
+
+
+def test_invalid_record_types_and_duplicate_ids_are_unreadable_not_rewritten(repo):
+    folder=repo/'docs/reviews';folder.mkdir(parents=True)
+    (folder/'invalid-findings.json').write_text(json.dumps({'findings':[{'id':'F-1','severity':{'invented':'P1'},'confidence':'confirmed','status':'open'}]}))
+    item={'id':'F-2','severity':'P1','confidence':'confirmed','status':'open'}
+    (folder/'duplicate-findings.json').write_text(json.dumps({'findings':[item,item]}))
+    git(repo,'add','.');git(repo,'commit','-qm','invalid review metadata')
+    result=compile_repo(repo,'F-1 F-2')[0]
+    assert not result['package']['findings']
+    assert sum(m['reason']=='unreadable' for m in result['package']['missing'])==2
+
+
+def test_packed_and_loose_replace_ref_is_counted_once(repo):
+    old=git(repo,'rev-parse','HEAD')
+    (repo/'src/new.py').write_text('synthetic = 1\n');git(repo,'add','.');git(repo,'commit','-qm','new tree')
+    new=git(repo,'rev-parse','HEAD');git(repo,'replace',old,new);git(repo,'pack-refs','--all')
+    path=repo/'.git/refs/replace'/old;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(new+'\n')
+    assert Git(repo).preflight()['replace_refs_ignored']==1
+
+
+def test_external_help_names_all_arguments_parameter_limits_and_exit_codes():
+    result=subprocess.run([sys.executable,'-m','devcontext','--help'],capture_output=True,cwd=Path.cwd())
+    assert result.returncode==0 and not result.stderr
+    text=result.stdout.decode()
+    for arg in ('--task','--task-file','--repo','--rev','--candidate','--max-output-bytes','--max-items','--format','--out'):
+        assert arg in text
+    for name,value in PARAMETERS.items():assert name+'='+str(value) in text
+    for code in range(7):assert str(code)+' ' in text

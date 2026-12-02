@@ -11,6 +11,7 @@ from .common import Refused
 class Git:
     def __init__(self, repo):
         self.repo=Path(repo).resolve(); self.deadline=time.monotonic()+120
+        self.tree_cache={}; self.tree_entries=0
         self.env={k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
         self.env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
             GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='', GIT_NO_REPLACE_OBJECTS='1',
@@ -72,15 +73,15 @@ class Git:
         common=Path(self.text('rev-parse','--git-common-dir'))
         if not common.is_absolute(): common=self.repo/common
         # Only names/counts of replace refs are observations, never object content.
-        count=sum(1 for p in (common/'refs/replace').glob('*') if p.is_file())
+        replace_names={'refs/replace/'+p.name for p in (common/'refs/replace').glob('*') if p.is_file()}
         packed=common/'packed-refs'
         if packed.is_file():
             if packed.stat().st_size>8*1024*1024: raise Refused(5,'Git metadata limit reached.')
-            count+=sum(1 for line in packed.read_bytes().splitlines() if b' refs/replace/' in line)
+            replace_names.update(line.split(b' ',1)[1].decode('ascii',errors='replace') for line in packed.read_bytes().splitlines() if b' refs/replace/' in line)
         return dict(working_tree='none' if bare else 'dirty' if dirty else 'clean',
             repository_kind='bare' if bare else 'work_tree',
             git_version=re.sub(r'[^ !#-\[\]-_a-~]','?',version)[:64],
-            replace_refs_ignored=min(count,999999),preflight='passed')
+            replace_refs_ignored=min(len(replace_names),999999),preflight='passed')
 
     def resolve(self,rev):
         sha=self.text('rev-parse','--verify','--end-of-options',rev+'^{commit}')
@@ -88,6 +89,7 @@ class Git:
         return sha
 
     def tree(self,commit):
+        if commit in self.tree_cache:return self.tree_cache[commit]
         raw=self.run('ls-tree','-r','-z','-l','--full-tree',commit)[0]
         entries=[x for x in raw.split(b'\0') if x]
         if len(entries)>5000: raise Refused(5,'Tree entry limit reached.')
@@ -95,4 +97,5 @@ class Git:
         for entry in entries:
             meta,path=entry.split(b'\t',1); mode,kind,oid,size=meta.split()
             result.append((path.decode('utf-8',errors='surrogateescape'),mode.decode(),oid.decode(),None if size==b'-' else int(size)))
+        self.tree_cache[commit]=result
         return result

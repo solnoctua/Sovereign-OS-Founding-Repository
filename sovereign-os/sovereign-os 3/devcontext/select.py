@@ -18,9 +18,12 @@ class Selection:
                 try:
                     data=json.loads(s.text)
                     if not isinstance(data,dict) or not isinstance(data.get('findings'),list):raise ValueError
-                    for f in data['findings']:
-                        if isinstance(f,dict) and isinstance(f.get('id'),str):self.records.append((s,f))
-                except (ValueError,TypeError):self.absent(s.path,'unreadable')
+                    records=data['findings']
+                    required=('id','severity','confidence','status')
+                    if any(not isinstance(f,dict) or any(not isinstance(f.get(k),str) for k in required) or f.get('independent_disposition') is not None and not isinstance(f['independent_disposition'],str) for f in records):raise ValueError
+                    if len({f['id'] for f in records})!=len(records):raise ValueError
+                    self.records.extend((s,f) for f in records)
+                except (ValueError,TypeError,RecursionError,MemoryError):self.absent(s.path,'unreadable')
         self.resolve_anchors()
         self.core()
         self.anchor_obligations()

@@ -13,8 +13,9 @@ class Parser(argparse.ArgumentParser):
     def error(self,message):raise Refused(2,'Invalid command-line arguments; use --help.')
 
 def parser():
+    fixed=' Fixed parameter defaults: '+', '.join(k+'='+str(v) for k,v in PARAMETERS.items())+'. Cardinality: targets8, reasons8, findings20, conflicts20/sides16, missing64, testfiles20/names30-per-file60-total, omitted20, sourceoutline200, sourcepaths512bytes, symbols256bytes, sources512, obligations200.'
     p=Parser(description='Offline pinned Sovereign Git context. Source restriction: intentionally non-sensitive Sovereign repository content only. Not a privacy control or approval token.',
-        epilog='Limits: 5000 tree entries, 64 MiB blob bytes, 262144 bytes/blob, 30s/Git call, 120s/Git run; 32 anchors, 4 obligation targets/anchor. Exit codes: 0 produced, 1 internal, 2 arguments/task, 3 missing input, 4 mandatory evidence/bounds, 5 unsafe Git/limits, 6 disclosure. No stdout on errors.')
+        epilog='Limits: 5000 tree entries, 64 MiB blob bytes, 262144 bytes/blob, 30s/Git call, 120s/Git run; 32 anchors, 4 obligation targets/anchor. Exit codes: 0 produced, 1 internal, 2 arguments/task, 3 missing input, 4 mandatory evidence/bounds, 5 unsafe Git/limits, 6 disclosure. No stdout on errors.'+fixed)
     g=p.add_mutually_exclusive_group(required=True);g.add_argument('--task');g.add_argument('--task-file')
     p.add_argument('--repo',default='.');p.add_argument('--rev',default='HEAD');p.add_argument('--candidate')
     p.add_argument('--max-output-bytes',type=int,default=49152,help='16384–262144; default 49152')
