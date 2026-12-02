@@ -1,8 +1,8 @@
 """End-to-end browser tests of the conversation UI (ADR-0008, PROPOSED). Synthetic data only.
 
 These drive the real app in Chromium against a live server on 127.0.0.1:8765 (override with SOVEREIGN_TEST_PORT) with a mocked provider that records exactly what it receives. They need Playwright for
-Python and a Chromium build (`pip install playwright` and `playwright install chromium`); without Playwright the
-module is skipped, as in CI, so a CI pass is never evidence that these ran. Set SOVEREIGN_UI_SCREENSHOTS to a
+Python and a Chromium build (`pip install -e '.[browser]'` and `playwright install chromium`); without Playwright the
+module is skipped locally. CI installs both and rejects missing/skipped browser suites. Set SOVEREIGN_UI_SCREENSHOTS to a
 directory to also save screenshots.
 """
 import json

@@ -210,7 +210,30 @@ def build_id() -> str:
     return digest.hexdigest()
 
 
-def start(args, state: Path):
+def validate_database(state: Path):
+    # Refuse a substituted DB, including sidecars, before disrupting a working process.
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        database = state / ("NON-SENSITIVE-DEVELOPMENT.sqlite3" + suffix)
+        if database.exists() or database.is_symlink():
+            info = database.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
+                    info.st_mode & 0o077 or info.st_nlink != 1):
+                raise LaunchError("Development database and sidecars must be owner-only regular files without links.")
+
+
+def prepare_start(args, state: Path) -> tuple:
+    runtime, version = python_path(args, state), build_id()
+    validate_database(state)
+    env = child_environment(state, args.prompt_keys, args.allow_env_keys, version)
+    omitted = [p for p in PROVIDERS if any(env.get(p.upper() + suffix) for suffix in ("_MODEL", "_MODELS"))
+               and p.upper() + "_API_KEY" not in env]
+    if omitted:
+        print("Model preferences retained, but no key selected for: " + ", ".join(omitted) + ".")
+        print("This launch cannot use those providers. Select all required providers together.")
+    return runtime, version, env
+
+
+def start(args, state: Path, prepared: tuple | None = None):
     previous = read_process(state)
     if previous and is_managed(previous):
         if previous["project"] != str(PROJECT) or previous["build_id"] != build_id():
@@ -221,17 +244,9 @@ def start(args, state: Path):
         return
     if previous and process_identity(previous["pid"]):
         raise LaunchError("Saved PID belongs to a different process; refusing to start or signal it.")
-    runtime = python_path(args, state)
-    token, version = secrets.token_hex(16), build_id()
-    env = child_environment(state, args.prompt_keys, args.allow_env_keys, version)
-    # Refuse a substituted DB, including symlinks. Application creates a fresh DB under umask 077.
-    for suffix in ("", "-wal", "-shm", "-journal"):
-        database = state / ("NON-SENSITIVE-DEVELOPMENT.sqlite3" + suffix)
-        if database.exists() or database.is_symlink():
-            info = database.lstat()
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
-                    info.st_mode & 0o077 or info.st_nlink != 1):
-                raise LaunchError("Development database and sidecars must be owner-only regular files without links.")
+    runtime, version, env = prepared if prepared is not None else prepare_start(args, state)
+    token = secrets.token_hex(16)
+    validate_database(state)  # recheck after a graceful stop, before opening the database
     listener = socket.socket()
     try:
         # Reserve and pass the listening socket, avoiding a check-then-bind race.
@@ -395,14 +410,13 @@ def main(argv=None):
             elif args.command == "stop":
                 stop(state)
             else:
+                prepared = None
                 if args.command == "restart":
-                    # Validate settings before stopping; entering keys happens only when starting.
-                    config(state)
-                    python_path(args, state)
-                    selected_providers(args.prompt_keys)
-                    selected_providers(args.allow_env_keys)
+                    # Cancellation or invalid input must leave the current instance running.
+                    # Credentials stay in this process and are never written to lifecycle state.
+                    prepared = prepare_start(args, state)
                     stop(state)
-                start(args, state)
+                start(args, state, prepared)
         return 0
     except LaunchError as exc:
         print(f"Sovereign: {exc}", file=sys.stderr)

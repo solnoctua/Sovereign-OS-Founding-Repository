@@ -267,3 +267,68 @@ def test_internal_and_public_arguments_fail_closed(launch, state, capsys):
     assert launch.main(["start", "--state-dir", str(state), "--port", "0"]) == 1
     assert launch.main(["_serve", "not-a-token", "--fd", "0"]) == 1
     assert "supported application URL" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("failure", [EOFError, KeyboardInterrupt, "", "invalid key"])
+def test_restart_bad_or_cancelled_credential_keeps_running_instance(launch, state, monkeypatch, capsys, failure):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    def prompt(_):
+        if isinstance(failure, type):
+            raise failure()
+        return failure
+    monkeypatch.setattr(launch.getpass, "getpass", prompt)
+    monkeypatch.setattr(launch, "stop", lambda *_: pytest.fail("must not stop before valid credentials"))
+    monkeypatch.setattr(launch, "start", lambda *_: pytest.fail("must not launch after failed preflight"))
+    result = launch.main(["restart", "--state-dir", str(state), "--python", sys.executable,
+                          "--prompt-keys", "openai"])
+    assert result == (130 if isinstance(failure, type) else 1)
+    assert "invalid key" not in capsys.readouterr().err
+
+
+def test_restart_prepares_all_keys_once_before_stopping(launch, state, monkeypatch, capsys):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    events = []
+    def prompt(label):
+        events.append(label.split()[0].lower())
+        return "synthetic-hidden-canary"
+    def stopped(_):
+        assert events == ["openai", "anthropic", "kimi"]
+        events.append("stop")
+    def started(options, directory, prepared):
+        assert events == ["openai", "anthropic", "kimi", "stop"]
+        assert all(prepared[2][p.upper() + "_API_KEY"] == "synthetic-hidden-canary" for p in launch.PROVIDERS)
+        assert not any("synthetic-hidden-canary" in p.read_text() for p in state.iterdir())
+        events.append("start")
+    monkeypatch.setattr(launch.getpass, "getpass", prompt)
+    monkeypatch.setattr(launch, "stop", stopped)
+    monkeypatch.setattr(launch, "start", started)
+    assert launch.main(["restart", "--state-dir", str(state), "--python", sys.executable,
+                        "--prompt-keys", "openai,anthropic,kimi"]) == 0
+    assert events[-1] == "start"
+    output = capsys.readouterr()
+    assert "synthetic-hidden-canary" not in output.out + output.err
+
+
+@pytest.mark.parametrize("failure", ["unsafe_database", "missing_runtime", "mixed_selection"])
+def test_restart_preflight_failure_never_stops(launch, state, monkeypatch, tmp_path, failure):
+    options = ["restart", "--state-dir", str(state), "--python", sys.executable]
+    if failure == "unsafe_database":
+        (state / "NON-SENSITIVE-DEVELOPMENT.sqlite3").symlink_to(tmp_path / "outside")
+    elif failure == "missing_runtime":
+        options[-1] = str(tmp_path / "absent-python")
+    else:
+        options += ["--prompt-keys", "openai", "--allow-env-keys", "openai"]
+    monkeypatch.setattr(launch, "stop", lambda *_: pytest.fail("must preserve running instance"))
+    assert launch.main(options) == 1
+
+
+def test_launch_reports_preferences_without_selected_credentials(launch, state, monkeypatch, capsys):
+    launch.write_json(state / "models.json", {"OPENAI_MODEL": "model-a", "ANTHROPIC_MODEL": "model-b"})
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-canary")
+    options = args()
+    options.allow_env_keys = "openai"
+    prepared = launch.prepare_start(options, state)
+    output = capsys.readouterr().out
+    assert "no key selected for: anthropic" in output
+    assert "synthetic-canary" not in output
+    assert "ANTHROPIC_API_KEY" not in prepared[2]
