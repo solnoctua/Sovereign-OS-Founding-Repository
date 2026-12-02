@@ -269,7 +269,7 @@ def test_internal_and_public_arguments_fail_closed(launch, state, capsys):
     assert "supported application URL" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("failure", [EOFError, KeyboardInterrupt, "", "invalid key"])
+@pytest.mark.parametrize("failure", [EOFError, KeyboardInterrupt, "", "invalid key", "invalid\x00key", "invalid\x1bkey", "invalidékey"])
 def test_restart_bad_or_cancelled_credential_keeps_running_instance(launch, state, monkeypatch, capsys, failure):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     def prompt(_):

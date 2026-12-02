@@ -139,7 +139,9 @@ def child_environment(state: Path, prompt_keys: str, env_keys: str, build_id: st
                 raise LaunchError("This terminal cannot hide credential input; no key was read.") from None
         else:
             key = os.environ.get(name, "")
-        if not key or any(c.isspace() for c in key) or len(key) > 4096:
+        # HTTP credentials and subprocess environments cannot carry controls/NUL.
+        # Refuse before stop, rather than discovering an encoding failure at spawn/send.
+        if not key or any(not 0x21 <= ord(c) <= 0x7e for c in key) or len(key) > 4096:
             raise LaunchError("A selected API key is missing or invalid; no credential values were printed.")
         env[name] = key
     env["SOVEREIGN_DB_PATH"] = str(state / "NON-SENSITIVE-DEVELOPMENT.sqlite3")
