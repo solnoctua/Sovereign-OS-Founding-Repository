@@ -12,9 +12,14 @@ const s=n=>n===1?"":"s";
 function setStatus(message, bad=false){const p=$("capture-status");p.textContent=message;p.style.color=bad?"#e6a9a2":"#9ebda7"}
 async function api(url, options={}){
   const r=await fetch(url,{...options,headers:{...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});
-  let data=null;try{data=await r.json()}catch{data=null}
-  if(!r.ok){const err=new Error(typeof data?.detail==="string"?data.detail:`HTTP ${r.status}`);err.status=r.status;throw err}
-  return data;
+  if(!r.ok){
+    let data=null;try{data=await r.json()}catch{data=null}
+    const err=new Error(typeof data?.detail==="string"?data.detail:`HTTP ${r.status}`);err.status=r.status;throw err;
+  }
+  // A success whose body cannot be read is an error, never an empty result: the request may have changed the vault,
+  // so a vault change treats it as an unknown outcome (vaultChange). The message names no response content.
+  try{return await r.json()}
+  catch{const err=new Error(`The server's response (HTTP ${r.status}) could not be read.`);err.status=r.status;throw err}
 }
 function displayDate(date){return (date||"").slice(0,16).replace("T"," ")}
 // A stored timestamp is shown as a date only when it is a complete, valid one (F-8): ASCII digits, a real calendar
@@ -140,6 +145,11 @@ async function send(){
   const text=$("message").value.trim();if(!text)return;
   const chat=activeChat()||newChat();
   if(pendingTurn(chat)){updateComposer();return}
+  // A failed regeneration can be retried only while it is the conversation's last exchange. Sending a new message
+  // abandons it, so a later retry can never remove an exchange whose reply the new turns may repeat, together with
+  // the record of what that exchange used (ADR-0008 §6.2).
+  for(const t of chat.turns)if(t.replaces&&t.status==="error")retire(t);
+  chat.turns=chat.turns.filter(t=>!(t.replaces&&t.status==="error"));
   const turn={id:uid(),message:text,provider:$("provider").value,pins:selectedRecords().map(r=>r.id),status:"preparing"};
   chat.turns.push(turn);touch(chat);
   $("message").value="";autosize();draw(chat);

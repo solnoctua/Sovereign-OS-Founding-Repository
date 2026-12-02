@@ -1001,3 +1001,136 @@ def test_f9_an_uncertain_forget_of_a_used_record_clears_and_offers_nothing_that_
     expect(page.locator(".msg.failed")).to_contain_text("still holds")
     expect(page.locator(".msg.review")).to_have_count(0)
     assert STORAGE not in held_state(page) and len(calls) == 1
+
+
+# --- Post-merge corrections (automated Codex review of a939e2e, 2026-12-01) ------------------------------------
+# PM-1: a vault change whose success response cannot be read is an unknown outcome, never an empty success.
+# PM-2: a failed regeneration cannot be retried once the conversation has moved on.
+
+UNREADABLE = {"empty": "", "truncated": '{"records_forgotten": 1, "record_ids": ["', "not json": "<html>gateway</html>"}
+
+
+def unreadable(body):
+    """Let a mutation really reach the server (and commit), then deliver a success status with a broken body."""
+    def handle(route):
+        if route.request.method not in ("DELETE", "POST"):
+            return route.continue_()
+        response = route.fetch()
+        return route.fulfill(status=response.status, headers={"content-type": "application/json"}, body=body)
+    return handle
+
+
+@pytest.mark.parametrize("body", sorted(UNREADABLE))
+def test_pm1_a_committed_forget_whose_response_cannot_be_read_still_clears_its_chain(page, server, body):
+    calls = server["calls"]
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    cloud_turn(page, "Interesting, what follows from that?", 2)
+    page.route("**/api/memories/*", unreadable(UNREADABLE[body]))
+    page.click("button[data-view=memory]")
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_response(lambda r: r.request.method == "DELETE"):
+        page.locator(".record", has_text="Lantern stores readings in SQLite").get_by_role("button", name="Forget").click()
+    page.wait_for_timeout(300)
+    page.unroute("**/api/memories/*")
+    assert server["storage"]["id"] not in {r["id"] for r in server["app"].state.vault.export()["records"]}  # committed
+    page.click("button[data-view=chat]")
+    for gone in ("Reply 1 from", "Reply 2 from", STORAGE):
+        expect(page.locator("#messages")).not_to_contain_text(gone)
+    assert STORAGE not in held_state(page) and "Reply 1 from" not in held_state(page)
+    say(page, "Continue.", "openai")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 3 from openai.")
+    assert STORAGE not in payload_text(calls[2]) and "Reply 2 from" not in payload_text(calls[2])
+    expect(page.locator(".msg.cleared")).to_contain_text("could not confirm")
+    page.click("button[data-view=memory]")
+    expect(page.locator("#capture-status")).to_contain_text("outcome is unknown")
+    expect(page.locator("#capture-status")).not_to_contain_text("record_ids")             # names no body content
+
+
+def test_pm1_a_committed_restore_whose_response_cannot_be_read_clears_without_a_script_error(page, server):
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    page.route("**/api/restore", unreadable("{"))
+    restore(page, without(server, server["storage"]))
+    page.wait_for_timeout(500)
+    page.click("button[data-view=chat]")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+    expect(page.locator(".msg.cleared")).to_have_count(1)
+    assert page.errors == []
+    page.click("button[data-view=memory]")
+    expect(page.locator("#capture-status")).to_contain_text("outcome is unknown")
+
+
+def test_pm1_a_committed_claim_deletion_whose_response_cannot_be_read_clears_its_chain(page, server):
+    cloud_turn(page, "How long does the Lantern battery last?", 1, "kimi")    # uses the approved claim
+    page.route("**/api/claims/*", unreadable("not json"))
+    page.click("button[data-view=memory]")
+    alerts = []
+    page.on("dialog", lambda dialog: (alerts.append(dialog.message), dialog.accept()))
+    with page.expect_response(lambda r: r.request.method == "DELETE"):
+        page.locator(".claim", has_text="Lantern battery lasts about two weeks").get_by_role("button", name="Delete").click()
+    page.wait_for_timeout(300)
+    page.unroute("**/api/claims/*")
+    page.click("button[data-view=chat]")
+    assert any("outcome is unknown" in a for a in alerts), alerts             # reported as unknown, not as success
+    assert not any(c["id"] == server["claim"]["id"] for c in server["app"].state.vault.export()["claims"])
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+    expect(page.locator(".msg.cleared")).to_have_count(1)
+    assert "Reply 1 from" not in held_state(page)
+
+
+def test_pm1_an_unreadable_preview_is_a_sanitised_error_and_sends_nothing(page, server):
+    page.route("**/api/context/compile", lambda route: route.fulfill(
+        status=200, content_type="application/json", body='{"outbound": {"messages": "PRIVATE-FRAGMENT'))
+    say(page, "How does Lantern store readings?", "kimi")
+    failed = page.locator(".msg.failed")
+    expect(failed).to_contain_text("could not be read")
+    expect(failed).not_to_contain_text("PRIVATE-FRAGMENT")
+    expect(page.locator("#send")).to_be_enabled()
+    assert server["calls"] == [] and page.errors == []
+
+
+def test_pm2_a_failed_regeneration_cannot_be_retried_after_the_conversation_moved_on(page, server):
+    calls, vault = server["calls"], server["app"].state.vault
+    claim_key = f"claim:{server['claim']['id']}"
+    cloud_turn(page, "How long does the Lantern battery last?", 1, "kimi")     # uses the approved claim (M1)
+    assert claim_key in page.evaluate("state.chats[0].turns[0].used")
+    page.select_option("#provider", "openai")                                    # regenerate with another provider,
+    page.route("**/api/ask", lambda route: route.fulfill(status=502, content_type="application/json",
+                                                        body='{"detail": "The model request failed."}'))
+    page.locator(".msg.assistant").last.get_by_role("button", name="Regenerate with OpenAI").click()
+    approve(page)
+    expect(page.locator(".msg.failed")).to_be_visible()                          # which fails
+    page.unroute("**/api/ask")
+    cloud_turn(page, "Interesting, what follows from that?", 2, "kimi")         # the conversation moves on,
+    assert "Reply 1 from kimi." in payload_text(calls[1])                       # carrying the original reply
+    vault.transition_claim(server["claim"]["id"], "contested", "synthetic test", "approved")
+    retry = page.get_by_role("button", name="Try again")
+    if retry.count():                                                            # an old retry would now replace
+        retry.first.click()                                                      # the exchange that used the claim
+        approve(page)
+        expect(page.locator(".msg.assistant", has_text="Reply 3 from openai.")).to_have_count(1)
+    delete_claim(page, "Lantern battery lasts about two weeks")
+    for gone in ("Reply 1 from", "Reply 2 from"):                               # the downstream reply goes too
+        expect(page.locator("#messages")).not_to_contain_text(gone)
+    assert "Reply 2 from" not in held_state(page)
+    say(page, "Summarise where we are.", "openai")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("from openai.")
+    assert "Reply 2 from" not in payload_text(calls[-1]) and "Reply 1 from" not in payload_text(calls[-1])
+    expect(page.get_by_role("button", name="Try again")).to_have_count(0)
+
+
+def test_pm2_a_failed_regeneration_can_still_be_retried_or_removed_while_it_is_the_last_exchange(page, server):
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    page.route("**/api/ask", lambda route: route.fulfill(status=502, content_type="application/json",
+                                                        body='{"detail": "The model request failed."}'))
+    page.locator(".msg.assistant").last.get_by_role("button", name="Regenerate").click()
+    approve(page)
+    failed = page.locator(".msg.failed")
+    expect(failed).to_be_visible()
+    page.unroute("**/api/ask")
+    failed.get_by_role("button", name="Try again").click()                      # still the last exchange: allowed
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from kimi.")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")        # it replaced the original
+    expect(page.locator(".msg.user")).to_have_count(1)
