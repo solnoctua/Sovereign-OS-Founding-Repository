@@ -334,6 +334,24 @@ class ForgetImpactChanged(Exception):
     """The effect of a Forget changed between its preview and its execution."""
 
 
+class VaultTextUnreadable(sqlite3.DatabaseError):
+    """Stored text is not valid UTF-8; never carry the offending value in the error."""
+
+
+UNREADABLE_TEXT = "Vault contains unreadable text. The operation was refused; no data was repaired."
+
+
+def _decode_text(value: bytes) -> str:
+    # SQLite accepts invalid UTF-8 TEXT. Its default decoder includes the row's text in an
+    # OperationalError, which can reach server logs (Issue #15). Decode strictly without
+    # carrying a UnicodeDecodeError (or its bytes) as this exception's cause or context.
+    try:
+        return value.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    raise VaultTextUnreadable(UNREADABLE_TEXT) from None
+
+
 class VaultStateInvalid(RuntimeError):
     """The vault holds canonical states that no backup could restore exactly (ADR-0006).
 
@@ -453,6 +471,7 @@ class Vault:
     def _migrate(self) -> None:
         db = sqlite3.connect(self.path, isolation_level=None, timeout=10)
         db.row_factory = sqlite3.Row
+        db.text_factory = _decode_text
         try:
             # Table rebuilds must not cascade or be checked half-way (SQLite's documented ALTER TABLE procedure).
             # Foreign keys are never enforced by this connection; operation connections enable them.
@@ -505,6 +524,7 @@ class Vault:
         """
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
+        db.text_factory = _decode_text
         db.execute("PRAGMA secure_delete=ON")
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")

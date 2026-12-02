@@ -1,0 +1,41 @@
+{
+  "base": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "author_role": "implementation builder; not independent review",
+  "data": "synthetic temporary fixtures only; no paid requests or operational instance changes",
+  "runtime": {
+    "python": "3.12.14",
+    "sqlite": "3.53.1",
+    "platform": "Darwin"
+  },
+  "validation": [
+    {
+      "command": "PYTHONPATH=src python -m pytest -q tests/adversarial/test_unreadable_text.py",
+      "passed": 29
+    },
+    {
+      "command": "PYTHONPATH=src python -m pytest -q tests/adversarial",
+      "passed": 718
+    },
+    {
+      "command": "SOVEREIGN_TEST_PORT=28915 PYTHONPATH=src python -m pytest -q",
+      "passed": 1192,
+      "browser_scenarios_included": 108
+    },
+    {
+      "command": "PYTHONPATH=src python -m compileall -q src tests evaluation",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "warning": "Existing Starlette TestClient/httpx deprecation warning (one per pytest run)",
+  "not_verified": [
+    "Independent security review pending",
+    "Linux CI not run for this isolated candidate",
+    "Native visualization suite not repeated (no renderer changes)",
+    "No private vault, FileVault, encrypted backup, account recovery or real provider test"
+  ],
+  "residual": "Malformed-row reads and affected Forget still fail; no offline recovery, schema change or Security Gate approval."
+}
