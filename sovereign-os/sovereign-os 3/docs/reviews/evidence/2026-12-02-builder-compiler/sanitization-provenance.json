@@ -1,0 +1,25 @@
+{
+  "statement": "Reviewer-authored public derivative; private raw test log excluded. Source/probe/results remain unchanged; findings reference concise test summary in place of private warning-path log. Original hashes retained.",
+  "files": {
+    "builder-findings.json": {
+      "original_sha256": "4e95ee166ea8995efd8cf41e12930282683532315d72aa69bd155eb27773fce7",
+      "public_sha256": "718f507fd52dd9d27279258ba14a6d5843edd8cab09528701b4aace1e9ed4e50"
+    },
+    "independent_hostile_probes.py": {
+      "original_sha256": "057f77cc90f01cadd56b4a215625bae4dcd35647b4d717172292b033166f1fb8",
+      "public_sha256": "057f77cc90f01cadd56b4a215625bae4dcd35647b4d717172292b033166f1fb8"
+    },
+    "independent-hostile-results.json": {
+      "original_sha256": "2feaa58c70143c956dc2830f1602798f9281cf6f20c2a95796d814556c589f17",
+      "public_sha256": "2feaa58c70143c956dc2830f1602798f9281cf6f20c2a95796d814556c589f17"
+    },
+    "candidate-tests-summary.json": {
+      "original_sha256": "cb1ee16c8121572c382725be6bfd3578abbfc508083d3b1cf2093210de39f163",
+      "public_sha256": "cb1ee16c8121572c382725be6bfd3578abbfc508083d3b1cf2093210de39f163"
+    },
+    "reviewed-source-hashes.json": {
+      "original_sha256": "3a58d182424f7ecc78b7d7a7ef15a84a2e27d51e872de0d8961460e61b29dfaa",
+      "public_sha256": "3a58d182424f7ecc78b7d7a7ef15a84a2e27d51e872de0d8961460e61b29dfaa"
+    }
+  }
+}

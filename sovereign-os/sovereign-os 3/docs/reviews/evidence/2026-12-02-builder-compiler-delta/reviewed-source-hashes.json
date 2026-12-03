@@ -1,0 +1,28 @@
+{
+  "base_commit": "6623163f3a3bad1903b4b5d4fae9bdff26267c4b",
+  "head_commit": "706a43ed11886452dbc5873b8a45c5343d8fdd04",
+  "files": {
+    "sovereign-os/sovereign-os 3/devcontext/README.md": "ffa5af20db82e074b8610c453521c4658d2f1493a16fff96a18e804dd019fbc8",
+    "sovereign-os/sovereign-os 3/devcontext/__init__.py": "bbecd790611a8c204d37e7f00bdd73d79e5f1a103fd63821bf705e8311dfc379",
+    "sovereign-os/sovereign-os 3/devcontext/__main__.py": "9e6f7ef9257a2a7fefd9d4402d011b55d93afb95573cb81185bcc5814cbbb267",
+    "sovereign-os/sovereign-os 3/devcontext/common.py": "3bb7a5f8d6405241a3e25bb30672171a8f33f67387aecfcbc0c56a8caa0c200f",
+    "sovereign-os/sovereign-os 3/devcontext/git.py": "4fc7a8f60ecd322109a63431a803e23d3c76c8298e15da29c5bb4c3964414da1",
+    "sovereign-os/sovereign-os 3/devcontext/package.py": "45ffef302d0d4ec2c9c547174e2df48c572af2667361fcf6ae66a9ed45916d6c",
+    "sovereign-os/sovereign-os 3/devcontext/read.py": "2cf46c6d04098fe1490211e02ab8fe82f5fd682b64f5833e0d1b3775be79c4bb",
+    "sovereign-os/sovereign-os 3/devcontext/render.py": "f2df7af4093ef038bf785f59c533639c0b3bf68121377c88cd76b0e70994de14",
+    "sovereign-os/sovereign-os 3/devcontext/select.py": "8da17faa199f91566ea41cfabbc7f4951d22b497fd81fbca902c612f9f938141",
+    "sovereign-os/sovereign-os 3/docs/engineering/history/builder1-11affa3/docs/engineering/builder-1/SPEC.md": "903c2f373765dfe11179a1c1da20e4173ff122635c92b0b430452d53ba96a2fe",
+    "sovereign-os/sovereign-os 3/docs/engineering/history/builder1-11affa3/docs/engineering/builder-1/context-package.schema.json": "4a76d3d34749e3de7aadca8b56614afb7b671a51175ff366456eafa379d4255c",
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler/README.txt": "02da162f04e6441fafa5b050712f84fe072e9913fc23fe555713af8c2f2b1cc3",
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler/REPAIR-RESPONSE.md": "c9965d069fe1cc298d71f88076a09106d0fd67c29d3c421d5b507ab2bf1272ca",
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler/artifact-hashes.json": "1757a5dd38a2b12e00aca36c7bc309407ea3a70ebfc7ab42aa5508951d249126",
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler/builder-findings.json": "718f507fd52dd9d27279258ba14a6d5843edd8cab09528701b4aace1e9ed4e50",
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler/candidate-tests-summary.json": "cb1ee16c8121572c382725be6bfd3578abbfc508083d3b1cf2093210de39f163",
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler/independent-hostile-results.json": "2feaa58c70143c956dc2830f1602798f9281cf6f20c2a95796d814556c589f17",
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler/independent_hostile_probes.py": "057f77cc90f01cadd56b4a215625bae4dcd35647b4d717172292b033166f1fb8",
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler/repair-test-summary.json": "a6c25a55d01598b935b0cba5ee9b7b9253cfe688ed27e9c778b4ec970f13a62f",
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler/reviewed-source-hashes.json": "3a58d182424f7ecc78b7d7a7ef15a84a2e27d51e872de0d8961460e61b29dfaa",
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler/sanitization-provenance.json": "9bda5acd870379808a752d005e8c0ae407301f03e64d13b58df5ea6139fbfaae",
+    "sovereign-os/sovereign-os 3/tests/devcontext/test_compiler.py": "26c6f9e1d5f8420da18683c7904578cc2a325a957b3e860a34ac37991a3aabdd"
+  }
+}

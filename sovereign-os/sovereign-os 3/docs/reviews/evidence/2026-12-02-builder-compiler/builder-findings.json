@@ -1,0 +1,94 @@
+{
+  "reviewer": "Independent Codex reviewer session; requested gpt-6.1-sol/high override only, backend identity/model diversity not independently attested",
+  "date": "2026-12-02",
+  "subject": "Offline Builder 1 compiler exact 6623163 versus6334010",
+  "base_commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "head_commit": "6623163f3a3bad1903b4b5d4fae9bdff26267c4b",
+  "scope": "devcontext/, tests/devcontext/, usage guide and preserved revision 4 contract/AT-1 through AT-23; independent disposable real-Git hostile probes. No production source edit, runtime agent/provider or actual vault.",
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P2",
+      "title": "Candidate selection mixes obsolete target evidence and crashes on a removed symbol",
+      "summary": "The reader retains target blobs for candidate-changed source paths. Optional selection can emit both old and new code, and mandatory path selection falls back to the old target after deletion or replacement by an unreadable symlink. Symbol recognition also sees old definitions, but obligation fulfillment looks in the candidate file and raises StopIteration when the method was removed. This violates the explicit candidate view rule and turns a normal source edit into internal exit 1. Citations accurately identify their commits, but stale items still enter a COMPLETE package and can mislead integration work.",
+      "evidence": [
+        "devcontext/read.py:166-179 loads all target sources then candidate-changed sources without an effective path view.",
+        "devcontext/select.py:90-93 resolves symbols from both retained versions;158 falls back to target;165 assumes selected candidate still contains the symbol;269-273 ranks both retained versions.",
+        "Archived revision 4 SPEC:249 requires candidate-changed path items to come from the candidate. AT-18 requires candidate citations; AT-21 specifies ordinary missing-method behavior.",
+        "independent-hostile-results.json cases1-4: old/new sentinel excerpts both emitted; deleted/type-changed path produces complete=true with obsolete target source; removed symbol exits1 with fixed internal error."
+      ],
+      "reproduction": "Run independent_hostile_probes.py against exact 6623163. Four independent real-Git synthetic repositories modify, delete, replace with a symlink, or remove solve() from src/example.py between target and candidate. No provider, vault or actual agent is involved.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-2",
+      "severity": "P2",
+      "title": "The per-run tree-entry cap is applied separately to each tree",
+      "summary": "Git.tree checks len(entries) for each uncached tree, leaving its per-run tree_entries counter unused. Target and candidate trees with 2505 entries each are accepted together and produce exit 0 although5010 entries were listed. The specification and guide promise at most 5000entries per run. Other byte/time caps remain, so this is a bounded resource-contract violation rather than demonstrated unbounded execution.",
+      "evidence": [
+        "devcontext/git.py:91-100 checks only the current listing and never increments self.tree_entries.",
+        "Archived revision 4 SPEC:313 says at most 5000tree entries per run, beyond which exit 5; AT-3 requires cap refusal.",
+        "independent-hostile-results.json aggregate_tree_entry_limit_not_enforced records 2505+2505=5010 and exit 0."
+      ],
+      "reproduction": "The reviewer probe builds a synthetic target with 2500 identical inert filler files plus five core/source files, then changes one source file in a candidate. Both full tree listings stay below 5000individually; the total exceeds 5000and is wrongly accepted.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-3",
+      "severity": "P2",
+      "title": "A directory CODEOWNERS pattern without a trailing slash is omitted",
+      "summary": "The custom matcher treats an anchored slashless pattern such as /src as an exact file path. Gitignore-style directory matching applies it to descendants too. With /src @special after the catch-all, an anchored src/example.py package at max_items 4contains only the catch-all rule yet reports coverage.complete=true. This omits mandatory owner evidence under the revision 4 contract; GitHub enforcement itself is unchanged.",
+      "evidence": [
+        "devcontext/select.py:309-322 appends descendant matching only when pattern ends in slash.",
+        "devcontext/select.py:181-195 builds the mandatory codeowners obligation from this matcher.",
+        "Archived revision 4 SPEC:437 requires every matching CODEOWNERS rule in file order under GitHub documented pattern semantics.",
+        "independent-hostile-results.json CODEOWNERS_directory_without_trailing_slash_omitted: native git check-ignore --no-index matches /src to src/example.py; compiler omits it. max_items 4excludes optional leakage of the line."
+      ],
+      "reproduction": "Reviewer probe creates .github/CODEOWNERS containing * @synthetic followed by /src @special. It compares the corresponding local Git pattern behavior and compiles the anchored path with enough room for exactly the four actual core items. The special mandatory rule is absent while coverage is complete.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-4",
+      "severity": "P2",
+      "title": "The exact-head compiler acceptance suite is red",
+      "summary": "The newly added external help test assumes every exit-code digit is followed by a literal space. argparse wraps the help text after 5, so the exact 6623163test suite fails despite the code still being documented across the newline. This is a brittle acceptance assertion, not evidence that exit 5 is absent from the interface, but it blocks required green verification and contradicts a passing-suite claim.",
+      "evidence": [
+        "tests/devcontext/test_compiler.py:569-576 asserts str(code)+space in argparse help.",
+        "devcontext/__main__.py:17-18 uses default argparse wrapping on the long epilog.",
+        "candidate-tests-summary.json independent run at exact 6623163:1 failed,50 passed in 33.25seconds, no validator skips. Failure is test_external_help_names_all_arguments_parameter_limits_and_exit_codes."
+      ],
+      "reproduction": "From the canonical project run Python 3.12 with explicit candidate path and disposable jsonschema/markdown-it test-tool path, then python -m pytest -q tests/devcontext. Exit5wraps to the next line and the assertion fails. Use whitespace-aware validation or stable intentional help formatting without weakening documented exit-code coverage.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [],
+      "independent_disposition": "pending"
+    }
+  ],
+  "verification": [
+    "Exact candidate suite independently executed with full test-only jsonschema and CommonMark parser dependencies:50 passed,1 failed,no skips.",
+    "Six independent hostile cases across fresh real-Git repositories reproduced candidate view/removal failures, aggregate tree cap and CODEOWNERS omission. Tests used a minimal supplied process environment and local Git only.",
+    "Read complete runtime implementation and relevant preserved authority, pinning, citation, bounds, selection, rendering, disclosure and acceptance contract. Source remains unchanged."
+  ],
+  "AT_acceptance_limits": [
+    "AT-1: local macOS CPython 3.12 plus fixture clone variants exercised by candidate tests; complete3.11/3.13/Linux matrix not independently run.",
+    "AT-13: existing builder evidence covers 1055 non-browser tests during removal, not a fresh reviewer full-browser removal run.",
+    "AT-15: original nine exact historical natural-language task statements remain unrecovered. Seven new labeled regressions are not historical or held-out gold; full historical acceptance cannot be claimed.",
+    "AT-18/21 candidate edge handling and AT-3 tree cap have confirmed failures. AT-22 exact help suite is red. CODEOWNERS coverage obligation also fails on the reproduced supported pattern shape.",
+    "AT-23 uses a direct finalization seam for 1000 links, not an admissible1000 anchor CLI task. This limitation is honestly documented and is not itself a new finding."
+  ],
+  "security_limits": [
+    "No personal vault/path discovery, paid inference, agent execution, network test or source adoption occurred.",
+    "No model approval, signed reviewer identity, OS containment, privacy scanner or autonomous Builder readiness is established.",
+    "Independent PASS is withheld. Repair these confirmed cases, rerun the actual acceptance suite and request exact-head delta review; remaining historical/environment coverage must remain explicit."
+  ]
+}

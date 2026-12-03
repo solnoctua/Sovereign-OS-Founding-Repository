@@ -1,0 +1,28 @@
+{
+  "reviewer": "Independent Codex reviewer session; requested gpt-6.1-sol/high override only, backend identity/model diversity not independently attested",
+  "date": "2026-12-02",
+  "subject": "Separate Builder compiler CI configuration and portable reproduction supplement",
+  "base_commit": "706a43ed11886452dbc5873b8a45c5343d8fdd04",
+  "head_commit": "89b75d4f2d590bac17c7249d2a2f6578eba412b1",
+  "scope": "Inspect only the separately authored CI workflow, execute its exact JUnit guard against synthetic XML, and supply a portable locator for frozen independent delta fixtures. No implementation edits or remote execution.",
+  "verdict": "PASS",
+  "findings": [],
+  "verification": [
+    "Workflow configures six jobs: Linux/macOS by CPython 3.11/3.12/3.13. Only pull_request and manual triggers; contents:read; checkout credentials not persisted.",
+    "Installs test-only pytest/jsonschema/markdown-it tools, excludes parent vault fixtures with confcutdir, disables automatic pytest plugin loading, and runs the compiler suite plus compileall. No production dependency installation. Setup may download actions/test dependencies; no compiler/provider execution is authorized by this configuration review.",
+    "Exact extracted JUnit guard accepted one valid report and rejected seven missing/empty/skipped/failure/error/count-mismatch variants.",
+    "Runtime/tests are byte-identical between 706a43e and 89b75d4; the initial runtime review remains scoped to 706a43e."
+  ],
+  "limits": [
+    "This is configuration inspection and local synthetic guard execution, not actual six-job CI execution.",
+    "Initial 58-test/14-group remediation PASS and its historical AT/platform/agent limits remain unchanged. No full Builder or AT acceptance.",
+    "Portable script differs only in locating the adjacent frozen original probe file; its original fixture/assertion definitions are unchanged."
+  ],
+  "initial_published_snapshot": "2922fb9a599e24f637c07dd1549d0ce60092b05a",
+  "evidence": [
+    "workflow-inspection.json",
+    "initial-snapshot-preservation.json",
+    "portable-probe-provenance.json",
+    "artifact-hashes.json"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "scope": "Full application compatibility with devcontext runtime and tests physically absent",
+  "commit": "2922fb9a599e24f637c07dd1549d0ce60092b05a",
+  "base_application": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "compiler_and_tests_physically_absent": true,
+  "passed": 1163,
+  "browser_passed": 108,
+  "failed": 0,
+  "errors": 0,
+  "skipped": 0,
+  "elapsed_seconds": 163.83,
+  "warnings": [
+    "Existing Starlette/httpx deprecation warning"
+  ],
+  "restored_in_finally": true,
+  "restored_worktree_clean": true,
+  "fixtures": "Synthetic vaults and mocked providers; no production runtime replaced",
+  "limits": [
+    "Application removal compatibility only, not full AT acceptance",
+    "Process environment inherited by test runner; no claim of OS isolation or minimal-environment custody"
+  ],
+  "local_xml_sha256": "bb8b114bd309b1bb36ccf8b3dd654c326cd2ca409b55b35c6d6ef18263ac1abe"
+}

@@ -1,0 +1,60 @@
+{
+  "source_commit": "6623163f3a3bad1903b4b5d4fae9bdff26267c4b",
+  "scope": "disposable synthetic repositories only; real Git, no production modules, vault, agent or provider",
+  "cases": [
+    {
+      "case": "candidate_modified_path_contains_obsolete_target_items",
+      "exit": 0,
+      "complete": true,
+      "items": [
+        {
+          "commit": "993836926f6b3bd9731928df5d7b2cdf80271010",
+          "excerpt": "def solve():\n    return \"CANDIDATE_NEW_SENTINEL\""
+        },
+        {
+          "commit": "cf7b6cc6325995256e6b499c4cf34b565286e114",
+          "excerpt": "def solve():\n    return \"TARGET_OLD_SENTINEL\""
+        }
+      ],
+      "confirmed": true
+    },
+    {
+      "case": "candidate_deleted_falls_back_to_old_target",
+      "exit": 0,
+      "complete": true,
+      "source_is_obsolete_target": true,
+      "confirmed": true
+    },
+    {
+      "case": "candidate_type_changed_falls_back_to_old_target",
+      "exit": 0,
+      "complete": true,
+      "source_is_obsolete_target": true,
+      "confirmed": true
+    },
+    {
+      "case": "removed_candidate_symbol_internal_error",
+      "exit": 1,
+      "stdout_empty": true,
+      "stderr": "Internal error; no package was produced.",
+      "confirmed": true
+    },
+    {
+      "case": "aggregate_tree_entry_limit_not_enforced",
+      "target_entries": 2505,
+      "candidate_entries": 2505,
+      "listed_total": 5010,
+      "exit": 0,
+      "confirmed": true
+    },
+    {
+      "case": "CODEOWNERS_directory_without_trailing_slash_omitted",
+      "native_gitignore_directory_match": true,
+      "compiler_matching_rule_included": false,
+      "included_rule_lines": [
+        "* @synthetic"
+      ],
+      "confirmed": true
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "only_expected_tracked_docs_changed": true,
+  "new_local_links": [
+    {
+      "source": "application/sovereign-os/sovereign-os 3/ARCHITECTURE.md",
+      "target": "docs/adr/0009-bounded-builder-execution.md",
+      "exists": true
+    },
+    {
+      "source": "application/sovereign-os/sovereign-os 3/ARCHITECTURE.md",
+      "target": "docs/engineering/BUILDER-EXECUTION-CONTRACT.md",
+      "exists": true
+    },
+    {
+      "source": "application/sovereign-os/sovereign-os 3/ARCHITECTURE.md",
+      "target": "docs/engineering/history/builder1-11affa3/README.md",
+      "exists": true
+    },
+    {
+      "source": "application/sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "../reviews/evidence/2026-12-02-milestone-github-ci.json",
+      "exists": true
+    },
+    {
+      "source": "application/sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "BROWSER-CI.md",
+      "exists": true
+    },
+    {
+      "source": "application/sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "BUILDER-CAPABILITY-MATRIX.md",
+      "exists": true
+    },
+    {
+      "source": "application/sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "BUILDER-HISTORY.md",
+      "exists": true
+    },
+    {
+      "source": "application/sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "../reviews/evidence/2026-12-02-builder-matrix-ci.json",
+      "exists": true
+    },
+    {
+      "source": "application/sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "../reviews/evidence/2026-12-02-builder-removal.json",
+      "exists": true
+    },
+    {
+      "source": "builder/sovereign-os/sovereign-os 3/devcontext/README.md",
+      "target": "../docs/reviews/evidence/2026-12-02-builder-removal.json",
+      "exists": true
+    },
+    {
+      "source": "builder/sovereign-os/sovereign-os 3/devcontext/README.md",
+      "target": "../docs/reviews/evidence/2026-12-02-builder-matrix-ci.json",
+      "exists": true
+    },
+    {
+      "source": "builder/sovereign-os/sovereign-os 3/devcontext/README.md",
+      "target": "../docs/reviews/evidence/2026-12-02-builder-workflow-supplement/",
+      "exists": true
+    }
+  ],
+  "only_roadmap_builder1_status_row_changed": true,
+  "shared_builder_evidence_identical": true,
+  "workflow_supplement_all_files_match_frozen_reviewer_bundle": true,
+  "compiler_runtime_and_test_python_unchanged_from_706a43e": true,
+  "restored_removal_checkout_observed_clean_at_2922fb9": true,
+  "removal_directories_observed_present": true,
+  "application_and_builder_diff_check_pass": true
+}

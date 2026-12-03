@@ -1,0 +1,18 @@
+{
+  "head_commit": "706a43ed11886452dbc5873b8a45c5343d8fdd04",
+  "base_commit": "6623163f3a3bad1903b4b5d4fae9bdff26267c4b",
+  "suite": "tests/devcontext",
+  "passed": 58,
+  "failed": 0,
+  "skipped": 0,
+  "seconds": 37.57,
+  "platform": "macOS",
+  "python": "3.12.14",
+  "test_tools": [
+    "jsonschema4.23.0",
+    "markdown-it-py3.0.0"
+  ],
+  "independent_hostile_case_groups": 14,
+  "network_or_agent_or_provider_calls": 0,
+  "actual_vaults_opened": 0
+}

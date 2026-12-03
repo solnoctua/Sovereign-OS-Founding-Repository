@@ -1,0 +1,84 @@
+{
+  "head_commit": "706a43ed11886452dbc5873b8a45c5343d8fdd04",
+  "original_probe_sha256": "057f77cc90f01cadd56b4a215625bae4dcd35647b4d717172292b033166f1fb8",
+  "scope": "independent real-Git synthetic fixtures only; original cases reversed plus candidate/governance/test, exact cap, pattern and help-width edges",
+  "cases": [
+    {
+      "case": "F1_original_modified_path",
+      "candidate_only": true
+    },
+    {
+      "case": "F1_delete",
+      "exit": 4,
+      "no_obsolete_fallback": true
+    },
+    {
+      "case": "F1_symlink",
+      "exit": 4,
+      "no_obsolete_fallback": true
+    },
+    {
+      "case": "F1_binary",
+      "exit": 4,
+      "no_obsolete_fallback": true
+    },
+    {
+      "case": "F1_oversized",
+      "exit": 4,
+      "no_obsolete_fallback": true
+    },
+    {
+      "case": "F1_removed_symbol",
+      "exit": 0,
+      "no_obsolete_fallback": true
+    },
+    {
+      "case": "candidate_governance_and_codeowners_target_pinned",
+      "passed": true
+    },
+    {
+      "case": "candidate_suggested_tests_use_effective_view",
+      "passed": true
+    },
+    {
+      "case": "aggregate_tree_boundary_5010",
+      "listed_entries": 5010,
+      "exit": 5,
+      "cache_not_recounted": true
+    },
+    {
+      "case": "aggregate_tree_boundary_5000",
+      "listed_entries": 5000,
+      "exit": 0,
+      "cache_not_recounted": true
+    },
+    {
+      "case": "aggregate_tree_boundary_5001",
+      "listed_entries": 5001,
+      "exit": 5,
+      "cache_not_recounted": true
+    },
+    {
+      "case": "F3_original_directory_owner",
+      "both_rules_mandatory": true,
+      "tight_budget_refused": true
+    },
+    {
+      "case": "owner_patterns_vs_local_Git",
+      "cases": 11,
+      "passed": true
+    },
+    {
+      "case": "F4_help_widths",
+      "column_widths": [
+        40,
+        80,
+        120
+      ],
+      "exit_codes_0_through_6_present": true
+    }
+  ],
+  "provider_calls": 0,
+  "actual_agents": 0,
+  "vaults_opened": 0
+}

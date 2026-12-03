@@ -1,0 +1,33 @@
+{
+  "reviewer": "Independent Codex reviewer session; requested gpt-6.1-sol/high override only; backend identity/model diversity not independently attested",
+  "date": "2026-12-02",
+  "subject": "Canonical milestone/security status facts",
+  "base_commit": "d41826e57c3b60a4348aeda5e43990364e35049c",
+  "head_commit": "d41826e57c3b60a4348aeda5e43990364e35049c+working-tree-sha256:0ca80b5f68d26c9ebc0c411303ce39e44bb4405df9616958713521bd8721f24d",
+  "scope": "Six canonical documentation files plus three new resultJSON files",
+  "verdict": "PASS",
+  "findings": [],
+  "verification": [
+    "Independently fetched PR32/33/34 metadata and PR32/Builder workflow job logs. Cited draft/unmerged heads, merge-test commits and counts match.",
+    "All six Builder cells actually ran the same58 tests with zero skips/failures/errors; Python3.13 warnings and observedGit2.56.1/minimumGit2.24 gap are retained.",
+    "Parsed author-run full removal XML:1163 tests including108 browser cases, zero skipped/failure/error nodes; matched receipt hash and independently observed restored directories and clean detached2922fb9 checkout.",
+    "Original failure findings, bounded four-fix PASS, historicalAT15 gaps and founder gates remain distinct.",
+    "The only changed ROADMAP status row is Builder1 specification/context proof; prior corrected provider/UI rows are untouched.",
+    "Keychain77+420 claims match the separately attributed inactive source/fake-transport findings; actual custody remains incomplete. D15/N2 ratification, Threshold2 admission/discipline and Security Gate remain pending."
+  ],
+  "evidence": [
+    "reviewed-input-hashes.json",
+    "application-tracked-doc-diff.patch.gz",
+    "independent-ci-observation.json",
+    "independent-removal-evidence-check.json",
+    "documentation-checks.json"
+  ],
+  "limits": [
+    "Factual documentation review only; no implementation, authority, ratification, runtime adoption or merge approval.",
+    "CI summaries are dated read-only observations of GitHub merge-test runs, not continuing monitoring or proof of all acceptance requirements.",
+    "Removal XML and restored clean checkout were independently checked; the running removal sequence was author-run and not independently witnessed.",
+    "Historical exact AT15 inputs, minimum Git2.24, final full acceptance and founder adoption remain open.",
+    "No real credential, Keychain, provider, private-vault or autonomous execution was performed by this reviewer."
+  ],
+  "snapshot_rule": "Only the exact listed file bytes and diff hashes are accepted; a later commit must retain these hashes or obtain delta review."
+}

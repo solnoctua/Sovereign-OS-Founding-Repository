@@ -1,0 +1,33 @@
+{
+  "statement": "Reviewer-authored publication bundle. Raw local test log excluded; concise result summary provided. Original source/finding evidence is separately retained and hash verified unchanged.",
+  "files": {
+    "builder-delta-findings.json": {
+      "original_sha256": "86e2f8e4ca934bb0b07a46c1ee1573b0a4595919957dd59da1d6c23093d16e81",
+      "public_sha256": "86e2f8e4ca934bb0b07a46c1ee1573b0a4595919957dd59da1d6c23093d16e81"
+    },
+    "candidate-tests-summary.json": {
+      "original_sha256": "1b336b0036cacada78af9364a4e8de0bedcc05ef0386ee27b2221b2958d4424b",
+      "public_sha256": "1b336b0036cacada78af9364a4e8de0bedcc05ef0386ee27b2221b2958d4424b"
+    },
+    "independent_delta_probes.py": {
+      "original_sha256": "0b575e14adf8d663bda65d83ba1fbd0df7525db809c25c93690d534973ce09c2",
+      "public_sha256": "0b575e14adf8d663bda65d83ba1fbd0df7525db809c25c93690d534973ce09c2"
+    },
+    "independent-delta-results.json": {
+      "original_sha256": "c29b82395624cf72a9c6f2927fdffa4c8d86acecf601553afc37d900729e40cd",
+      "public_sha256": "c29b82395624cf72a9c6f2927fdffa4c8d86acecf601553afc37d900729e40cd"
+    },
+    "reviewed-source-hashes.json": {
+      "original_sha256": "182396e5d250246ae9c77ba6686e3e51fafc8455bba11e7969afc27dca3063b4",
+      "public_sha256": "182396e5d250246ae9c77ba6686e3e51fafc8455bba11e7969afc27dca3063b4"
+    },
+    "original-evidence-preservation.json": {
+      "original_sha256": "a0eceb7cd2eadbfecb3e9cbb1154c79a217944caf42b53adb9a2c54870119b56",
+      "public_sha256": "a0eceb7cd2eadbfecb3e9cbb1154c79a217944caf42b53adb9a2c54870119b56"
+    },
+    "README.txt": {
+      "original_sha256": "fcfb6f0949e951c6595d5d097b5456c24aa1b71d73cc19af13a45b88b65f47be",
+      "public_sha256": "fcfb6f0949e951c6595d5d097b5456c24aa1b71d73cc19af13a45b88b65f47be"
+    }
+  }
+}

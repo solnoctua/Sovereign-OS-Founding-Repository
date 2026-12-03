@@ -1,0 +1,14 @@
+{
+  "head_commit": "6623163f3a3bad1903b4b5d4fae9bdff26267c4b",
+  "python": "3.12",
+  "platform": "macOS",
+  "suite": "tests/devcontext",
+  "passed": 50,
+  "failed": 1,
+  "skipped": 0,
+  "seconds": 33.25,
+  "failed_test": "test_external_help_names_all_arguments_parameter_limits_and_exit_codes",
+  "cause": "argparse wraps after exit-code5; assertion requires literal trailing space",
+  "test_tools": "existing disposable jsonschema4.23.0 and markdown-it-py3.0.0 packages; no runtime dependency changes",
+  "provider_or_agent_calls": 0
+}

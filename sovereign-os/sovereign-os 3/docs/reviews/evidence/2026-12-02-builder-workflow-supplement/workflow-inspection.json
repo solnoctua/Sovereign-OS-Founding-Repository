@@ -1,0 +1,61 @@
+{
+  "subject": "Separate CI configuration inspection; not a remote execution result",
+  "workflow_commit": "89b75d4f2d590bac17c7249d2a2f6578eba412b1",
+  "workflow_path": ".github/workflows/builder-compiler.yml",
+  "workflow_sha256": "04ec31c67d5cf0a1d1f0efb77e8f5713c2136040bbcd7021b77394791fdacf2d",
+  "runtime_test_commit": "706a43ed11886452dbc5873b8a45c5343d8fdd04",
+  "runtime_tests_unchanged": true,
+  "configured_jobs": 6,
+  "matrix": {
+    "os": [
+      "ubuntu-latest",
+      "macos-latest"
+    ],
+    "python": [
+      "3.11",
+      "3.12",
+      "3.13"
+    ]
+  },
+  "triggers": "pull_request (including drafts), workflow_dispatch; no duplicate push trigger",
+  "permissions": "contents:read; checkout credentials not persisted",
+  "installed_dependencies": "test-only pytest, jsonschema4.23.0, markdown-it-py3.0.0; no production installation",
+  "vault_fixture_conftest_excluded": true,
+  "automatic_third_party_pytest_plugins_disabled": true,
+  "exact_junit_guard_fixtures": [
+    {
+      "fixture": "valid",
+      "accepted": true
+    },
+    {
+      "fixture": "empty",
+      "accepted": false
+    },
+    {
+      "fixture": "skipped_count",
+      "accepted": false
+    },
+    {
+      "fixture": "skipped_node",
+      "accepted": false
+    },
+    {
+      "fixture": "failure_node",
+      "accepted": false
+    },
+    {
+      "fixture": "error_node",
+      "accepted": false
+    },
+    {
+      "fixture": "wrong_count",
+      "accepted": false
+    },
+    {
+      "fixture": "missing",
+      "accepted": false
+    }
+  ],
+  "remote_runs_executed": false,
+  "verdict": "PASS for narrow configuration/guard inspection only; actual six-cell CI execution remains pending"
+}
