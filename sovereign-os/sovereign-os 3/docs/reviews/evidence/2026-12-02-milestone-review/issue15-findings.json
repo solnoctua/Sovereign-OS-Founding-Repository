@@ -1,0 +1,21 @@
+{
+  "reviewer": "Independent Codex reviewer subagent; requested gpt-6.1-sol/high override confirmed by orchestrator (backend identity/model diversity not independently attested)",
+  "date": "2026-12-01",
+  "base_commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "subject": "Issue15 content-free malformed SQLite TEXT refusal",
+  "head_commit": "74e380f77808a1cba368385fa34c20231a498876",
+  "scope": "Both vault connection paths, exception chaining and HTTP/log boundary, transaction rollback, unchanged Unicode and backup/restore/Forget/schema; synthetic data only.",
+  "verdict": "PASS",
+  "findings": [],
+  "verification": [
+    "848 passed in33.14s: tests/adversarial plus test_schema_v5_migration.py, test_context_compiler.py, test_conversation.py; source selected with explicit PYTHONPATH=src.",
+    "Reviewer-owned independent_security_probe.py: five invalid UTF8 encodings; 25 HTTP409 checks, raw snapshots unchanged after failed write/read, v4 migration refused byte-identically, Unicode backup/restore and scoped Forget preserved.",
+    "Reviewer-owned real ephemeral uvicorn probe with default access logging: memories, export, Forget, health all409; canary and traceback absent.",
+    "Diff has no schema/trigger changes; exactly two sqlite3.connect sites in sovereign source, each uses strict decoder. git diff --check passed."
+  ],
+  "limits": [
+    "No personal vaults, process environment inspection, provider calls, fixed8765/8766 ports, cloud tests, Linux CI, or recovery tool exercised.",
+    "PASS is for narrow Issue15 repair only; affected malformed records still cannot be forgotten, and Security Gate remains NOT PASSED.",
+    "Initial reviewer probe incorrectly expected health200 on malformed vault; corrected readiness to static root and verified health409. Initial pytest invocation named nonexistent test_store.py and executed no tests; corrected run above."
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "README.txt": "6d0f4b4676eb7acbe3d2219f28848a1f3421588adc64bb410fd47d3b98dbdd21",
+  "identity-findings.json": "7b6ee435b0a30967613ac3ada94fc4a119d9027bb4283607af2ce8e81db74855",
+  "independent-identity-results.json": "71184663fbd388ffa65dbe58fd6c41818fdaf72f5b063ca7c693689b6f2ebdad",
+  "independent-launcher-fix-results.json": "86746ef5b71e72608c7bfc73de4476e6af11acfed5bb2160f06fadecd6a089d1",
+  "independent-launcher-results.json": "3de3548db7e327d9bcd3d527d54fb5e8643407a7711146ea7be79c31bfe32f61",
+  "independent-security-results.json": "b9bb268f68c4482bd9e5dfcc2ae483b3e840781fb057ac62d8df70a7696e6f8e",
+  "independent_identity_probe.py": "f00e656830ef68d4b8b8705ae89ac6888f0fba184b02240b71822fabc2976a6d",
+  "independent_launcher_fix_probe.py": "f5904f38c6d8d2b6f802873091590905d2189cf31b48dae71e86010a3aea6ae8",
+  "independent_launcher_probe.py": "42f9f6f2f98f88c34aef9b4e92b749e36a3c96565d377b902ea19cd700428e57",
+  "independent_security_probe.py": "d888aad1371160e6d7475d299df4d94f057b014cf1d359d16a8813ebac860d08",
+  "issue15-findings.json": "0dc5ca82475445930cc1a6522286d9f494c0fd41b3241ed67caa1b8970dd1224",
+  "launcher-ci-findings.json": "433991bd5292388c57701e189c259a72e7bc563bc0a4b8ef2fe7508048eace75",
+  "launcher-remediation-findings.json": "154ba5a291915bd8cee1f1e126867f0851eb874e7c25ef4052bd4feec8741a17",
+  "original-artifact-hashes.json": "bdb6ac04576d9ba70d7f0a3d05c882a9bf93a91414bb83677573ffbb9fa77670",
+  "reviewed-source-hashes.json": "cef16c68944ba783ba42078f560ef808d7d7c636f8cefdb51ed465d3f1b54e7b",
+  "sanitization-provenance.json": "4b3136f353cf04bbe94f834d45c503e90d31988d7c70b540c11febbf79a7ec8d",
+  "verification-results.json": "ed96ad297693fa89f763ba7c76a0cc483068da427f1110dd4db2aa4c0674237c"
+}

@@ -13,3 +13,5 @@ The older duplicate `sovereign-os/*.md` v0.1 founding files have been removed fr
 **Security:** current prototype is only for synthetic/intentionally non-sensitive content; do not commit personal records, database files, recordings or secrets. The repository has root ignore rules and a CI check against tracked runtime artifacts; still inspect `git status` before committing, and never treat an ignore file as protection against already-committed data (see the [Security Gate](sovereign-os/sovereign-os%203/docs/SECURITY-GATE.md)).
 
 **Combined publication candidate:** [integration and verification record](sovereign-os/sovereign-os%203/docs/engineering/COMBINED-CANDIDATE-2026-12-01.md).
+
+**Focused operational milestone:** [current implementation and acceptance](sovereign-os/sovereign-os%203/docs/engineering/OPERATIONAL-MILESTONE.md), [concrete security completion register](sovereign-os/sovereign-os%203/docs/engineering/SECURITY-COMPLETION-REGISTER.md). The milestone continues PR29/30; it does not repeat the historical reconciliation or grant merges/data/paid execution.

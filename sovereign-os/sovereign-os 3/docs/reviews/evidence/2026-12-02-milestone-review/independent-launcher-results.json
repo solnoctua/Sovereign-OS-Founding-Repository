@@ -1,0 +1,40 @@
+{
+  "source": "sovereign-os/sovereign-os 3/scripts/sovereign-dev.py @e9926d97e070ec5b158db7a663cfa64e27e070f3",
+  "results": [
+    {
+      "case": "empty",
+      "status": 1,
+      "events": []
+    },
+    {
+      "case": "whitespace",
+      "status": 1,
+      "events": []
+    },
+    {
+      "case": "embedded_nul",
+      "status": 1,
+      "events": [
+        "stop_called",
+        "start_called",
+        "subprocess_environment_rejected"
+      ]
+    },
+    {
+      "case": "valid",
+      "status": 0,
+      "events": [
+        "stop_called",
+        "start_called"
+      ]
+    }
+  ],
+  "real_disposable_child": {
+    "synthetic_child_initially_ready": true,
+    "restart_status": 1,
+    "original_managed_child_stopped": true,
+    "replacement_process_record_absent": true,
+    "port": 60809
+  },
+  "conclusion": "Embedded NUL passes prepare_start; restart terminates the previously ready synthetic child, then subprocess environment encoding rejects replacement launch."
+}

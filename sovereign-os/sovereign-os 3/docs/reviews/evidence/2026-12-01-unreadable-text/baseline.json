@@ -1,0 +1,50 @@
+{
+  "baseline": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "synthetic_only": true,
+  "results": [
+    {
+      "operation": "list",
+      "exception_type": "OperationalError",
+      "content_in_formatted_exception": true
+    },
+    {
+      "operation": "forget-preview",
+      "exception_type": "OperationalError",
+      "content_in_formatted_exception": true
+    },
+    {
+      "operation": "forget",
+      "exception_type": "OperationalError",
+      "content_in_formatted_exception": true
+    },
+    {
+      "operation": "export",
+      "exception_type": "VaultStateInvalid",
+      "content_in_formatted_exception": false
+    },
+    {
+      "method": "GET",
+      "url": "/api/memories",
+      "status": 500,
+      "response_contains_canary": false
+    },
+    {
+      "method": "GET",
+      "url": "/api/memories/bad/forget-preview",
+      "status": 500,
+      "response_contains_canary": false
+    },
+    {
+      "method": "DELETE",
+      "url": "/api/memories/bad",
+      "status": 500,
+      "response_contains_canary": false
+    },
+    {
+      "method": "GET",
+      "url": "/api/export",
+      "status": 409,
+      "response_contains_canary": false
+    }
+  ]
+}

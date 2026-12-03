@@ -1,0 +1,204 @@
+{
+  "scope": "Paper-model specification checks only; no production implementation tested",
+  "passed": 30,
+  "checks": [
+    {
+      "case": "999_predecessors",
+      "result": [
+        "private",
+        null
+      ]
+    },
+    {
+      "case": "1000_predecessors",
+      "result": [
+        "private",
+        null
+      ]
+    },
+    {
+      "case": "1001_predecessors",
+      "result": [
+        "sensitive",
+        "lineage_unresolved"
+      ]
+    },
+    {
+      "case": "active_correction_A",
+      "result": [
+        "sensitive",
+        "active_with_correction"
+      ]
+    },
+    {
+      "case": "active_correction_B",
+      "result": [
+        "sensitive",
+        "lineage"
+      ]
+    },
+    {
+      "case": "active_correction_C",
+      "result": [
+        "sensitive",
+        "lineage"
+      ]
+    },
+    {
+      "case": "claims_have_no_active_correction_rule",
+      "result": [
+        "private",
+        null
+      ]
+    },
+    {
+      "case": "no_backward_from_sensitive_successor",
+      "result": [
+        "private",
+        null
+      ]
+    },
+    {
+      "case": "malformed_or_unresolved_8",
+      "result": [
+        "sensitive",
+        "lineage_unresolved"
+      ]
+    },
+    {
+      "case": "malformed_or_unresolved_9",
+      "result": [
+        "sensitive",
+        "lineage_unresolved"
+      ]
+    },
+    {
+      "case": "malformed_or_unresolved_10",
+      "result": [
+        "sensitive",
+        "lineage_unresolved"
+      ]
+    },
+    {
+      "case": "malformed_or_unresolved_11",
+      "result": [
+        "sensitive",
+        "lineage_unresolved"
+      ]
+    },
+    {
+      "case": "own_precedence",
+      "result": [
+        "sensitive",
+        "own"
+      ]
+    },
+    {
+      "case": "reached_restriction_precedes_unresolved",
+      "result": [
+        "sensitive",
+        "lineage"
+      ]
+    },
+    {
+      "case": "claim_ancestor_integrity_unconfirmed",
+      "result": [
+        "sensitive",
+        "lineage"
+      ]
+    },
+    {
+      "case": "claim_ancestor_integrity_mismatch",
+      "result": [
+        "sensitive",
+        "lineage"
+      ]
+    },
+    {
+      "case": "claim_ancestor_integrity_committed",
+      "result": [
+        "private",
+        null
+      ]
+    },
+    {
+      "case": "import_conflict_17",
+      "result": true
+    },
+    {
+      "case": "import_conflict_18",
+      "result": false
+    },
+    {
+      "case": "import_conflict_19",
+      "result": true
+    },
+    {
+      "case": "import_conflict_20",
+      "result": false
+    },
+    {
+      "case": "N2_S2_continuation",
+      "result": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "case": "N2_S3_local_turn_excluded",
+      "result": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "case": "N2_S4_latest_dependency_restricted",
+      "result": []
+    },
+    {
+      "case": "N2_stop_at_middle_ineligible",
+      "result": [
+        3
+      ]
+    },
+    {
+      "case": "N2_budget_suffix",
+      "result": [
+        4,
+        5
+      ]
+    },
+    {
+      "case": "N2_newest_over_budget_blocks_older",
+      "result": []
+    },
+    {
+      "case": "N2_first_private_is_forward_only",
+      "result": [
+        null,
+        null,
+        "private",
+        "private"
+      ]
+    },
+    {
+      "case": "N2_stricter_thread_covers_earlier",
+      "result": [
+        "sensitive",
+        "sensitive",
+        "sensitive",
+        "sensitive"
+      ]
+    },
+    {
+      "case": "N2_no_ordinary_sensitive_to_private",
+      "result": true
+    }
+  ]
+}

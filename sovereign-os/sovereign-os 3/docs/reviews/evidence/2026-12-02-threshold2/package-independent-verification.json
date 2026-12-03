@@ -1,0 +1,129 @@
+{
+  "manifest_sha256": "6bb502728636ee4e34f7a298e44ace4332f213f1db6ced830113a8a5d93f5be0",
+  "allowlisted_count": 10,
+  "documents": [
+    {
+      "relative_path": "knowledge/01-sovereign-identity.md",
+      "sha256": "7c146e10c313638f26549f0738d89ffedb64940f1616e22b29fc01ab5d3bff0d",
+      "bytes": 2029,
+      "capture_codepoints": 2152,
+      "hash_matches_manifest_and_admission": true,
+      "valid_utf8": true,
+      "fits_existing_capture": true,
+      "classification": "public project summary; documentary evidence only",
+      "approved_to_ingest": false
+    },
+    {
+      "relative_path": "knowledge/02-principles-and-governance.md",
+      "sha256": "0a7b77e621dff4e4b32d775b45730d269694b0552f5bc5949856192051714b3c",
+      "bytes": 1953,
+      "capture_codepoints": 2087,
+      "hash_matches_manifest_and_admission": true,
+      "valid_utf8": true,
+      "fits_existing_capture": true,
+      "classification": "public project summary; documentary evidence only",
+      "approved_to_ingest": false
+    },
+    {
+      "relative_path": "knowledge/03-memory-and-context.md",
+      "sha256": "b3a2e485b490e00af93a9ccf4fc660526967de99a2c02d23a692e06f02afff6c",
+      "bytes": 2728,
+      "capture_codepoints": 2851,
+      "hash_matches_manifest_and_admission": true,
+      "valid_utf8": true,
+      "fits_existing_capture": true,
+      "classification": "public project summary; documentary evidence only",
+      "approved_to_ingest": false
+    },
+    {
+      "relative_path": "knowledge/04-builder.md",
+      "sha256": "d7b38f8678bf555dc9f20dd8bc0dc699821ae4e775df8e69ad6740e7aceb3c7f",
+      "bytes": 3219,
+      "capture_codepoints": 3315,
+      "hash_matches_manifest_and_admission": true,
+      "valid_utf8": true,
+      "fits_existing_capture": true,
+      "classification": "public project summary; documentary evidence only",
+      "approved_to_ingest": false
+    },
+    {
+      "relative_path": "knowledge/05-capability-status.md",
+      "sha256": "86972010f2efea6be1fd0f5550a3367cb1232f26d3edd25ae00343f538ffbfa2",
+      "bytes": 2951,
+      "capture_codepoints": 3077,
+      "hash_matches_manifest_and_admission": true,
+      "valid_utf8": true,
+      "fits_existing_capture": true,
+      "classification": "public project summary; documentary evidence only",
+      "approved_to_ingest": false
+    },
+    {
+      "relative_path": "knowledge/06-safety-boundaries.md",
+      "sha256": "7f47becfe2efad852c902f907ae74d88283b4cf5c9fc3dd30373453c3167d84d",
+      "bytes": 2129,
+      "capture_codepoints": 2255,
+      "hash_matches_manifest_and_admission": true,
+      "valid_utf8": true,
+      "fits_existing_capture": true,
+      "classification": "public project summary; documentary evidence only",
+      "approved_to_ingest": false
+    },
+    {
+      "relative_path": "knowledge/07-synthetic-study-and-project-demo.md",
+      "sha256": "677af2d91d74953a55095240d9474677576cc10b2e6157de00ec2424d4fdc88f",
+      "bytes": 1241,
+      "capture_codepoints": 1382,
+      "hash_matches_manifest_and_admission": true,
+      "valid_utf8": true,
+      "fits_existing_capture": true,
+      "classification": "synthetic",
+      "approved_to_ingest": false
+    },
+    {
+      "relative_path": "knowledge/08-generative-ui-and-models.md",
+      "sha256": "5ebaff189a449105276d4b7e6631df76c675c103585fe371e80775bae307b1b4",
+      "bytes": 2253,
+      "capture_codepoints": 2386,
+      "hash_matches_manifest_and_admission": true,
+      "valid_utf8": true,
+      "fits_existing_capture": true,
+      "classification": "public project summary; documentary evidence only",
+      "approved_to_ingest": false
+    },
+    {
+      "relative_path": "knowledge/09-learning-and-reflection.md",
+      "sha256": "229bea704b3e299ddd53a77c88dbaa3d7bceb077bfad9773517e7d94465190e5",
+      "bytes": 2558,
+      "capture_codepoints": 2690,
+      "hash_matches_manifest_and_admission": true,
+      "valid_utf8": true,
+      "fits_existing_capture": true,
+      "classification": "public project summary; documentary evidence only",
+      "approved_to_ingest": false
+    },
+    {
+      "relative_path": "knowledge/10-development-priorities.md",
+      "sha256": "139db523235298428bb07abf19497c9eb0914ec2cd206fdabc5c27401be40968",
+      "bytes": 1647,
+      "capture_codepoints": 1771,
+      "hash_matches_manifest_and_admission": true,
+      "valid_utf8": true,
+      "fits_existing_capture": true,
+      "classification": "public project summary; documentary evidence only",
+      "approved_to_ingest": false
+    }
+  ],
+  "excluded_from_ingestion": [
+    "README.md",
+    "MANIFEST.json",
+    "evaluation/acceptance-cases.md",
+    "all other files not in exact ten-file allowlist"
+  ],
+  "content_review": "Independent read of all ten files: project/governance/capability snapshots plus explicitly fictional Atlas example; no individual profile, credentials, raw conversations or private academic/financial/health facts identified. Dated source claims stay scoped to pinned commits.",
+  "trusted_policy": false,
+  "automatic_memory_claims": false,
+  "cloud_authorization": false,
+  "ingestion_performed": false,
+  "package_changed": false,
+  "threshold2_passed": false
+}

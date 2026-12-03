@@ -1,0 +1,24 @@
+{
+  "reviewer": "Independent Codex reviewer subagent; requested gpt-6.1-sol/high override confirmed by orchestrator (backend identity/model diversity not independently attested)",
+  "date": "2026-12-01",
+  "findings": [],
+  "verdict": "PASS",
+  "subject": "ADR0013 versioned application identity exact-disclosure delta",
+  "base_commit": "e9926d97e070ec5b158db7a663cfa64e27e070f3",
+  "head_commit": "5a453771fbe044a811e1faaa5685f4dde233ee96",
+  "scope": "Identity source constant, both prompt renderers, metadata, old-golden preservation, exact provider/disclosure binding; runtime code delta only.",
+  "verification": [
+    "252 targeted identity/compiler/conversation/adversarial tests passed.",
+    "Additional provider streaming/model-registry regression results recorded in verification-results.json.",
+    "Independent identity probe:20 cases across all5providers, streaming/nonstreaming, visuals on/off. Actual adapter HTTP bodies intercepted by httpx.MockTransport exactly match previews. Changed identity version rejects stale approval409 before transport.",
+    "Hostile pinned evidence and earlier model authority assertions never enter system text; vault export unchanged; local evidence causes zero adapter HTTP calls.",
+    "Default Benchmark0003 --check passed; historical single-question hashes still pass with explicit identity-prefix removal.",
+    "git diff --check passed."
+  ],
+  "limits": [
+    "No live model call or claim of model understanding; all HTTP transport intercepted, synthetic credentials and vaults only.",
+    "Identity text/version is application policy subject to founder adoption of proposed ADR0013; this PASS does not ratify it.",
+    "Identity is not proof of runtime commit, capability availability, or Security Gate readiness.",
+    "Reviewed exact5a45377 identity delta; later launcher remediation reviewed separately."
+  ]
+}

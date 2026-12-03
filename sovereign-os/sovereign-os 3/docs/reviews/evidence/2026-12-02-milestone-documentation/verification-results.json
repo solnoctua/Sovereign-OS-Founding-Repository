@@ -1,0 +1,480 @@
+{
+  "snapshot_unchanged": {
+    "README.md": true,
+    "sovereign-os/sovereign-os 3/ARCHITECTURE.md": true,
+    "sovereign-os/sovereign-os 3/README.md": true,
+    "sovereign-os/sovereign-os 3/ROADMAP.md": true,
+    "sovereign-os/sovereign-os 3/docs/FOUNDER-DECISIONS.md": true,
+    "sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md": true,
+    "sovereign-os/sovereign-os 3/docs/engineering/BUILDER-CAPABILITY-MATRIX.md": true,
+    "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md": true,
+    "sovereign-os/sovereign-os 3/docs/engineering/SECURITY-COMPLETION-REGISTER.md": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/FOUNDER-RECOMMENDATION.txt": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/d15-n2-findings.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/input-hashes.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/publication-files.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/specification-results.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/specification_checks.py": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/README.txt": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/artifact-hashes.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/identity-findings.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent-identity-results.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent-launcher-fix-results.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent-launcher-results.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent-security-results.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent_identity_probe.py": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent_launcher_fix_probe.py": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent_launcher_probe.py": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent_security_probe.py": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/issue15-findings.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/launcher-ci-findings.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/launcher-remediation-findings.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/original-artifact-hashes.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/reviewed-source-hashes.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/sanitization-provenance.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/verification-results.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-retrieval-review/findings.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-retrieval-review/probe.log": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-retrieval-review/probe.py": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/README.txt": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/artifact-hashes.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/bound-runtime-plan-verification.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/empty-vault-readonly-verification.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/final-findings.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/final-input-hashes.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/frozen-admission-plan-sanitized.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/integrated-runtime-source-binding.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/package-independent-verification.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/preliminary-findings.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/reviewed-source-manifest.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/sanitization-provenance.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/synthetic-admission-results.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/synthetic_admission_probe.py": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/verification-summary.json": true,
+    "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/verify_bound_preflight.py": true
+  },
+  "copied_review_files": [
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/README.txt",
+      "source_bundle": "review-issue15-public/README.txt",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/artifact-hashes.json",
+      "source_bundle": "review-issue15-public/artifact-hashes.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/identity-findings.json",
+      "source_bundle": "review-issue15-public/identity-findings.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent-identity-results.json",
+      "source_bundle": "review-issue15-public/independent-identity-results.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent-launcher-fix-results.json",
+      "source_bundle": "review-issue15-public/independent-launcher-fix-results.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent-launcher-results.json",
+      "source_bundle": "review-issue15-public/independent-launcher-results.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent-security-results.json",
+      "source_bundle": "review-issue15-public/independent-security-results.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent_identity_probe.py",
+      "source_bundle": "review-issue15-public/independent_identity_probe.py",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent_launcher_fix_probe.py",
+      "source_bundle": "review-issue15-public/independent_launcher_fix_probe.py",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent_launcher_probe.py",
+      "source_bundle": "review-issue15-public/independent_launcher_probe.py",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/independent_security_probe.py",
+      "source_bundle": "review-issue15-public/independent_security_probe.py",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/issue15-findings.json",
+      "source_bundle": "review-issue15-public/issue15-findings.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/launcher-ci-findings.json",
+      "source_bundle": "review-issue15-public/launcher-ci-findings.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/launcher-remediation-findings.json",
+      "source_bundle": "review-issue15-public/launcher-remediation-findings.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/original-artifact-hashes.json",
+      "source_bundle": "review-issue15-public/original-artifact-hashes.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/reviewed-source-hashes.json",
+      "source_bundle": "review-issue15-public/reviewed-source-hashes.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/sanitization-provenance.json",
+      "source_bundle": "review-issue15-public/sanitization-provenance.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-review/verification-results.json",
+      "source_bundle": "review-issue15-public/verification-results.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-retrieval-review/findings.json",
+      "source_bundle": "retrieval-review/findings.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-retrieval-review/probe.log",
+      "source_bundle": "retrieval-review/probe.log",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-retrieval-review/probe.py",
+      "source_bundle": "retrieval-review/probe.py",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/FOUNDER-RECOMMENDATION.txt",
+      "source_bundle": "review-d15-n2/FOUNDER-RECOMMENDATION.txt",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/d15-n2-findings.json",
+      "source_bundle": "review-d15-n2/d15-n2-findings.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/input-hashes.json",
+      "source_bundle": "review-d15-n2/input-hashes.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/publication-files.json",
+      "source_bundle": "review-d15-n2/publication-files.json",
+      "same_bytes": false
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/specification-results.json",
+      "source_bundle": "review-d15-n2/specification-results.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-d15-n2-policy/specification_checks.py",
+      "source_bundle": "review-d15-n2/specification_checks.py",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/README.txt",
+      "source_bundle": "review-threshold2-public/README.txt",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/artifact-hashes.json",
+      "source_bundle": "review-threshold2-public/artifact-hashes.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/bound-runtime-plan-verification.json",
+      "source_bundle": "review-threshold2-public/bound-runtime-plan-verification.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/empty-vault-readonly-verification.json",
+      "source_bundle": "review-threshold2-public/empty-vault-readonly-verification.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/final-findings.json",
+      "source_bundle": "review-threshold2-public/final-findings.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/final-input-hashes.json",
+      "source_bundle": "review-threshold2-public/final-input-hashes.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/frozen-admission-plan-sanitized.json",
+      "source_bundle": "review-threshold2-public/frozen-admission-plan-sanitized.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/integrated-runtime-source-binding.json",
+      "source_bundle": "review-threshold2-public/integrated-runtime-source-binding.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/package-independent-verification.json",
+      "source_bundle": "review-threshold2-public/package-independent-verification.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/preliminary-findings.json",
+      "source_bundle": "review-threshold2-public/preliminary-findings.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/reviewed-source-manifest.json",
+      "source_bundle": "review-threshold2-public/reviewed-source-manifest.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/sanitization-provenance.json",
+      "source_bundle": "review-threshold2-public/sanitization-provenance.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/synthetic-admission-results.json",
+      "source_bundle": "review-threshold2-public/synthetic-admission-results.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/synthetic_admission_probe.py",
+      "source_bundle": "review-threshold2-public/synthetic_admission_probe.py",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/verification-summary.json",
+      "source_bundle": "review-threshold2-public/verification-summary.json",
+      "same_bytes": true
+    },
+    {
+      "file": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-threshold2/verify_bound_preflight.py",
+      "source_bundle": "review-threshold2-public/verify_bound_preflight.py",
+      "same_bytes": true
+    }
+  ],
+  "exposure_scan_hits": [],
+  "added_local_links": [
+    {
+      "source": "README.md",
+      "target": "sovereign-os/sovereign-os%203/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "exists": true
+    },
+    {
+      "source": "README.md",
+      "target": "sovereign-os/sovereign-os%203/docs/engineering/SECURITY-COMPLETION-REGISTER.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/ARCHITECTURE.md",
+      "target": "docs/engineering/OPERATIONAL-MILESTONE.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/ARCHITECTURE.md",
+      "target": "docs/engineering/SECURITY-COMPLETION-REGISTER.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/README.md",
+      "target": "docs/engineering/OPERATIONAL-MILESTONE.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/README.md",
+      "target": "docs/engineering/SECURITY-COMPLETION-REGISTER.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/ROADMAP.md",
+      "target": "docs/engineering/OPERATIONAL-MILESTONE.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/ROADMAP.md",
+      "target": "docs/engineering/SECURITY-COMPLETION-REGISTER.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/FOUNDER-DECISIONS.md",
+      "target": "engineering/OPERATIONAL-MILESTONE.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/FOUNDER-DECISIONS.md",
+      "target": "engineering/SECURITY-COMPLETION-REGISTER.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md",
+      "target": "engineering/SECURITY-COMPLETION-REGISTER.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/BUILDER-CAPABILITY-MATRIX.md",
+      "target": "OPERATIONAL-MILESTONE.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "../adr/0013-application-identity.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "../reviews/evidence/2026-12-02-d15-n2-policy/d15-n2-findings.json",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "../reviews/evidence/2026-12-02-milestone-review/README.txt",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "../reviews/evidence/2026-12-02-retrieval-review/findings.json",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "BROWSER-CI.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "BUILDER-CAPABILITY-MATRIX.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "BUILDER-HISTORY.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "REPOSITORY-RECONCILIATION-2026-12-01.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md",
+      "target": "SECURITY-COMPLETION-REGISTER.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/SECURITY-COMPLETION-REGISTER.md",
+      "target": "../SECURITY-GATE.md",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/SECURITY-COMPLETION-REGISTER.md",
+      "target": "../reviews/evidence/2026-12-02-threshold2/final-findings.json",
+      "exists": true
+    },
+    {
+      "source": "sovereign-os/sovereign-os 3/docs/engineering/SECURITY-COMPLETION-REGISTER.md",
+      "target": "OPERATIONAL-MILESTONE.md",
+      "exists": true
+    }
+  ],
+  "combined_junit": {
+    "sha256": "d7ac7a38f0fed64d790fea9a6e4ad4df781cd39882036ceba8690c2a13ccfd68",
+    "testcases": 1251,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "testsuites": [
+      {
+        "name": "pytest",
+        "errors": "0",
+        "failures": "0",
+        "skipped": "0",
+        "tests": "1251",
+        "time": "186.673",
+        "timestamp": "2026-12-01T16:51:51.946173-08:00",
+        "hostname": "Mac"
+      }
+    ],
+    "browser_classes": {
+      "tests.browser.test_chat_ui": 68,
+      "tests.browser.test_generative_ui": 18,
+      "tests.browser.test_operational_ui": 10,
+      "tests.browser.test_visual_workspace": 12,
+      "tests.test_browser_evidence": 6
+    }
+  },
+  "commits": [
+    "3d9a27d Extend retrieval benchmark with frozen external inputs and no-source metrics",
+    "63bfe33 Refuse unreadable vault text without exposing stored content",
+    "909c895 Reject non-HTTP credential bytes before stopping a running instance",
+    "5a45377 Bind versioned Sovereign identity into all approved model context",
+    "e9926d9 Preserve running instance on credential cancellation and execute UI CI"
+  ],
+  "publication_inventory": {
+    "attribution": "Parent inventory of unchanged reviewer files selected for publication; original input blobs remain referenced by exact Git commit/path/hash.",
+    "hashes_match": true,
+    "reviewer_file_count": 5
+  },
+  "public_sanitization_hash_checks": [
+    {
+      "bundle": "2026-12-02-milestone-review",
+      "files": 16,
+      "all_match": true
+    },
+    {
+      "bundle": "2026-12-02-threshold2",
+      "files": 14,
+      "all_match": true
+    }
+  ],
+  "combined_run_summary": [
+    "1251 passed, 1 warning in 186.71s (0:03:06)"
+  ],
+  "scope_boundaries": {
+    "6623163": false,
+    "9497c1f": false
+  },
+  "diff_check": true,
+  "cited_review_source_hashes": [
+    {
+      "scope": "issue15",
+      "commit": "74e380f77808a1cba368385fa34c20231a498876",
+      "files": 8,
+      "all_match": true
+    },
+    {
+      "scope": "launcher-ci",
+      "commit": "e9926d97e070ec5b158db7a663cfa64e27e070f3",
+      "files": 9,
+      "all_match": true
+    },
+    {
+      "scope": "identity",
+      "commit": "5a453771fbe044a811e1faaa5685f4dde233ee96",
+      "files": 6,
+      "all_match": true
+    },
+    {
+      "scope": "launcher-remediation",
+      "commit": "909c895610b04b369b84df1938b2c3c28a918f80",
+      "files": 2,
+      "all_match": true
+    }
+  ]
+}

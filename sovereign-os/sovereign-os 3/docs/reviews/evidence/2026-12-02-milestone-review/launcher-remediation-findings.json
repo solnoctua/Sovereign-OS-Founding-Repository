@@ -1,0 +1,33 @@
+{
+  "reviewer": "Independent Codex reviewer subagent; requested gpt-6.1-sol/high override confirmed by orchestrator (backend identity/model diversity not independently attested)",
+  "date": "2026-12-01",
+  "findings": [],
+  "verdict": "PASS",
+  "subject": "Independent closure of launcher F-1 at909c895",
+  "base_commit": "5a453771fbe044a811e1faaa5685f4dde233ee96",
+  "head_commit": "909c895610b04b369b84df1938b2c3c28a918f80",
+  "scope": "Narrow credential validator remediation of reviewer-owned launcher-ci-findings.json F-1; original finding/evidence remain separate.",
+  "verification": [
+    "33 launcher tests passed at exact909c895, including existing actual disposable-child lifecycle tests.",
+    "Independent launcher fix probe: six invalid strings (NUL, control, DEL, nonASCII, surrogate, whitespace) all exit1 with neither stop nor start called. Valid printableASCII key exits0 and is passed unchanged through prepared environment.",
+    "No synthetic key printed; source diff adds visibleASCII validation before stop and three regression cases."
+  ],
+  "dispositions": [
+    {
+      "original_artifact": "launcher-ci-findings.json",
+      "finding": "F-1",
+      "original_status": "open at e9926d9",
+      "remediation_commit": "909c895610b04b369b84df1938b2c3c28a918f80",
+      "status": "fixed",
+      "independent_disposition": "accepted",
+      "evidence": [
+        "independent-launcher-fix-results.json",
+        "verification-results.json"
+      ]
+    }
+  ],
+  "limits": [
+    "No primary instance, fixed8765/8766 port, personal vault, real credential, Keychain or provider call exercised.",
+    "This is narrow F-1 closure, not general robustness against disk/runtime failure after a stop."
+  ]
+}

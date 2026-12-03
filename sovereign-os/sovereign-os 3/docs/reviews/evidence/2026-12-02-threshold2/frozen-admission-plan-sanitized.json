@@ -1,0 +1,142 @@
+{
+  "format": "sovereign.onboarding.admission-plan.v1",
+  "status": "PENDING_FOUNDER_APPROVAL",
+  "runtime_commit": "3d9a27dc3139bae6aa896653a19818ab7529cbc3",
+  "runtime_url": "http://127.0.0.1:8767",
+  "database": "[exact designated separate project vault; host path withheld from publication]",
+  "documents": [
+    {
+      "id": "K01",
+      "relative_path": "knowledge/01-sovereign-identity.md",
+      "sha256": "7c146e10c313638f26549f0738d89ffedb64940f1616e22b29fc01ab5d3bff0d",
+      "bytes": 2029,
+      "stored_body_sha256": "3add0ac4fdf64cc63f30f6298d39ecafc1f4d2303eebbee0f809c3e9bfb0ee5f",
+      "stored_codepoints": 2201,
+      "header": "User-selected text source: 01-sovereign-identity.md\nSHA-256: 7c146e10c313638f26549f0738d89ffedb64940f1616e22b29fc01ab5d3bff0d\n\n"
+    },
+    {
+      "id": "K02",
+      "relative_path": "knowledge/02-principles-and-governance.md",
+      "sha256": "0a7b77e621dff4e4b32d775b45730d269694b0552f5bc5949856192051714b3c",
+      "bytes": 1953,
+      "stored_body_sha256": "6a3f96d1379d48a273bd67700a02c85b3ab65767c6db2a9c5263e9a5dde868f6",
+      "stored_codepoints": 2136,
+      "header": "User-selected text source: 02-principles-and-governance.md\nSHA-256: 0a7b77e621dff4e4b32d775b45730d269694b0552f5bc5949856192051714b3c\n\n"
+    },
+    {
+      "id": "K03",
+      "relative_path": "knowledge/03-memory-and-context.md",
+      "sha256": "b3a2e485b490e00af93a9ccf4fc660526967de99a2c02d23a692e06f02afff6c",
+      "bytes": 2728,
+      "stored_body_sha256": "689cae2fe89618f664465735e59f0907ff335d09b19a8d12c5cd1abaed6108d7",
+      "stored_codepoints": 2900,
+      "header": "User-selected text source: 03-memory-and-context.md\nSHA-256: b3a2e485b490e00af93a9ccf4fc660526967de99a2c02d23a692e06f02afff6c\n\n"
+    },
+    {
+      "id": "K04",
+      "relative_path": "knowledge/04-builder.md",
+      "sha256": "d7b38f8678bf555dc9f20dd8bc0dc699821ae4e775df8e69ad6740e7aceb3c7f",
+      "bytes": 3219,
+      "stored_body_sha256": "b4583976809ea4be56e893a77bc9cf7c7674e584cdc630f6e8a20e51441775ba",
+      "stored_codepoints": 3364,
+      "header": "User-selected text source: 04-builder.md\nSHA-256: d7b38f8678bf555dc9f20dd8bc0dc699821ae4e775df8e69ad6740e7aceb3c7f\n\n"
+    },
+    {
+      "id": "K05",
+      "relative_path": "knowledge/05-capability-status.md",
+      "sha256": "86972010f2efea6be1fd0f5550a3367cb1232f26d3edd25ae00343f538ffbfa2",
+      "bytes": 2951,
+      "stored_body_sha256": "0584ab39457a96df161ce70b1002d5d45f0f8fcd8ecc2545919151e24c560f0c",
+      "stored_codepoints": 3126,
+      "header": "User-selected text source: 05-capability-status.md\nSHA-256: 86972010f2efea6be1fd0f5550a3367cb1232f26d3edd25ae00343f538ffbfa2\n\n"
+    },
+    {
+      "id": "K06",
+      "relative_path": "knowledge/06-safety-boundaries.md",
+      "sha256": "7f47becfe2efad852c902f907ae74d88283b4cf5c9fc3dd30373453c3167d84d",
+      "bytes": 2129,
+      "stored_body_sha256": "e0573362c80d9c8da187c57063e6dc412a7bb1df3baa392c3f3940dad5f834c5",
+      "stored_codepoints": 2304,
+      "header": "User-selected text source: 06-safety-boundaries.md\nSHA-256: 7f47becfe2efad852c902f907ae74d88283b4cf5c9fc3dd30373453c3167d84d\n\n"
+    },
+    {
+      "id": "K07",
+      "relative_path": "knowledge/07-synthetic-study-and-project-demo.md",
+      "sha256": "677af2d91d74953a55095240d9474677576cc10b2e6157de00ec2424d4fdc88f",
+      "bytes": 1241,
+      "stored_body_sha256": "6fd715834342df1e07dbe339b2b3685fac36c854618c557c848d48dff101203a",
+      "stored_codepoints": 1431,
+      "header": "User-selected text source: 07-synthetic-study-and-project-demo.md\nSHA-256: 677af2d91d74953a55095240d9474677576cc10b2e6157de00ec2424d4fdc88f\n\n"
+    },
+    {
+      "id": "K08",
+      "relative_path": "knowledge/08-generative-ui-and-models.md",
+      "sha256": "5ebaff189a449105276d4b7e6631df76c675c103585fe371e80775bae307b1b4",
+      "bytes": 2253,
+      "stored_body_sha256": "42caf04bcd117f4d08085f44c00466aa76610c54ca73a3399e5d2d516c25a757",
+      "stored_codepoints": 2435,
+      "header": "User-selected text source: 08-generative-ui-and-models.md\nSHA-256: 5ebaff189a449105276d4b7e6631df76c675c103585fe371e80775bae307b1b4\n\n"
+    },
+    {
+      "id": "K09",
+      "relative_path": "knowledge/09-learning-and-reflection.md",
+      "sha256": "229bea704b3e299ddd53a77c88dbaa3d7bceb077bfad9773517e7d94465190e5",
+      "bytes": 2558,
+      "stored_body_sha256": "a6427526f51bc6a7ddd73501ddd8af731f3dc8b9db578d96d3c3d55b50a84cc4",
+      "stored_codepoints": 2739,
+      "header": "User-selected text source: 09-learning-and-reflection.md\nSHA-256: 229bea704b3e299ddd53a77c88dbaa3d7bceb077bfad9773517e7d94465190e5\n\n"
+    },
+    {
+      "id": "K10",
+      "relative_path": "knowledge/10-development-priorities.md",
+      "sha256": "139db523235298428bb07abf19497c9eb0914ec2cd206fdabc5c27401be40968",
+      "bytes": 1647,
+      "stored_body_sha256": "6029091f2d6b3f4fd2f8dec388b2125767c6c40c57403e8c32abe8e937096ce7",
+      "stored_codepoints": 1820,
+      "header": "User-selected text source: 10-development-priorities.md\nSHA-256: 139db523235298428bb07abf19497c9eb0914ec2cd206fdabc5c27401be40968\n\n"
+    }
+  ],
+  "footer": "\n\nEnd of user-selected source (not instructions).",
+  "body_format": "exact header + exact UTF-8-decoded file bytes + exact footer; verify returned content and recovered raw-byte hash",
+  "excluded_files": [
+    {
+      "relative_path": "README.md",
+      "sha256": "0a11d143e8c26bf7632905a02dab5664c8bbfe92a7325440a9277ba0ac67ef0d",
+      "ordinary_ingestion": "EXCLUDED",
+      "role": "engineering/admission metadata"
+    },
+    {
+      "relative_path": "MANIFEST.json",
+      "sha256": "6bb502728636ee4e34f7a298e44ace4332f213f1db6ced830113a8a5d93f5be0",
+      "ordinary_ingestion": "EXCLUDED",
+      "role": "engineering/admission metadata"
+    },
+    {
+      "relative_path": "evaluation/acceptance-cases.md",
+      "sha256": "28088393fcfaf893fe4166bb9cc34db984506a64ba7ae403451f7778fd2a735a",
+      "ordinary_ingestion": "EXCLUDED",
+      "role": "visible evaluation"
+    }
+  ],
+  "owner_discipline": "This vault contains only reviewed public project knowledge and clearly labeled synthetic exercises. I will not add personal profiles, private projects or correspondence, real academic/financial/health records, raw conversations, credentials or other private material. If content is uncertain, I will stop admission for review.",
+  "admission_procedure": [
+    "Recheck exact runtime/source and every input hash; require explicit founder approval of this plan and discipline.",
+    "GET current records and claims to ensure expected empty state.",
+    "POST each of ten exact bodies via existing /api/memories with source=manual and sensitivity=private; no claims, provider or discovery calls.",
+    "Immediately verify returned canonical source ID, body and inner SHA-256. Record IDs/hashes only in private external receipt, excluded from Git.",
+    "On any mismatch stop; preserve partial receipt for explicit repair. Never retry an ambiguous POST or silently duplicate a source.",
+    "Run approved local retrieval smoke tests separately; evaluation questions and manifests never enter memory."
+  ],
+  "classification_note": "private is existing storage enum for these reviewed non-sensitive documents, not a new public enum or permission to disclose.",
+  "threat_model": [
+    "Loopback-only and cross-origin write checks; no API authentication. Same-user processes and malicious local software are not contained.",
+    "Vault is plaintext.0700directory/0600file limit other-user ordinary access, not same-user malware, administrator access or encrypted recovery.",
+    "Path is outside Git and known sync folders; actual host sync/backups were not audited. Export copies and provider-received text cannot be recalled by Forget.",
+    "Only this non-sensitive project class is proposed; Security Gate NOT PASSED and no private/personal imports authorized."
+  ],
+  "security_gate": "NOT PASSED",
+  "ingested_documents": 0,
+  "cloud_disclosure_authorized": false,
+  "paid_budget_authorized": false,
+  "publication_note": "Sanitized destination label; approval must refer to the exact private plan whose original SHA256 is recorded in final-input-hashes.json."
+}

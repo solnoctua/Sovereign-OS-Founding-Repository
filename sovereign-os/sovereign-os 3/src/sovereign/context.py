@@ -28,6 +28,7 @@ import re
 from typing import Callable
 
 from . import claims as rules
+from . import identity
 
 POLICY_VERSION = "sovereign.context.v0"
 
@@ -402,7 +403,7 @@ def render_messages(question: str, items: tuple[ContextItem, ...] | list[Context
             f"{json.dumps(_context_payload(items), ensure_ascii=False, indent=1)}\n\n"
             "Answer the question. Separate what approved memory supports, what evidence alone suggests, and your own "
             "reasoning; cite labels; say what is missing.")
-    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
+    return [{"role": "system", "content": identity.prompt() + SYSTEM_PROMPT}, {"role": "user", "content": user}]
 
 
 def _context_payload(items, dated: bool = False) -> dict:
@@ -542,7 +543,7 @@ def render_conversation(message: str, items, sent: tuple) -> list[dict]:
                  f"{json.dumps(_context_payload(items, dated=True), ensure_ascii=False, indent=1)}")
     else:
         block = EMPTY_CONTEXT
-    return ([{"role": "system", "content": CONVERSATION_SYSTEM_PROMPT}]
+    return ([{"role": "system", "content": identity.prompt() + CONVERSATION_SYSTEM_PROMPT}]
             + [{"role": role, "content": quote_markers(content)} for role, _, content in sent]
             + [{"role": "user", "content": f"{block}\n\nMESSAGE:\n{quote_markers(message)}"}])
 

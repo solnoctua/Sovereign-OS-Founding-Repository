@@ -49,6 +49,48 @@ Also unchanged:
 - **Results artifact:** every result number in this document comes from the committed `evaluation/retrieval/results.json`. The test suite and `python -m evaluation.retrieval --check` verify that file against the code.
 - **No timing claims.** This benchmark measures no latency or wall-clock time.
 
+## External evaluation inputs and no-relevant-source cases (2026-12-01 candidate)
+
+This evaluation-only extension starts from combined candidate `63340109a8697b33828d589f5e56c0c8ddfcef2b`. It changes no production scorer, Context Compiler, storage schema, policy version or disclosure behavior. The original 56-query corpus, result bytes and default `--check` remain unchanged. New tests are synthetic harness-mechanics tests, **not** a new independently authored benchmark or evidence of retrieval improvement. Independent review remains required before integration.
+
+**Contract before implementation:** extend this harness with frozen external inputs and honest no-source measurements; preserve existing authority/policy checks and deterministic baseline artifacts; never write a supplied input, reuse an external destination or silently turn a missing denominator into perfect recall/precision. Only `evaluation/retrieval/`, focused tests and this document change. Rollback is a code revert; there is no runtime migration. Risks are an incorrect oracle, contaminated held-out questions, misleading denominators and content-bearing output. These remain separate from production retrieval adoption and knowledge-admission approvals.
+
+Use explicit paths for all three frozen JSON inputs and a **new output directory outside Git**:
+
+```sh
+python -m evaluation.retrieval \
+  --corpus /path/to/synthetic/corpus.json \
+  --queries /path/to/frozen/queries.json \
+  --aliases /path/to/frozen/aliases.json \
+  --output-dir /path/outside/git/new-retrieval-run
+```
+
+All four path arguments are required together. `--check` with the same arguments compares the existing artifacts without writing. Without path arguments, existing behavior is unchanged: write the bundled results/report or verify them with `--check`. External aliases may use `{"groups": []}`; no aliases are learned from evaluation questions.
+
+Input files must be regular, non-symlink UTF-8 JSON files, each at most 16 MiB. The same bytes are parsed and hashed once; reports use the supplied frozen queries rather than re-reading bundled questions. External fixture expansion is limited to 10,000 records, 10,000 claims and 1,000 questions. Existing corpus/query structures apply; at least one query is required. Input errors produce bounded CLI diagnostics without echoing questions or IDs. Individual file hashes and the existing combined fingerprint are recorded, without absolute input paths.
+
+External output contains only `results.json` and `report.md`, in a newly created mode-0700 directory with mode-0600 files. It refuses existing destinations, output symlink components, Git checkouts and missing parent directories. Check mode refuses symlink artifacts. Exclusive creation prevents accidental overwrite; this is **not** containment against a hostile same-user filesystem race. Writes are not an atomic pair; an I/O failure may leave an explicitly reported partial output directory. Output protections do not detect every sync service or certify secure erasure.
+
+Reports and JSON can contain query text and canonical IDs. Treat them according to the input data's classification; do not commit a held-out oracle or private evaluation output. The CLI is for synthetic evaluation under the current Security Gate. A non-sensitive package or any later private material requires its separate admission threshold and explicit approval; accepting a filesystem path grants neither. The harness uses only disposable evaluation databases and never opens the application's vault. Its trusted restore path constructs synthetic benchmark states; it is not an ingestion route for external knowledge into canonical memory. No provider is called.
+
+A query whose oracle establishes **no relevant source** uses:
+
+```json
+{"id":"synthetic-no-source", "tags":["no_relevant_source"],
+ "question":"An unrelated synthetic question", "expected":[], "acceptable":[],
+ "no_relevant_source":true}
+```
+
+An empty `expected` list without this explicit boolean is invalid. A no-source query cannot name expected or acceptable sources. Existing non-empty expected-source cases retain their semantics. A question with relevant background but no supplied answer (such as a fictional project's absent launch date) is **not** automatically a no-relevant-source case: keep the relevant background in its oracle and measure answer abstention separately.
+
+For no-source queries, per-query Recall@K and reciprocal rank are `null`, rendered `N/A`, and excluded from ranking averages. Summary `ranking_queries` states that denominator. For each local/cloud boundary the harness reports the number of no-source queries, false-admission items, queries with any false admissions, that query rate, empty-context rate and included raw content characters. Every included item in such a query is noise. Character counts are neither serialized request bytes nor tokens. Zero eligible items gives null governed recall; zero included items gives null precision, not 100%. All-no-source and empty-corpus runs therefore have defined and honest results.
+
+The original fixed unrelated-write control may collide with external IDs/content or match an external question. That check becomes `null`/`N/A` where invalid; it is never reported as zero changes or evidence of stability. Repeat/rebuilt-vault stability still runs. No control is tuned to hidden questions.
+
+**Blind protocol:** the independent evaluator freezes corpus, questions, expected/acceptable sources, aliases, metric definitions and acceptance criteria before the candidate run. The builder freezes the exact code/policy commit without seeing those questions. The evaluator runs the frozen candidate and retains hashes and original results. Once results/questions are exposed, subsequent runs are regression evidence; any further blind claim requires newly authored held-out questions. Visible onboarding acceptance questions remain smoke tests and must not become stored knowledge or a tuning corpus. Existing self-authored synthetic results below do not become independent evidence through this extension.
+
+Acceptance checks: default artifacts byte-identical; mixed/all-no-source/zero-included metrics; invalid oracle rejection; input snapshot/hash and supplied-query report binding; empty alias map; unrelated-control collisions; no-overwrite/output-symlink/Git checks; read-only `--check`; no provider call. Focused command: `pytest -q tests/test_retrieval_evaluation.py tests/test_retrieval_external.py`, plus `python -m evaluation.retrieval --check`, compileall and `git diff --check`. Existing policy/authority tests continue to apply. No production ranking candidate is adopted, no onboarding package is ingested and no held-out evaluation result is claimed here.
+
 ## Task
 
 Build a small, deterministic synthetic corpus and a harness that evaluate Context Compiler retrieval:
@@ -436,8 +478,8 @@ These remain open (ADR-0005 §12.2 lists the same four):
    - its `policy_version`.
 2. A relevance floor, threshold or cloud-specific policy to address precision (27–34%; R4). Each needs its own evaluation, a versioned policy and separate Tier 2 review.
 3. Evaluation follow-ups:
-   - **No-evidence queries.** Every query has at least one expected item, so what is offered for disclosure when nothing is relevant is not measured. Adding them changes the fixture, so it belongs in a follow-up.
-   - **A private, founder-run local evaluation on real notes**, never committed and only after the Security Gate. It needs the harness to read a corpus from a path.
+   - **No-evidence queries.** Every bundled query has at least one expected item, so these results do not measure what is offered when nothing is relevant. The December 1 extension supports explicit external no-source cases; independently authored corpus/oracle work and measured acceptance remain outstanding.
+   - **A private, founder-run local evaluation on real notes**, never committed and only after the applicable Security Gate approval. Explicit external paths are supported by the December 1 evaluation extension; this does not authorize real-data use.
 4. Evaluation infrastructure:
    - `evaluation/` as a non-shipped package;
    - pytest `pythonpath = ["."]`;
@@ -468,7 +510,7 @@ The module is skipped where SQLite lacks FTS5.
 ## NOT MEASURED
 
 - **Answer quality:** generated-answer correctness, abstention, and the temporal interpretation of answers ("then" vs "now", correction vs change). No model is called.
-- **Questions with no relevant evidence.**
+- **Questions with no relevant evidence in the committed 56-query corpus.** The December 1 extension tests harness mechanics for them, not a new representative or blind benchmark.
 - **Narrower settings:** pinned questions, other languages, and real usage frequencies.
 - **Latency and scale behaviour.** Hardware-dependent, deliberately not measured.
 - **Lineage sensitivity** (D15; [ADR-0007](../adr/0007-lineage-sensitivity.md) PROPOSED, not implemented): whether a private successor claim restates a sensitive predecessor.

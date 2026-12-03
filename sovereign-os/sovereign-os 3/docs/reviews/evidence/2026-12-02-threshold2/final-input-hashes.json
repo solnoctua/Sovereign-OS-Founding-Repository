@@ -1,0 +1,17 @@
+{
+  "frozen-admission-plan": {
+    "sha256": "dc766ba623bc6f95ba82ff10a95a5ab6d2b0c785660a6afe388b80a933d0469d"
+  },
+  "bootstrap-source": {
+    "sha256": "c5a6794e89db4035140c94881c452f083cf71de8af88c986ea8dcf5ad2a4271c"
+  },
+  "source-manifest": {
+    "sha256": "0de0d46321d80c039eda19fec558bd1ff6832a51b47e340c1d7f35225431eb19"
+  },
+  "private-launch-receipt": {
+    "sha256": "66786f1b602b74bb15d59d9891ff7eef805cb68af519d394ff530f0906b67294"
+  },
+  "original-preliminary-findings": {
+    "sha256": "1f6ccb134c42394502488c72d5de586afd439709deb3583b02284c70318ed785"
+  }
+}

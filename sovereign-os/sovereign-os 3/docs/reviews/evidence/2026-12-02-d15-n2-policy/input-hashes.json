@@ -1,0 +1,42 @@
+{
+  "adr0007.md": {
+    "commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+    "path": "sovereign-os/sovereign-os 3/docs/adr/0007-lineage-sensitivity.md",
+    "sha256": "736cc549e9d0b3d22dca0ac2b1de3e7cdde190f1e6803ad6132045650037729b"
+  },
+  "founder-decisions.md": {
+    "commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+    "path": "sovereign-os/sovereign-os 3/docs/FOUNDER-DECISIONS.md",
+    "sha256": "df885ce586969789945896b93f166f2144bcd9819ac534871e90dd26ed2bb662"
+  },
+  "research783e312.md": {
+    "commit": "783e31276a8e6737eae4745210213b068eb8f8d3",
+    "path": "sovereign-os/sovereign-os 3/docs/research/2026-11-28-knowledge-bank-architecture-review.md",
+    "sha256": "5b36fa84b44f0fd826f78c2f0d4070a1b385d44d211accf191bfcbe13c863712"
+  },
+  "store.py": {
+    "commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+    "path": "sovereign-os/sovereign-os 3/src/sovereign/store.py",
+    "sha256": "1aaca93389e72b1509359508acbe4962ea5fd8107c07831aea3039921b514575"
+  },
+  "context.py": {
+    "commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+    "path": "sovereign-os/sovereign-os 3/src/sovereign/context.py",
+    "sha256": "7d3b2a40d9ae7186a9ccbe02bf051af7b83fa02235adf42cd931af272eef59be"
+  },
+  "claims.py": {
+    "commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+    "path": "sovereign-os/sovereign-os 3/src/sovereign/claims.py",
+    "sha256": "3e22803de5ca0d6d842e571020a946267fbd280e70deb06f14c501c16b6ac4e0"
+  },
+  "adr0008.md": {
+    "commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+    "path": "sovereign-os/sovereign-os 3/docs/adr/0008-conversation-threads.md",
+    "sha256": "6121b0d340f4cf0c5ac3b33b1953bce0f14ce3f1681aaf0ac00586c5b45e88ed"
+  },
+  "proposal-helper.md": {
+    "path": "work/milestone/security-register.md",
+    "status": "Non-authoritative proposal helper",
+    "sha256": "b3b804eafaf3ff47b334165a837256641cc7ce82036c6cde75ec7089a205e189"
+  }
+}

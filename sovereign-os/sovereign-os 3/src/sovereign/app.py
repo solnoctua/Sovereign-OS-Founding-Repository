@@ -120,6 +120,12 @@ def create_app(db_path: str | None = None) -> FastAPI:
     vault = Vault(db_path or os.getenv("SOVEREIGN_DB_PATH", "./data/sovereign.db"))
     app.state.vault = vault
 
+    @app.exception_handler(store.VaultTextUnreadable)
+    async def unreadable_vault_text(request: Request, exc: store.VaultTextUnreadable):
+        # The storage decoder refuses before an error can quote stored text (Issue #15).
+        # This does not repair the vault or make an affected Forget succeed.
+        return JSONResponse({"detail": store.UNREADABLE_TEXT}, status_code=409)
+
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, exc: RequestValidationError):
         # Say where and why a request is invalid, never what it contained: submitted values can be personal text or
@@ -197,6 +203,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def status():
         # `conversation`: the bounds a client must respect when it sends earlier turns (ADR-0008); nothing is stored.
         return {"mode": "prototype", "local": True, "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
+                "application_identity": context.identity.describe(),
                 "providers": providers.available(),
                 "conversation": {"policy_version": context.CONVERSATION.version,
                                  "max_message_chars": context.CONVERSATION.max_message_chars,

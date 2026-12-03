@@ -1,0 +1,23 @@
+{
+  "src/sovereign/store.py": {
+    "sha256": "7948e653ec2fae74e39c0a08401e9d328a280f8743b7e2a77ab037aefa5d07f9",
+    "byte_identical_to_reviewed_commit": "74e380f77808a1cba368385fa34c20231a498876"
+  },
+  "src/sovereign/context.py": {
+    "sha256": "685c4450ce17e619b0e4a05939d42c80632adfb52e0a9476e9e6369705b7a270",
+    "byte_identical_to_reviewed_commit": "5a453771fbe044a811e1faaa5685f4dde233ee96"
+  },
+  "src/sovereign/identity.py": {
+    "sha256": "86247c7c3105d8337083ea5e3be1f1ba183ba105a883199481d9d4cbc1bb41f3",
+    "byte_identical_to_reviewed_commit": "5a453771fbe044a811e1faaa5685f4dde233ee96"
+  },
+  "scripts/sovereign-dev.py": {
+    "sha256": "3a4c643a63a3ef11215768b624519a835cb0e444c6284de1724fd5a148cbfecb",
+    "byte_identical_to_reviewed_commit": "909c895610b04b369b84df1938b2c3c28a918f80"
+  },
+  "src/sovereign/app.py": {
+    "sha256": "defec86316ee94251cc7aa99d562c0b8e881abcae05aa7a9c2c6b6249da00dab",
+    "integration_check": "Byte-identical to reviewed Issue15 app after removing the independently reviewed identity metadata line; safe handler preserved."
+  },
+  "source_commit": "3d9a27dc3139bae6aa896653a19818ab7529cbc3"
+}

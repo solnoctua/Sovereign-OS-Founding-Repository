@@ -75,10 +75,19 @@ def bundle(provider="kimi", conversation=None, question=Q, facts=FACTS):
     return build_bundle(question, provider, ["rec-pinned"], facts, context.POLICY, conversation)
 
 
-# --- ADR-0004 single questions are unchanged -------------------------------------------------------------
+# --- ADR-0004 preserved apart from ADR-0013's explicit application identity ------------------------------
 
 @pytest.mark.parametrize("provider", ["local", "kimi", "openai"])
-def test_single_question_requests_are_byte_identical_to_adr_0004(provider):
+def test_single_question_preserves_adr_0004_when_identity_prefix_is_removed(provider, monkeypatch):
+    current = build_bundle(Q, provider, ["rec-pinned"], FACTS, context.POLICY)
+    if provider == "local":
+        assert current.context_token == GOLDEN[provider]["token"]
+    else:
+        assert current.context_token != GOLDEN[provider]["token"]
+        assert current.messages[0]["content"] == context.identity.prompt() + context.SYSTEM_PROMPT
+    # Retain the original historical hashes, proving the deliberate prompt addition is
+    # the only difference rather than silently replacing the old expected evidence.
+    monkeypatch.setattr(context.identity, "prompt", lambda: "")
     b = build_bundle(Q, provider, ["rec-pinned"], FACTS, context.POLICY)
     assert b.context_token == GOLDEN[provider]["token"]
     assert (digest(b.messages) if b.messages else None) == GOLDEN[provider]["messages"]
@@ -107,7 +116,8 @@ def test_conversation_messages_are_system_history_then_the_current_message_with_
     history = exchange("Tell me about Lantern.", "Lantern is a sensor project.") + exchange("And Harbor?", "No idea.")
     b = bundle(conversation=history)
     messages = list(b.messages)
-    assert messages[0] == {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT}
+    from sovereign import identity
+    assert messages[0] == {"role": "system", "content": identity.prompt() + CONVERSATION_SYSTEM_PROMPT}
     assert messages[1:-1] == [{"role": m["role"], "content": m["content"]} for m in history]
     last = messages[-1]
     assert last["role"] == "user" and last["content"].endswith("\n\nMESSAGE:\n" + Q)

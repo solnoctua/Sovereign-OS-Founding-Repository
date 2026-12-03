@@ -44,10 +44,26 @@ jobs:
       - name: Install Sovereign
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev]'
+          python -m pip install -e '.[dev,browser]'
+
+      - name: Install Chromium and system dependencies
+        run: python -m playwright install --with-deps chromium
+
+      - name: Set up Node for native visualization tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run native visualization tests
+        run: node --test tests/visuals-unit.cjs
 
       - name: Run complete test suite
-        run: pytest -q
+        env:
+          SOVEREIGN_TEST_PORT: "18765"
+        run: pytest -q --junitxml="${{ runner.temp }}/sovereign-tests.xml"
+
+      - name: Require executed browser suites
+        run: python scripts/check_browser_evidence.py "${{ runner.temp }}/sovereign-tests.xml"
 
       - name: Compile source and tests
         run: python -m compileall -q src tests
