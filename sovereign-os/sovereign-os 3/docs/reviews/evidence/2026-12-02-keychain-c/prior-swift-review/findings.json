@@ -1,0 +1,35 @@
+{
+  "reviewer": "Codex root session, independent of milestone_onboarding implementation; model diversity not attested",
+  "date": "2026-12-02",
+  "subject": "Inactive Keychain proposal source and Python transport at9497c1f",
+  "head_commit": "9497c1f623f0aa5123fa23818ed9d6d963d33040",
+  "base_commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "verdict": "INCOMPLETE",
+  "findings": [],
+  "verification": [
+    "Inspected all four changed files; fixed provider/service identities, create-only storage, metadata-first ACL check, exact-reference retrieval and post-read ACL check present in source. No launcher integration.",
+    "Independent rerun:47 Python fake-process tests passed in2.56s.",
+    "Four additional independently authored synthetic pipe cases passed: truncated success, untrusted error code, stderr contamination and partial multi-provider failure; ambient synthetic key not inherited.",
+    "Source-only review found no additional confirmed defect within the Python transport scope."
+  ],
+  "blocking_acceptance_gaps": [
+    "No successful Swift production compilation/type-checking or native fake-protocol execution; installed-toolchain failure is documented, not waived.",
+    "No independently observed Security.framework behavior, persisted ACL, every-read confirmation, cancellation, locked-Keychain, Always Allow or storage_uncertain behavior.",
+    "No exact production binary hash/signing or caller authentication; same-user tampering/process access remain outside claimed protection.",
+    "Actual synthetic Keychain validation and cleanup require explicit approval; real credential enrollment is separately gated."
+  ],
+  "limits": [
+    "No Keychain API invoked; no actual key read, store, update or deletion. No permissions, system settings, app restart or paid call.",
+    "Safe publication as an inactive proposal is not readiness for activation, runtime integration or private-data use."
+  ],
+  "source_hashes": {
+    "scripts/sovereign-keychain.swift": "e24e5d367e047ea782368b7ece65a3e75b58d594614f647ad036d2e51a8479d2",
+    "scripts/sovereign_custody.py": "98a5db3012922ecaec2540fe0aebb108eaeb66f0685a087dac857ec88fe3f762",
+    "tests/test_keychain_custody.py": "2253dabe669d4bf1af2af2016e38069a51fde3d1dab9cdbbb8cc224ce00e7df1",
+    "docs/adr/0014-macos-keychain-custody.md": "2d42efbc1de50e7404219178110307cb626a5bb62d4a1f2897cec7171f0e7e3d"
+  },
+  "artifacts": {
+    "probe.py": "45d87bd1571bd5d109f6a5c4e59d65ce232e847b915a8faf9423075f3b980d8d",
+    "results.json": "13289f39f78051a742487f795b1ec06e293fa290f8062b2a197e0f4bf43fa15a"
+  }
+}

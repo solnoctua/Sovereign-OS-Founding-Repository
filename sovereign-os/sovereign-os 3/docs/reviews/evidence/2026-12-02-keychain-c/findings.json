@@ -1,0 +1,43 @@
+{
+  "reviewer": "Codex root session, independent of milestone_onboarding implementation; model diversity not attested",
+  "date": "2026-12-02",
+  "head_commit": "2faf5bf4cf1558081720f0a0707de9fbcd5d897c",
+  "previous_review": "9497c1f623f0aa5123fa23818ed9d6d963d33040 source review INCOMPLETE, retained unchanged",
+  "verdict": "PASS for inactive source/compilation/fake transport; INCOMPLETE for real custody or activation",
+  "findings": [],
+  "verification": [
+    "Read complete C implementation, unchanged Python client, supersession marker, ADR and both suites. No launcher integration or source adoption.",
+    "Independently repeated compilation of production and fake C targets with strict warnings; production executable never run. Fake binary symbol check contains no SecItem/SecAccess/SecKeychain/SecACL operations.",
+    "77 tests passed in3.19s, zero skips, macOS CPython3.12.14.",
+    "420 independently generated malformed native request frames and byte-fragmented pipe STORE passed against compile-time fake only. Initial stress run exceeded a2second per-process test timeout; rerun at10seconds passed. No runtime deadline was changed and the initial interruption is not represented as a successful run.",
+    "Reviewed fixed service/account queries, OS-user login path, create-only storage, non-nil empty ACL apps, mandatory decrypt/change-ACL flags, reference-only lookup and exact-reference secret read with post-read ACL recheck against Apple API documentation. These are source observations, not proof of actual persisted behavior."
+  ],
+  "source_hashes": {
+    "scripts/sovereign-keychain.c": "bad994ed86a3b7973cbaff7e21fd6e3a943c136bcff68be84a1574f39dd8bd7a",
+    "scripts/sovereign_custody.py": "98a5db3012922ecaec2540fe0aebb108eaeb66f0685a087dac857ec88fe3f762",
+    "scripts/sovereign-keychain.swift": "04684bc140800c8f8a1cfa0e37d3ea330ca207537b6857a9d021f4c0fbcf6ca3",
+    "tests/test_keychain_native_protocol.py": "98b02bdb268dce77f1df6a00bfde157351ed14ac7f756c5ced4e21d63addfa33",
+    "tests/test_keychain_custody.py": "2253dabe669d4bf1af2af2016e38069a51fde3d1dab9cdbbb8cc224ce00e7df1",
+    "docs/adr/0014-macos-keychain-custody.md": "baa8605fef0604e8dcea5703a34b3cdf44f3667a0e8d2524c7b57777c5ac3cf9"
+  },
+  "acceptance_gaps": [
+    "No real Keychain call: persisted ACLs, every-read confirmation, cancellation/denial, locked-Keychain, Always Allow mutation, duplicate storage and interrupted creation remain untested.",
+    "Unsigned helper has no authenticated caller identity or same-user containment. Binary hash check has documented TOCTOU and process-state limitations.",
+    "Native fake excludes Security operations entirely; it cannot validate their runtime correctness. Actual device test and cleanup require a separate concrete approved plan.",
+    "Real credential enrollment and launcher integration remain separate approvals after device evidence. No Security Gate passage or provider connectivity follows."
+  ],
+  "prohibition_compliance": [
+    "No production helper execution, real credential operation, Keychain operation, permission change, signing, primary restart, cloud request or API spend."
+  ],
+  "primary_references": [
+    "https://developer.apple.com/documentation/security/secaclsetcontents(_:_:_:_:)",
+    "https://developer.apple.com/documentation/security/secaclcreatefromsimplecontents",
+    "https://developer.apple.com/documentation/security/ksecmatchitemlist",
+    "https://developer.apple.com/documentation/security/secitemcopymatching(_:_:)"
+  ],
+  "test_log_sha256": "c765092818d1d156c274ba99bded29ec8bf5a0e329938bff49e1bdf39fd546f0",
+  "artifact_hashes": {
+    "probe.py": "4c5520a5a7dcc0b174c8e97a70f5ee05efc696bbf754b6ba5bbf795485408115",
+    "results.json": "78507fafcbf5d142474aad08cbcc8ac6ebcbd7ea985e184c9e14ee738831717a"
+  }
+}
