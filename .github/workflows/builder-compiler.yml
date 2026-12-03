@@ -9,13 +9,6 @@ name: Builder compiler CI
       - "sovereign-os/sovereign-os 3/devcontext/**"
       - "sovereign-os/sovereign-os 3/tests/devcontext/**"
       - "sovereign-os/sovereign-os 3/docs/engineering/history/builder1-11affa3/**"
-  push:
-    branches: [codex/milestone-builder-compiler]
-    paths:
-      - ".github/workflows/builder-compiler.yml"
-      - "sovereign-os/sovereign-os 3/devcontext/**"
-      - "sovereign-os/sovereign-os 3/tests/devcontext/**"
-      - "sovereign-os/sovereign-os 3/docs/engineering/history/builder1-11affa3/**"
   workflow_dispatch:
 
 permissions:
