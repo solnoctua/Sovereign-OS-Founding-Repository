@@ -1,0 +1,27 @@
+{
+  "reviewer": "Independent Codex milestone_onboarding documentation reviewer",
+  "date": "2026-12-02",
+  "purpose": "Reviewer-owned lossless publication packaging only; no modification of original findings, input manifests, original diff byte streams or verdict. Raw diff files remain retained outside publication and are represented here by gzip bytes.",
+  "encoding": "gzip, mtime=0",
+  "files": [
+    {
+      "original_name": "reviewed-tracked.diff",
+      "original_sha256": "52addea6b9080f8908faf1523cc6f6643d9e446231558b95751e546e54fbe1dd",
+      "encoded_name": "reviewed-tracked.diff.gz",
+      "encoded_sha256": "79af7095d80b62c8727a72b09ea34d8d6e7a9cb395280273faee4f71f938bcfd",
+      "original_bytes": 36365,
+      "encoded_bytes": 10588,
+      "roundtrip_exact": true
+    },
+    {
+      "original_name": "final-reviewed-tracked.diff",
+      "original_sha256": "1f059e70562979c5bc09935e3dfbc233f7e3323ac64851da127a83abd04d0616",
+      "encoded_name": "final-reviewed-tracked.diff.gz",
+      "encoded_sha256": "6d9a21d6a10b5088685903b3fb31895a67535690952ed5aede9f5b361a177d0b",
+      "original_bytes": 35823,
+      "encoded_bytes": 10540,
+      "roundtrip_exact": true
+    }
+  ],
+  "other_review_files": "Copy unchanged from original reviewer bundle. Original artifact manifests intentionally retain original diff hashes; verify them after decompression."
+}
