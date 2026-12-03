@@ -1,0 +1,97 @@
+name: Builder compiler CI
+
+# Additional offline compiler evidence; existing required Sovereign jobs are unchanged.
+"on":
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/builder-compiler.yml"
+      - "sovereign-os/sovereign-os 3/devcontext/**"
+      - "sovereign-os/sovereign-os 3/tests/devcontext/**"
+      - "sovereign-os/sovereign-os 3/docs/engineering/history/builder1-11affa3/**"
+  push:
+    branches: [codex/milestone-builder-compiler]
+    paths:
+      - ".github/workflows/builder-compiler.yml"
+      - "sovereign-os/sovereign-os 3/devcontext/**"
+      - "sovereign-os/sovereign-os 3/tests/devcontext/**"
+      - "sovereign-os/sovereign-os 3/docs/engineering/history/builder1-11affa3/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: builder-compiler-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-compiler:
+    name: compiler-${{ matrix.os }}-py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.12", "3.13"]
+    defaults:
+      run:
+        working-directory: "sovereign-os/sovereign-os 3"
+    env:
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+      # Synthetic fixture repositories explicitly expect this branch name.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: init.defaultBranch
+      GIT_CONFIG_VALUE_0: master
+
+    steps:
+      - name: Checkout complete historical fixture objects
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up CPython
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install test-only validators
+        # No Sovereign/runtime installation; devcontext itself remains standard-library-only.
+        run: python -m pip install pytest 'jsonschema==4.23.0' 'markdown-it-py==3.0.0'
+
+      - name: Run offline compiler acceptance cases
+        # Do not load tests/conftest.py, which creates unrelated vault-test state.
+        run: >-
+          python -m pytest -q --confcutdir=tests/devcontext
+          tests/devcontext --junitxml=builder-compiler-results.xml
+
+      - name: Require executed tests with zero skips
+        if: always()
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          report = Path("builder-compiler-results.xml")
+          if not report.is_file():
+              raise SystemExit("Compiler JUnit report missing; no execution evidence.")
+          root = ET.parse(report).getroot()
+          suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+          cases = list(root.iter("testcase"))
+          if not suites or not cases:
+              raise SystemExit("Compiler suite did not execute any cases.")
+          reported = sum(int(suite.get("tests", "0")) for suite in suites)
+          if reported != len(cases):
+              raise SystemExit("Compiler JUnit case counts are inconsistent.")
+          for status in ("skipped", "failures", "errors"):
+              if sum(int(suite.get(status, "0")) for suite in suites):
+                  raise SystemExit(f"Compiler JUnit reports {status}; acceptance incomplete.")
+          if any(list(root.iter(tag)) for tag in ("skipped", "failure", "error")):
+              raise SystemExit("Compiler JUnit contains skipped or unsuccessful cases.")
+          print(f"Verified {len(cases)} compiler cases; zero skips, failures or errors.")
+          PY
+
+      - name: Compile offline runtime only
+        run: python -m compileall -q devcontext
