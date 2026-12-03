@@ -1,0 +1,76 @@
+# ADR-0014 — macOS API credential custody
+
+- Status: **Proposed; unactivated development prototype; not approved for credentials**
+- Date: 2026-12-01
+- Decision owner: Human project owner
+- Review: Tier 2; independent security review and explicit founder approval remain required.
+
+## Context and proposed direction
+
+The operational launcher currently receives API keys through hidden local entry and supplies selected credentials to its backend process. Re-entering a key on every launch is inconvenient. Durable custody must not turn the browser, repository, model-preference file, shell arguments, logs or inherited process environment into a credential source.
+
+The production direction proposed here is a signed, packaged macOS application using the data-protection Keychain, explicit access groups and a reviewed user-presence policy. Signing identity, distribution, recovery and access policy need their own reviewed implementation. An unsigned Python or shell interpreter must not become a trusted credential reader. Apple recommends the data-protection implementation; the file-based API has legacy behavior and limitations. [Apple TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)
+
+This change contains an **optional, inactive local-development experiment** in `scripts/sovereign-keychain.swift` and an unused pipe client in `scripts/sovereign_custody.py`. No launcher imports the client. The experiment is not a substitute for the production identity boundary and has not established safe real Keychain custody.
+
+## Narrow development contract
+
+1. The only accounts are `openai`, `anthropic` and `kimi`, under fixed service `org.sovereign-os.development.api-credentials.v1`. There is no arbitrary service, account, path, query, update, delete or list operation. Only explicitly selected providers are loaded. Empty selection makes no helper call.
+2. Open the current OS user's existing, regular, user-owned login Keychain at its fixed account home path; do not use `HOME`, the mutable default Keychain or the search list. A nonstandard login layout fails closed. Do not create or unlock a Keychain programmatically.
+3. STORE is create-only. Construct an explicit empty trusted-application list for **every** ACL entry, including the default safe entry, require passphrase confirmation and check decrypt/change-ACL authorizations. `nil` is never used as the trusted-app list: Apple documents different meanings for `nil` and an empty list. No shell, Python, helper, `security` CLI or all-app trust is installed. [SecAccessCreate](https://developer.apple.com/documentation/security/secaccesscreate(_:_:_:)), [SecACLSetContents](https://developer.apple.com/documentation/security/secaclsetcontents(_:_:_:_:))
+4. LOAD locates only the fixed item's reference in that Keychain, validates its ACL, requests data by the exact item reference, then validates the ACL again before returning data. A trusted-app entry, missing/unknown ACL representation or absent required authorization fails closed. A change caused by selecting **Always Allow** is rejected; the program never selects or automates that choice. The postcheck does not undo an ACL mutation. [kSecAttrAccess](https://developer.apple.com/documentation/security/ksecattraccess), [SecKeychainItemCopyAccess](https://developer.apple.com/documentation/security/seckeychainitemcopyaccess(_:_:)), [kSecMatchItemList](https://developer.apple.com/documentation/security/ksecmatchitemlist)
+5. The intended OS behavior is a visible macOS confirmation on each read. **This is an acceptance requirement, not a verified guarantee.** Apple documents that empty lists contain no trusted applications, but exact persisted ACLs, prompt caching, cancellation and current macOS behavior require on-device tests. A failure to prove this blocks activation. [SecACLCopyContents](https://developer.apple.com/documentation/security/secaclcopycontents(_:_:_:_:))
+6. STORE success requires the resulting ACL to pass inspection. If creation succeeds but the inspection fails, return `storage_uncertain`: an item may exist. Never retry as an update, silently delete it, or claim nothing was stored. Rotation, repair and removal require a separate reviewed user-controlled workflow; the prototype cannot do them.
+7. Provider model IDs, reasoning preferences and the selected-provider preference remain nonsecret launcher configuration. They never contain keys. A configured provider is **not** proof of a stored item, permission to read it, or verified API connectivity. Status never calls Keychain.
+
+## Pipe protocol and launcher integration
+
+The reviewed helper is a native executable, invoked with no arguments. The Python client checks its expected SHA-256, regular-file ownership, link count, executable mode, absence of group/world write and symlink components before execution. The expected hash must come from a reviewed build record, not from automatically trusting whatever binary is present. This is a provenance check, not code signing or protection against a malicious same-user process.
+
+Each invocation uses fresh anonymous stdin/stdout/stderr pipes, `shell=False`, closed extra descriptors, its own session and an explicit minimal environment containing only a fixed `PATH`. No inherited API keys, proxy configuration, Python settings or `HOME` override are read. Native code uses OS account metadata. Keys never appear in command arguments. The helper accepts pipe descriptors only; this rejects terminals and regular-file redirection, but cannot distinguish named from anonymous pipes or authenticate the caller. An authorized client could itself redirect data, so this is not a same-user isolation boundary.
+
+ASCII protocol `SOVEREIGN-KEYCHAIN/1` uses one bounded frame per invocation and EOF after the final newline:
+
+```text
+SOVEREIGN-KEYCHAIN/1\nLOAD\n<provider>\n
+SOVEREIGN-KEYCHAIN/1\nSTORE\n<provider>\n<secret>\n
+```
+
+A secret is 1–4096 printable ASCII bytes without spaces or controls; frame limit is 8192 bytes. Unknown operations/providers, extra fields, malformed encodings and trailing bytes are rejected before Keychain access. Successful LOAD returns `SOVEREIGN-KEYCHAIN/1\nOK\n<secret>\n`; STORE returns `SOVEREIGN-KEYCHAIN/1\nSTORED\n`. Errors have a fixed code with no OS diagnostic, item attributes, paths or key content. Successful protocol requires exit 0; error protocol requires exit 1. The client rejects unexpected output, any stderr content and oversized output. Nothing logs a response or writes it to a file.
+
+The helper watchdog is 50 seconds. The client limits a complete selected-provider load to at most 45 seconds, polls cancellation, terminates then kills/reaps only its own helper on failure, and reports a fixed cleanup error if it cannot confirm cleanup. It never signals the operational server. A cancellation, timeout, malformed response or partial load returns no credential dictionary to the caller. Plaintext exists in process memory; Python/Swift copies are not securely erased, and OS crash collection/swap cannot be certified absent by this prototype. The helper disables its own core dumps as a limited precaution.
+
+Integration sequence, **after review and approval**:
+
+1. Validate settings, selected providers, backend prerequisites and the reviewed executable hash.
+2. First-time enrollment: hidden local `getpass` entry only; abort if hidden entry is unavailable; send the value through STORE's anonymous pipe. No browser prompt, terminal echo or plaintext fallback. Do not infer successful enrollment from a preference file.
+3. Resolve **all** explicitly selected keys through `load_selected` before stopping or replacing a healthy runtime. A failed preflight leaves the existing runtime running. Never combine partial success with ambient credentials.
+4. Only after successful preflight, start/restart the backend with its existing narrow child environment and those selected keys. The current backend adapter consumes environment variables, so backend memory/environment exposure to the same user remains a documented limitation. No server lifecycle change is included in this ADR's prototype.
+5. Display bounded, nonsecret status. Connectivity is verified only by a separately authorized provider request; custody testing does not authorize paid inference.
+
+## Alternatives, limits and reversibility
+
+| Option | Assessment |
+| --- | --- |
+| Hidden entry on each launch | Existing fallback; no durable custody. Continue while this proposal is blocked. |
+| Signed packaged data-protection app | Preferred production proposal; signing, entitlements, user-presence policy and delivery remain unimplemented. |
+| Reviewed native file-based helper | Narrow development experiment; uses deprecated surrounding ACL APIs, is unsigned, and relies on macOS prompts plus unverified legacy behavior. |
+| `security` CLI, trusted Python/shell, plaintext `.env` or automatic environment recovery | Rejected by this proposed contract: broad executable trust or durable/plaintext/ambient credential paths. |
+
+A same-user attacker can replace launcher code, race a hash check, read accessible process state, invoke an unsigned helper or induce a misleading authorization prompt. Empty ACLs do not solve process identity. Local hostile software, administrator/root access and account compromise are outside this prototype's protection. UI confirmation requires human attention; never promise secure custody against these threats. OS Keychain storage is deliberately durable but is not a Sovereign vault artifact, portable secret export, backup guarantee or encrypted-vault decision. There is no synchronizable attribute, cloud call or automatic migration. Do not change SIP, host security settings or Keychain permissions to make the experiment pass.
+
+The existing launcher remains the rollback path. Removing these unused source files changes no runtime or stored state. Once enrollment is approved and performed, deleting the helper does not delete a Keychain item; any removal needs its separate explicit user action. Keychain custody does not pass the personal-data Security Gate, approve cloud disclosure, ratify other ADRs or authorize package ingestion.
+
+## Validation and outstanding approvals
+
+| Evidence | State |
+| --- | --- |
+| Written contract before implementation | Authored before source changes; this ADR consolidates it. |
+| Python client fake-process tests | Covers protocol/error bounding, explicit selection, no inherited keys/argv/file writes, altered/unsafe helper rejection, timeout, cancellation, partial failure and child reaping. Synthetic values only: **47 passed in 2.58s** on 2026-12-02; Python compileall passed. No independent verification is claimed. |
+| Swift production compilation | **Blocked on this host**: installed CLT compiler reports duplicate `SwiftBridging` modules and incompatible Foundation SDK/compiler versions. Fresh module cache and existing 15.2/15.4 SDK selection did not resolve it. No binary was accepted or executed. |
+| Swift fake-backend protocol execution | Not executed because the same compiler prerequisite is blocked. `SOVEREIGN_PROTOCOL_TESTING` is a compile-time fake seam, never a production runtime mode. |
+| Real Keychain operations | **Not performed**: no credential read, add, update, delete, synthetic roundtrip, signing, install or permission change. |
+| Independent exact-source review | Pending; source inspection is not runtime validation. |
+| Founder activation / real test approval | Pending; neither this proposal nor a draft PR grants it. |
+
+Before any real Keychain use: repair/select a compatible toolchain through an approved host-maintenance action; compile both production and fake targets; run strict native fake protocol tests; review the exact sources and built binary provenance; obtain explicit approval for a bounded synthetic test and its cleanup. That test must establish the persisted ACL (including all default entries), confirmation on every read, locked/unavailable Keychain behavior, denied/cancelled dialogs, deadline/process cleanup, duplicate STORE, rejected weakened ACL/Always Allow and interrupted creation reporting. Do not run it against existing API items. Real credential enrollment is a separate explicit approval after evidence review. The production signed-app direction also remains a founder decision.
