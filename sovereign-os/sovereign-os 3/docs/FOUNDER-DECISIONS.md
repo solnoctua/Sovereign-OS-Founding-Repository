@@ -6,6 +6,7 @@
 
 | Date | Decision | Where it is applied |
 | --- | --- | --- |
+| 2026-12-01 | **Focused operational milestone:** continue PR29/30; prioritize one usable application, supplied non-sensitive contextual continuity and one governed Builder loop; security engineering proceeds in parallel. Authorizes reversible implementation, independent reviews, external-input Benchmark0003 preparation and the offline Builder1 compiler. Does not ratify proposed details, L0 experimental ownership/budgets, D15/N2, A2, artifact or Keychain contracts. Explicit approvals still required for final merges, paid calls, permissions, exact project ingestion, sensitive data and primary replacement | [Milestone](engineering/OPERATIONAL-MILESTONE.md); [security completion register](engineering/SECURITY-COMPLETION-REGISTER.md) |
 | 2026-10-16 | Four founding choices: local-first with permissioned cloud; founder's lifelong system first; proactive but overridable challenge; risk-based memory approvals with provenance | ADR-0001 |
 | 2026-10-19 | ADR-0003 MemoryClaim authority; ADR-0004 governed retrieval and exact-plan disclosure (V0 decisions 1–6) | `store.py`, `claims.py`, `context.py` |
 | 2026-10-20 | Obsidian is a user-requested snapshot export, not a managed projection (D8, D9, D14) | ADR-0005 rev. 4 |
@@ -78,3 +79,7 @@ Forking Linux now; a graph database; a managed Obsidian projection with registry
 ## Observed operation is not a policy decision
 
 The bounded four-request provider verification allowance (one per provider plus one OpenAI retest, US$1 total) is exhausted; actual billed cost is unknown. Anthropic/Kimi succeeded; the founder subsequently stated OpenAI works. These are connectivity observations, not standing paid-execution grants. The [evidence index](reviews/evidence/2026-12-01-operational/summary.json) keeps assistant-observed failures separate from user-confirmed success. UI superseded its first `2ed5357` handoff with completed `b8d3ddc`, including a local core `2cf2dc1` join and exact-head conditional independent acceptance for isolated synthetic use. Later core governance/launcher changes are included in this branch; combined review and final attestation are recorded separately. No final merge or primary replacement is authorized.
+
+## Focused milestone pending decisions — 2026-12-02
+
+Independent D15/N2 specification review passed; the amended ADR-0007 revision2 and N2 rules3/7 still await explicit founder answers. Identity ADR-0013 and exact Threshold2 project admission have a concrete review packet; technical preflight does not accept the owner discipline or authorize ingestion. Keychain ADR-0014 remains a separate inactive prototype proposal. No new paid allowance, real-agent containment/runtime grant, primary8765replacement or merge approval has been inferred from “continue.”

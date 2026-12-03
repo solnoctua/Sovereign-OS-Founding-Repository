@@ -1,0 +1,180 @@
+diff --git a/README.md b/README.md
+index 499dc50..e5b8fdc 100644
+--- a/README.md
++++ b/README.md
+@@ -13,3 +13,5 @@ The older duplicate `sovereign-os/*.md` v0.1 founding files have been removed fr
+ **Security:** current prototype is only for synthetic/intentionally non-sensitive content; do not commit personal records, database files, recordings or secrets. The repository has root ignore rules and a CI check against tracked runtime artifacts; still inspect `git status` before committing, and never treat an ignore file as protection against already-committed data (see the [Security Gate](sovereign-os/sovereign-os%203/docs/SECURITY-GATE.md)).
+ 
+ **Combined publication candidate:** [integration and verification record](sovereign-os/sovereign-os%203/docs/engineering/COMBINED-CANDIDATE-2026-12-01.md).
++
++**Focused operational milestone:** [current implementation and acceptance](sovereign-os/sovereign-os%203/docs/engineering/OPERATIONAL-MILESTONE.md), [concrete security completion register](sovereign-os/sovereign-os%203/docs/engineering/SECURITY-COMPLETION-REGISTER.md). The milestone continues PR29/30; it does not repeat the historical reconciliation or grant merges/data/paid execution.
+diff --git a/sovereign-os/sovereign-os 3/ARCHITECTURE.md b/sovereign-os/sovereign-os 3/ARCHITECTURE.md
+index cf285d8..07f4950 100644
+--- a/sovereign-os/sovereign-os 3/ARCHITECTURE.md	
++++ b/sovereign-os/sovereign-os 3/ARCHITECTURE.md	
+@@ -1,6 +1,8 @@
+ # SOVEREIGN — Initial Architecture
+ 
+-**Combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Subsequent changes are documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
++**Focused operational milestone (2026-12-02):** see the [implementation and acceptance record](docs/engineering/OPERATIONAL-MILESTONE.md) for the new launcher, identity, browser CI, unreadable-text and retrieval-evaluation changes, and the [security completion register](docs/engineering/SECURITY-COMPLETION-REGISTER.md). New engineering work is distinct from the historical combined-candidate evidence below.
++
++**Historical combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Changes from that source through `6334010` were documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
+ 
+ **Architecture hypothesis v0.2 · October 18, 2026 · REVIEW BRANCH, NOT RATIFIED · Revisable**
+ 
+@@ -335,7 +337,7 @@ Deeper OS and device-native integration; encrypted multi-device state and sync w
+ 
+ The founder authorizes independent Builder development alongside the personal interface and governed-memory/security work. Builder remains within this repository and independently executable with separate project runtime state; it receives no personal vault. Git and accepted contracts remain engineering authority. This changes ROADMAP §H D2 sequencing, not ADR-0005 D2's canonical organization model.
+ 
+-[ADR-0009](docs/adr/0009-bounded-builder-execution.md) and the [execution contract](docs/engineering/BUILDER-EXECUTION-CONTRACT.md) are PROPOSED details. The bounded proof is implemented in `src/sovereign_builder` at operational candidate `d59c1c8`: durable task/decision holds, dependency and scope checks, attempts/time, leases/cancellation, exact-blob test execution, retained independent findings and separate founder packets. Twenty-nine Builder tests and six independently authored remediation probes passed. Real operator-assisted Codex tasks C and D2 produced tested, independently reviewed candidates at `READY_FOR_FOUNDER`, while A remained held and dependent B stayed blocked. The CLI does not dispatch Codex/Claude automatically, authenticate its principal strings, enforce paid budgets or provide OS/credential/network isolation. A worktree is not a sandbox. Builder 1's `devcontext` compiler remains absent; its specification and preparation tooling are [preserved separately](docs/engineering/history/builder1-11affa3/README.md).
++[ADR-0009](docs/adr/0009-bounded-builder-execution.md) and the [execution contract](docs/engineering/BUILDER-EXECUTION-CONTRACT.md) are PROPOSED details. The bounded proof is implemented in `src/sovereign_builder` at operational candidate `d59c1c8`: durable task/decision holds, dependency and scope checks, attempts/time, leases/cancellation, exact-blob test execution, retained independent findings and separate founder packets. Twenty-nine Builder tests and six independently authored remediation probes passed. Real operator-assisted Codex tasks C and D2 produced tested, independently reviewed candidates at `READY_FOR_FOUNDER`, while A remained held and dependent B stayed blocked. The CLI does not dispatch Codex/Claude automatically, authenticate its principal strings, enforce paid budgets or provide OS/credential/network isolation. A worktree is not a sandbox. Builder 1's `devcontext` compiler has a separate candidate at `6623163`, awaiting independent review and full acceptance before integration; its original specification and preparation tooling are [preserved separately](docs/engineering/history/builder1-11affa3/README.md).
+ 
+ Builder retains the broader responsibilities of research, architecture, tool/application creation, agent configuration, delegation, critique, verification, integration and measured improvement in the [capability matrix](docs/engineering/BUILDER-CAPABILITY-MATRIX.md). Candidate lessons may become regressions or independently evaluated configuration changes; neither a model nor the ledger can promote its own permissions, evaluator or governance. A separate Symphony executable experiment and narrow independently reviewed `a0030ed` repair do not adopt a runtime: full upstream validation, durable holds and containment remain gaps. Paperclip remains source-only comparison evidence. K3 personal external actions, private-data thresholds and constitutional ratification are unchanged.
+ 
+diff --git a/sovereign-os/sovereign-os 3/README.md b/sovereign-os/sovereign-os 3/README.md
+index 2d1f91a..9aef7e1 100644
+--- a/sovereign-os/sovereign-os 3/README.md	
++++ b/sovereign-os/sovereign-os 3/README.md	
+@@ -1,6 +1,8 @@
+ # SOVEREIGN
+ 
+-**Combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Subsequent changes are documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
++**Focused operational milestone (2026-12-02):** see the [implementation and acceptance record](docs/engineering/OPERATIONAL-MILESTONE.md) for the new launcher, identity, browser CI, unreadable-text and retrieval-evaluation changes, and the [security completion register](docs/engineering/SECURITY-COMPLETION-REGISTER.md). New engineering work is distinct from the historical combined-candidate evidence below.
++
++**Historical combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Changes from that source through `6334010` were documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
+ 
+ **More life. Less interface.** A personal-first AI operating environment with durable human-controlled knowledge, replaceable models and a native engineering capability.
+ 
+@@ -25,7 +27,7 @@ Real HTTP adapters support OpenAI Responses, Anthropic Messages and Kimi Chat Co
+ 
+ The operational build selects explicitly configured individual models. Dynamic discovery, reasoning controls, capability metadata, native interactive visuals and an executable-artifact prototype from completed UI `b8d3ddc` are **included in this combined candidate**. All 20 reviewed UI source hashes are preserved alongside the core launcher repair. The [combined record](docs/engineering/COMBINED-CANDIDATE-2026-12-01.md) scopes tests, review and publication; this is not the running application or main. Artifact persistence and complete portable round trips are not implemented.
+ 
+-Builder is the broader research, creation, delegation, verification and engineering system described in the matrix. Its current native CLI records bounded contracts, holds, evidence and independent review. Two real operator-assisted tasks reached `READY_FOR_FOUNDER`; autonomous coding adapters, OS containment and spend enforcement remain blocked. Builder 1's Git-first context compiler is specified but absent. The workflow is useful without claiming the full vision has shipped.
++Builder is the broader research, creation, delegation, verification and engineering system described in the matrix. Its current native CLI records bounded contracts, holds, evidence and independent review. Two real operator-assisted tasks reached `READY_FOR_FOUNDER`; autonomous coding adapters, OS containment and spend enforcement remain blocked. Builder 1's Git-first context compiler now has a separate unmerged candidate at `6623163`, awaiting independent review/full acceptance; it is not yet part of this application branch. The workflow is useful without claiming the full vision has shipped.
+ 
+ ## Run and verify
+ 
+@@ -48,7 +50,7 @@ python -m compileall -q src tests evaluation
+ git diff --check
+ ```
+ 
+-Browser tests require Python Playwright and Chromium and a free port; set `SOVEREIGN_TEST_PORT` to avoid the running application (the combined run used 8894). They skip where those dependencies are absent, including current CI; CI success alone does not prove browser execution. Do not run the browser fixture against a live user instance. Current reconciliation checks and the earlier 1,118-test operational run are recorded separately in the report.
++Browser tests require Python Playwright and Chromium and a free port; set `SOVEREIGN_TEST_PORT` to avoid the running application (the combined run used 8894). They skip where those dependencies are absent. The new milestone CI installs Chromium and Node and fails if any required browser module is skipped; actual Linux execution still needs observation. Earlier PR29/30 CI omitted browsers. Do not run the browser fixture against a live user instance. Current reconciliation checks and the earlier 1,118-test operational run are recorded separately in the report.
+ 
+ ## Knowledge and long-term interfaces
+ 
+diff --git a/sovereign-os/sovereign-os 3/ROADMAP.md b/sovereign-os/sovereign-os 3/ROADMAP.md
+index 169d28a..c74ac56 100644
+--- a/sovereign-os/sovereign-os 3/ROADMAP.md	
++++ b/sovereign-os/sovereign-os 3/ROADMAP.md	
+@@ -1,6 +1,8 @@
+ # SOVEREIGN — First steps and build plan
+ 
+-**Combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Subsequent changes are documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
++**Focused operational milestone (2026-12-02):** see the [implementation and acceptance record](docs/engineering/OPERATIONAL-MILESTONE.md) for the new launcher, identity, browser CI, unreadable-text and retrieval-evaluation changes, and the [security completion register](docs/engineering/SECURITY-COMPLETION-REGISTER.md). New engineering work is distinct from the historical combined-candidate evidence below.
++
++**Historical combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Changes from that source through `6334010` were documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
+ 
+ **Working draft v0.2 · October 16, 2026 · founding review branch**
+ 
+@@ -147,12 +149,12 @@ This section replaces the provisional §H proposed in PR #7 and is the only sequ
+ | 2 | **PR B operational models and response handling** | Conversation safety and exact disclosure binding | Adapter/profile/streaming independent review and founder approval | Implemented in local `d59c1c8`, tested with separate live-connectivity evidence above; not merged. Dynamic discovery/reasoning controls are in separate UI `b8d3ddc`, not this operational provider proof |
+ | 2, ordered | **PR C → A2 → D1/D4/D5/D2/D6 → E** | C needs ADR-0007 ratification; A2 needs its own storage contract; D dependencies below | Each slice's independent review, schema/policy contract and founder decision | Proposed implementation sequence from PR #28 §13.6, not schema adoption. D0 evaluation can proceed with an independently reviewed oracle before candidate runs |
+ | Parallel | **Independent interface increments and generative UI join** | Existing conversation UI; frozen owner handoff; preserve `f58e270` when integrating UI | Study-starter review; exact-head Tier 2 review for the new registry/rendering/provider contracts; founder approval | Editable study starters included in `d59c1c8`; separate `b8d3ddc` tested and conditionally independently accepted, including its local core `2cf2dc1` join; this branch includes later core integration and combined regression evidence; final merge/acceptance remains pending. Persistent artifacts need their own contract |
+-| Parallel | **Builder 1 specification/context proof** (WP-5) | Preserve `11affa3`, final repair re-review, founder L0 scope/protocol decisions | AT-1–AT-23 and independent implementation review after L0; later benchmark freeze/outcomes | Proposed spec and executable freeze preparation archived; no compiler. Original rounds 1–4 recovered; final `11affa3` disposition still missing |
++| Parallel | **Builder 1 specification/context proof** (WP-5) | Preserve `11affa3`, final repair re-review, founder L0 scope/protocol decisions | AT-1–AT-23 and independent implementation review; L0 protocol/ownership/budget before comparative experiments | Original spec/freeze preparation archived; offline compiler candidate `6623163` implemented separately, awaiting review/full acceptance. Original rounds 1–4 recovered; final `11affa3` disposition still missing |
+ | Parallel | **Bounded Builder execution proof** (WP-6) | Approved synthetic contracts and trusted operator; no personal vault | ADR-0009 detail decisions plus containment, identity, disclosure and budget verification before autonomous live dispatch | Implemented/tested assisted candidate `d59c1c8`, independent delta PASS; actual C/D2 packets ready for founder, A/B blocked. Autonomous adapters remain BLOCKED. Symphony tested/repaired separately, not adopted |
+ | Later product | **SB-2b snapshot exporter** (optional, ZIP first, later hub notes) | Demonstrated need; latest product sequence after outcome continuity; organization contract for hubs | Validation spec §4 subset in `BUILD-AND-INTEGRATION-PLAN.md` §5.4; independent audit and any scope amendment | Planned; existing one-way/inert/scope/Forget boundaries retained. Not a prerequisite for isolated Builder |
+ | Parallel groundwork | **Local generative inference** (device boundary) | Runtime network/credential boundary, out-of-process isolation | ADR-0004 device-boundary amendment, policy version and adversarial tests | Groundwork now; production local inference unimplemented. Provisional role, proactive review and reasoning over sensitive material depend on it; storage depends on Security Gate plus A2 lifecycle |
+ | 4 | **Capture lane** (local CLI and macOS Shortcut; offline phone-note import; authenticated capture-only API later) | Issue #6 and D15 for the authenticated step | Threat model; non-sensitive data until the private-data threshold | Planned |
+-| 5 | **Private-data security milestones** (thresholds in SECURITY-GATE) | The specific controls of the intended threshold; no dependency on exporter or Builder completion | Independent review and founder approval per threshold | Not started |
++| 5 | **Private-data security milestones** (thresholds in SECURITY-GATE) | The specific controls of the intended threshold; no dependency on exporter or Builder completion | Independent review and founder approval per threshold | Narrow Issue15 repair independently verified; concrete remaining controls in the security completion register |
+ | 5 | **Builder-assisted monorepo cleanup** | Builder 1 proven | Founder approval | Not started |
+ | 6 | **K3 action gate**, channel contract benchmark (OpenClaw/Hermes), governed automations | A concrete authorized action or channel need | Separate ADRs | Not started |
+ 
+diff --git a/sovereign-os/sovereign-os 3/docs/FOUNDER-DECISIONS.md b/sovereign-os/sovereign-os 3/docs/FOUNDER-DECISIONS.md
+index 99e510f..e9799d6 100644
+--- a/sovereign-os/sovereign-os 3/docs/FOUNDER-DECISIONS.md	
++++ b/sovereign-os/sovereign-os 3/docs/FOUNDER-DECISIONS.md	
+@@ -6,6 +6,7 @@
+ 
+ | Date | Decision | Where it is applied |
+ | --- | --- | --- |
++| 2026-12-01 | **Focused operational milestone:** continue PR29/30; prioritize one usable application, supplied non-sensitive contextual continuity and one governed Builder loop; security engineering proceeds in parallel. Authorizes reversible implementation, independent reviews, external-input Benchmark0003 preparation and the offline Builder1 compiler. Does not ratify proposed details, L0 experimental ownership/budgets, D15/N2, A2, artifact or Keychain contracts. Explicit approvals still required for final merges, paid calls, permissions, exact project ingestion, sensitive data and primary replacement | [Milestone](engineering/OPERATIONAL-MILESTONE.md); [security completion register](engineering/SECURITY-COMPLETION-REGISTER.md) |
+ | 2026-10-16 | Four founding choices: local-first with permissioned cloud; founder's lifelong system first; proactive but overridable challenge; risk-based memory approvals with provenance | ADR-0001 |
+ | 2026-10-19 | ADR-0003 MemoryClaim authority; ADR-0004 governed retrieval and exact-plan disclosure (V0 decisions 1–6) | `store.py`, `claims.py`, `context.py` |
+ | 2026-10-20 | Obsidian is a user-requested snapshot export, not a managed projection (D8, D9, D14) | ADR-0005 rev. 4 |
+@@ -78,3 +79,7 @@ Forking Linux now; a graph database; a managed Obsidian projection with registry
+ ## Observed operation is not a policy decision
+ 
+ The bounded four-request provider verification allowance (one per provider plus one OpenAI retest, US$1 total) is exhausted; actual billed cost is unknown. Anthropic/Kimi succeeded; the founder subsequently stated OpenAI works. These are connectivity observations, not standing paid-execution grants. The [evidence index](reviews/evidence/2026-12-01-operational/summary.json) keeps assistant-observed failures separate from user-confirmed success. UI superseded its first `2ed5357` handoff with completed `b8d3ddc`, including a local core `2cf2dc1` join and exact-head conditional independent acceptance for isolated synthetic use. Later core governance/launcher changes are included in this branch; combined review and final attestation are recorded separately. No final merge or primary replacement is authorized.
++
++## Focused milestone pending decisions — 2026-12-02
++
++Independent D15/N2 specification review passed; the amended ADR-0007 revision2 and N2 rules3/7 still await explicit founder answers. Identity ADR-0013 and exact Threshold2 project admission have a concrete review packet; technical preflight does not accept the owner discipline or authorize ingestion. Keychain ADR-0014 remains a separate inactive prototype proposal. No new paid allowance, real-agent containment/runtime grant, primary8765replacement or merge approval has been inferred from “continue.”
+diff --git a/sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md b/sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md
+index 5f0ab05..6aa8aae 100644
+--- a/sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md	
++++ b/sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md	
+@@ -91,3 +91,7 @@ The Security Gate remains **NOT PASSED**. D15 details/implementation, A2 storage
+ ## Unreadable-text repair candidate — 2026-12-01
+ 
+ The [Issue #15 repair](engineering/UNREADABLE-VAULT-TEXT.md) uses strict, content-free SQLite decoding for migration and operation connections and a fixed HTTP 409 for unreadable stored text. Export and migration retain their existing validity refusals; no malformed text is repaired or silently accepted. This addresses the decoder's content-leaking exception, subject to independent review. An affected record may still be impossible to read or Forget; offline recovery remains unimplemented. Issues #14–#17 remain open, no schema or deletion contract changes, and this gate remains **NOT PASSED**.
++
++## Focused operational milestone checkpoint — 2026-12-02
++
++The [completion register](engineering/SECURITY-COMPLETION-REGISTER.md) records requirements, implementation, independent evidence, residual risks and founder decisions. Issue15 repair `63bfe33` now has independent PASS; malformed-row recovery remains absent. The separate project-vault technical preflight passed, while exact admission and owner discipline remain pending. D15 policy review passed but detailed ratification/implementation remain pending; Keychain is an inactive proposal. No sensitive content or new paid inference was used. The overall Security Gate remains **NOT PASSED**.
+diff --git a/sovereign-os/sovereign-os 3/docs/engineering/BUILDER-CAPABILITY-MATRIX.md b/sovereign-os/sovereign-os 3/docs/engineering/BUILDER-CAPABILITY-MATRIX.md
+index c7bb328..2841614 100644
+--- a/sovereign-os/sovereign-os 3/docs/engineering/BUILDER-CAPABILITY-MATRIX.md	
++++ b/sovereign-os/sovereign-os 3/docs/engineering/BUILDER-CAPABILITY-MATRIX.md	
+@@ -1,6 +1,6 @@
+ # Sovereign Builder — capability matrix and implementation roadmap
+ 
+-**Combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Subsequent changes are documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
++**Historical combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Changes through `6334010` were documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
+ 
+ **Status:** reconciliation dated 2026-12-01, based on operational candidate `d59c1c87a1f9de20cdf11f66b7a31a7ec878134f`. This document inventories existing requirements and evidence; it approves no new architecture, runtime, disclosure, expenditure or merge. [ROADMAP §H](../../ROADMAP.md) remains the master sequence, [DEVELOPMENT.md](../DEVELOPMENT.md) owns review requirements, and [Builder history](BUILDER-HISTORY.md) preserves source lineage. See the [repository reconciliation](REPOSITORY-RECONCILIATION-2026-12-01.md) for publication/remote state and the [evidence index](../reviews/evidence/2026-12-01-operational/summary.json) for attributable receipts.
+ 
+@@ -13,7 +13,7 @@ These dimensions are independent. **Approved direction** records a founder decis
+ | Builder generation | Preserved responsibility | Current state |
+ | --- | --- | --- |
+ | **Builder 0 / WP-1** | Disciplined external-agent development, empirical role assignment, bounded specs, independent findings, founder review and Git governance | Adopted practice, implemented documentation/CI/policy infrastructure, on `main` via PR #18. Comparative productivity outcome not established |
+-| **Builder 1 / WP-5** | Concise, reproducible development context from pinned Git, with explicit evidence/status/omissions | Substantial proposed rev4 specification and executable benchmark-freeze preparation at `11affa3`; no `devcontext` compiler or measured outcomes |
++| **Builder 1 / WP-5** | Concise, reproducible development context from pinned Git, with explicit evidence/status/omissions | Preserved rev4 specification/freeze preparation at `11affa3`; separate offline compiler candidate `6623163` now exists, awaiting independent review/full AT acceptance. No measured acceleration outcomes |
+ | **Bounded execution / WP-6** | Independent project runtime, deterministic task/evidence coordination and a narrow real engineering loop | Implemented candidate at `d59c1c8`, tested and independently reviewed; available through a trusted-operator CLI and real assisted Codex tasks |
+ | **Builder 2 and later** | Controlled execution at greater scale, conversation-driven missions, multi-model research/build/review, persistent reusable products and evaluated improvement | Bounded parallel direction approved; general autonomy, live containment, integrated UI, automatic routing and self-promotion remain unapproved/unimplemented |
+ 
+@@ -42,7 +42,7 @@ References in this table are existing contracts, not newly invented architectura
+ | **Reusable workflows and skills** | MINIMIZE, findings and handoff text are reusable Builder 0 assets; task contracts record skill identifiers | No automatically installed skill catalog or earned routing policy. Version and license selected text, evaluate against baseline, and promote only with independently protected criteria |
+ | **Persistent engineering artifacts and provenance** | Git commits/patches, immutable contract/event receipts and exact test/review associations; historical work is preserved | Task ledger is separate runtime state, not personal memory or an interchangeable portable format. Unknown cost/model fields remain unknown. Portable run-bundle export/import, signing, retention and restoration require a new reviewed contract |
+ | **Persistent interactive and portable artifacts** | Separate `b8d3ddc` candidate implements portable fenced visual specifications and an opaque executable-artifact prototype, with transient controls; no final acceptance inherited by the present candidate | Persistence is not implemented. Need artifact identity/version/parentage, source/model/run provenance, bounded executable content, isolated rendering, dependency/network policy, edit/fork/export/import semantics and reproducible behavior. General artifact authority must not be smuggled into browser state or memory claims |
+-| **Engineering knowledge and Builder 1 context** | Proposed `devcontext` selects pinned repository evidence, conflict/omission status and source spans. Freeze preparation exists; compiler absent | Final `11affa3` review, founder D-1–D-13/L0 decisions, actual CLI and AT-1–AT-23 precede use. Dynamic issues/PRs and verified lessons are later extensions; Git remains authority |
++| **Engineering knowledge and Builder 1 context** | Proposed `devcontext` selects pinned repository evidence, conflict/omission status and source spans. Freeze preparation preserved; compiler candidate `6623163` exists on a separate branch | Full AT-1–AT-23 and exact-head independent review/acceptance precede adoption. Latest milestone authorizes offline implementation using proposed defaults; L0 decisions still precede comparative experiments. Dynamic issues/PRs and verified lessons are later extensions; Git remains authority |
+ | **Personal memory and Context Compiler integration** | Operational Builder has no personal-vault path/import/access. Personal K1/K2 and task ledger remain separate | Any future user-selected engineering context crossing from Sovereign must pass an explicit, exact, reviewed disclosure interface. A context-package hash is not authorization. Conversation/generated content never becomes approved memory automatically |
+ | **Knowledge graph, second brain and Obsidian** | Existing SB-2a exposes deterministic source/claim provenance; Builder context is Git-first | L1/L2 views, target L3/L4 and L5 end-state remain distinct from Builder generations. No new canonical project/concept entity or graph authority. SB-2b one-way Obsidian export and SB-3 schema decisions are separate; developer code graphs are disposable and need measured value |
+ | **Engineering learning and recursive development** | Two Builder defects produced regressions and independently accepted fixes. Four operational candidate lessons preserve finding→regression→resolution links; no promotion command | Held-out evaluation, independently approved skill/configuration promotion, champion/challenger comparisons, routing evidence and rollback remain pending. Learner cannot edit evaluator, permission boundary or running identity; no weight training |
+@@ -63,7 +63,7 @@ The following preserves WP-0–WP-6 rather than starting a competing roadmap. Su
+ | **WP-3 SB-2a / SB-2b** | SB-2a merged via #21; SB-2b exporter planned | Optional exporter follows demonstrated need and its security validation. Neither completion of all second-brain work nor a graph database blocks isolated synthetic Builder work |
+ | **WP-4 first-use trial** | Separate `4a37f84` candidate, not accepted acceleration evidence | Measure evidence-backed recall, decisions, correction/Forget and usefulness against reading Git; reconcile current branch before adoption |
+ | **WP-5 specification recovery and L0** | Rev4/`11affa3` preserved; earlier round-4 findings recovered; final disposition missing | Narrow independent re-review of F-12/F-13/F-16/F-17 corrections, preserve original dispositions; founder decides SPEC D-1–D-13 and benchmark protocol/roles/budget |
+-| **WP-5 implementation / L1** | Not implemented; depends on L0, not on results from a nonexistent compiler | Implement real offline `python -m devcontext`, AT-1–AT-23, policy isolation, usage guide and three source-verified demonstration packages. Independent Tier 2 review and founder decision |
++| **WP-5 implementation / L1** | Separate candidate `6623163`; independent review/full acceptance pending. Offline implementation now authorized; L0 ownership/protocol/budgets remain experiment gates | Implement real offline `python -m devcontext`, AT-1–AT-23, policy isolation, usage guide and three source-verified demonstration packages. Independent Tier 2 review and founder decision |
+ | **WP-5 freeze/qualification/outcomes / L2–L5** | Preparation tool exists; runs absent; depends on an accepted implementation | Freeze tool/version, then hidden inputs and detached commitments; verify bundles/workspaces, qualify correctness, compare manual/generated/control arms and publish accepted/censored outcomes, time, defects, cost and maintenance burden |
+ | **WP-6 native deterministic proof** | Implemented candidate `d59c1c8`; 29 tests plus six independent probes; C/D2 ready for founder | Preserve A/B holds, D cancellation, exact candidates and review history. Founder acceptance of C/D2 is still separate. No automatic runtime promotion |
+ | **WP-6 maintained-runtime comparison** | Symphony executable tested; narrow `a0030ed` repair independently reviewed; Paperclip source-only | Complete full upstream validation before adoption; compare the same durable-hold/dependency/retry/cancel/review/budget fixtures. Choose one maintained substrate only if it reduces total implementation/operations burden |
+@@ -78,7 +78,7 @@ The following preserves WP-0–WP-6 rather than starting a competing roadmap. Su
+ 
+ ### Builder 1 acceptance and decisions retained from the original specification
+ 
+-Do not treat this summary as a substitute for the [archived exact specification](history/builder1-11affa3/README.md). Its 23 acceptance tests cover: deterministic packages across clone/worktree/environment variants; pinned commits; bounded reads/time/output/cardinality; byte-accurate citations; disclosure-pattern refusal; safe paths/output; Git configuration/transport trust; literal decision status; precise anchors; inert Markdown; unverified reviewer attribution; isolation/removal; schema validation; ranking/test quotas; complete required source windows; candidate/merge-base evidence; historical missing governance; mandatory obligations; and the real CLI. A small example or freeze-tool test cannot satisfy the absent compiler's acceptance.
++Do not treat this summary as a substitute for the [archived exact specification](history/builder1-11affa3/README.md). Its 23 acceptance tests cover: deterministic packages across clone/worktree/environment variants; pinned commits; bounded reads/time/output/cardinality; byte-accurate citations; disclosure-pattern refusal; safe paths/output; Git configuration/transport trust; literal decision status; precise anchors; inert Markdown; unverified reviewer attribution; isolation/removal; schema validation; ranking/test quotas; complete required source windows; candidate/merge-base evidence; historical missing governance; mandatory obligations; and the real CLI. A small example, freeze-tool test or partial implementation test suite cannot establish full compiler acceptance.
+ 
+ | Original decision IDs | Unresolved choice to carry forward |
+ | --- | --- |
+@@ -107,3 +107,5 @@ The benchmark's founder decisions also cover task selection and which result bec
+ The next decisions are concrete: final Builder 1 repair acceptance and L0 choices; ADR-0009 detail ratification and runtime choice; actual OS/credential/network containment; independently protected review/evaluation ownership; explicit live task/provider/data and finite budget scope; real stop/recovery behavior; the UI/Builder task-and-artifact join; and portable artifact storage/retention/import/export contracts. Security Gate **NOT PASSED**, D15 implementation, durable conversation storage and personal K3 action authority remain separate gates.
+ 
+ The existing proof permits useful non-sensitive assisted work while these decisions wait. It does not justify silently converting unknown runtime accounting into zero cost, a successful test into founder acceptance, a model API connection into a coding agent, or a reviewed patch into an integrated product.
++
++The [focused milestone](OPERATIONAL-MILESTONE.md) records the current implementation and acceptance boundary. A structural compiler, WP-6 assisted execution and a contained autonomous loop remain distinct. No historical specification has been overwritten or automatically ratified.

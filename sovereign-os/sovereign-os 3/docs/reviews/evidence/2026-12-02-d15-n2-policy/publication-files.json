@@ -1,0 +1,10 @@
+{
+  "purpose": "Parent inventory of unchanged reviewer files selected for publication; original input blobs remain referenced by exact Git commit/path/hash.",
+  "files": {
+    "FOUNDER-RECOMMENDATION.txt": "d901730d19a74a17055b68997e5a1a3dfd97341cc89a0aa2bb025a591f380ab1",
+    "d15-n2-findings.json": "da6c288bd4bab5f46abf6c207b915aca5011c800cd0fd2d2f9339a63d752979c",
+    "input-hashes.json": "5bf134ed579bf853027482916d8919d94e090a0091e8bc17c7dd6f7939da991f",
+    "specification-results.json": "927b6d3ac9012a819a5fa52c3e3801c44098032f75866e88d952ce5c80d7cb3a",
+    "specification_checks.py": "b61b6be07efa591d554b4a94aceb3e26a498b0def41845c7f9111c64bca17e57"
+  }
+}

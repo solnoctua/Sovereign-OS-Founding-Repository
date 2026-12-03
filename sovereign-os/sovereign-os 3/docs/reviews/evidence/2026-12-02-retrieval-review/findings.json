@@ -1,0 +1,26 @@
+{
+  "reviewer": "Codex root reviewer, separate from milestone_onboarding implementation session; model diversity not attested",
+  "date": "2026-12-01",
+  "subject": "Benchmark0003 external inputs and legitimate no-source metrics",
+  "base_commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "head_commit": "40fa24b76bbee31c53f7f589d7a80c453e91f263",
+  "scope": "Offline harness only; immutable input hashes, explicit output, denominator/false-admission correctness, no production ranking or provider calls",
+  "verdict": "PASS",
+  "findings": [],
+  "verification": [
+    "Read full five-file diff and surrounding corpus/compile/report paths.",
+    "Independent rerun:47 focused tests passed in10.54s.",
+    "Reviewer-owned probe: mixed known/unknown synthetic questions, false-admission rate1, ranking denominator1, input hash binding, unchanged source corpus, no provider calls, readonly --check, overwrite refusal,0700/0600 output passed.",
+    "Default --check separately passed on identity5a45377 parent; extension author default check also passed."
+  ],
+  "limits": [
+    "No onboarding package was ingested or evaluated. No held-out retrieval score or production retrieval improvement established.",
+    "Initial probe used macOS /var temporary alias and correctly hit symlink refusal; rerun uses resolved /private path.",
+    "No malicious same-user filesystem race containment or network/sync detection claimed.",
+    "No independent second-model attribution established."
+  ],
+  "artifacts": {
+    "probe.py": "b2692daf5a248189ba16b2ad4d04406d36e6a61fc7e8a20e00b83511263a3c0a",
+    "probe.log": "1815d209339f3b55c03f3797d9b4312c6724ea13190de6a45a3e80bec14d702e"
+  }
+}

@@ -91,3 +91,7 @@ The Security Gate remains **NOT PASSED**. D15 details/implementation, A2 storage
 ## Unreadable-text repair candidate — 2026-12-01
 
 The [Issue #15 repair](engineering/UNREADABLE-VAULT-TEXT.md) uses strict, content-free SQLite decoding for migration and operation connections and a fixed HTTP 409 for unreadable stored text. Export and migration retain their existing validity refusals; no malformed text is repaired or silently accepted. This addresses the decoder's content-leaking exception, subject to independent review. An affected record may still be impossible to read or Forget; offline recovery remains unimplemented. Issues #14–#17 remain open, no schema or deletion contract changes, and this gate remains **NOT PASSED**.
+
+## Focused operational milestone checkpoint — 2026-12-02
+
+The [completion register](engineering/SECURITY-COMPLETION-REGISTER.md) records requirements, implementation, independent evidence, residual risks and founder decisions. Issue15 repair `63bfe33` now has independent PASS; malformed-row recovery remains absent. The separate project-vault technical preflight passed, while exact admission and owner discipline remain pending. D15 policy review passed but detailed ratification/implementation remain pending; Keychain is an inactive proposal. No sensitive content or new paid inference was used. The overall Security Gate remains **NOT PASSED**.

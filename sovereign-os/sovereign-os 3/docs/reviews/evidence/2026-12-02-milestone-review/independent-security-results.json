@@ -1,0 +1,44 @@
+{
+  "source": "sovereign-os/sovereign-os 3/src/sovereign/store.py @74e380f77808a1cba368385fa34c20231a498876",
+  "sqlite": "3.53.1",
+  "cases": [
+    {
+      "invalid_suffix_hex": "ff",
+      "direct_exception": "content-free",
+      "rollback": true,
+      "http_409_routes": 5
+    },
+    {
+      "invalid_suffix_hex": "c0af",
+      "direct_exception": "content-free",
+      "rollback": true,
+      "http_409_routes": 5
+    },
+    {
+      "invalid_suffix_hex": "eda080",
+      "direct_exception": "content-free",
+      "rollback": true,
+      "http_409_routes": 5
+    },
+    {
+      "invalid_suffix_hex": "f4908080",
+      "direct_exception": "content-free",
+      "rollback": true,
+      "http_409_routes": 5
+    },
+    {
+      "invalid_suffix_hex": "e282",
+      "direct_exception": "content-free",
+      "rollback": true,
+      "http_409_routes": 5
+    }
+  ],
+  "migration_refusal_unchanged": true,
+  "valid_unicode_backup_restore_forget": true,
+  "real_uvicorn_default_access_log": {
+    "http_409": 4,
+    "canary_absent": true,
+    "traceback_absent": true,
+    "port": 60568
+  }
+}

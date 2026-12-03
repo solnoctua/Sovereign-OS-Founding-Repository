@@ -1,6 +1,8 @@
 # SOVEREIGN
 
-**Combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Subsequent changes are documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
+**Focused operational milestone (2026-12-02):** see the [implementation and acceptance record](docs/engineering/OPERATIONAL-MILESTONE.md) for the new launcher, identity, browser CI, unreadable-text and retrieval-evaluation changes, and the [security completion register](docs/engineering/SECURITY-COMPLETION-REGISTER.md). New engineering work is distinct from the historical combined-candidate evidence below.
+
+**Historical combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Changes from that source through `6334010` were documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
 
 **More life. Less interface.** A personal-first AI operating environment with durable human-controlled knowledge, replaceable models and a native engineering capability.
 
@@ -25,7 +27,7 @@ Real HTTP adapters support OpenAI Responses, Anthropic Messages and Kimi Chat Co
 
 The operational build selects explicitly configured individual models. Dynamic discovery, reasoning controls, capability metadata, native interactive visuals and an executable-artifact prototype from completed UI `b8d3ddc` are **included in this combined candidate**. All 20 reviewed UI source hashes are preserved alongside the core launcher repair. The [combined record](docs/engineering/COMBINED-CANDIDATE-2026-12-01.md) scopes tests, review and publication; this is not the running application or main. Artifact persistence and complete portable round trips are not implemented.
 
-Builder is the broader research, creation, delegation, verification and engineering system described in the matrix. Its current native CLI records bounded contracts, holds, evidence and independent review. Two real operator-assisted tasks reached `READY_FOR_FOUNDER`; autonomous coding adapters, OS containment and spend enforcement remain blocked. Builder 1's Git-first context compiler is specified but absent. The workflow is useful without claiming the full vision has shipped.
+Builder is the broader research, creation, delegation, verification and engineering system described in the matrix. Its current native CLI records bounded contracts, holds, evidence and independent review. Two real operator-assisted tasks reached `READY_FOR_FOUNDER`; autonomous coding adapters, OS containment and spend enforcement remain blocked. Builder 1's Git-first context compiler now has a separate unmerged candidate at `6623163`, awaiting independent review/full acceptance; it is not yet part of this application branch. The workflow is useful without claiming the full vision has shipped.
 
 ## Run and verify
 
@@ -48,7 +50,7 @@ python -m compileall -q src tests evaluation
 git diff --check
 ```
 
-Browser tests require Python Playwright and Chromium and a free port; set `SOVEREIGN_TEST_PORT` to avoid the running application (the combined run used 8894). They skip where those dependencies are absent, including current CI; CI success alone does not prove browser execution. Do not run the browser fixture against a live user instance. Current reconciliation checks and the earlier 1,118-test operational run are recorded separately in the report.
+Browser tests require Python Playwright and Chromium and a free port; set `SOVEREIGN_TEST_PORT` to avoid the running application (the combined run used 8894). They skip where those dependencies are absent. The new milestone CI installs Chromium and Node and fails if any required browser module is skipped; actual Linux execution still needs observation. Earlier PR29/30 CI omitted browsers. Do not run the browser fixture against a live user instance. Current reconciliation checks and the earlier 1,118-test operational run are recorded separately in the report.
 
 ## Knowledge and long-term interfaces
 

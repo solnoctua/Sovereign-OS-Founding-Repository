@@ -1,0 +1,29 @@
+{
+  "target_label": "separate explicitly identified new non-sensitive project vault; exact private path retained only in parent preflight receipt",
+  "opening": "SQLite URI mode=ro&immutable=1; no Vault constructor, writes or migration",
+  "schema_version": 5,
+  "integrity_check": "ok",
+  "canonical_table_counts": {
+    "claim_events": 0,
+    "claim_evidence_sets": 0,
+    "records": 0,
+    "tombstones": 0,
+    "claims": 0,
+    "claim_sources": 0,
+    "claim_tombstones": 0
+  },
+  "trigger_count": 44,
+  "directory_mode": "0700",
+  "file_mode": "0600",
+  "owner_current": true,
+  "regular_single_link": true,
+  "symlink_components": false,
+  "git_ancestor": false,
+  "known_sync_component_detected": false,
+  "sync_detection": "best effort pathname metadata only; no sync/backup settings inspected",
+  "file_sha256_before_and_after": "4aa56e8a44c65420422228d75930fc6dc75e3ad9289c52c0a2d5afa123526019",
+  "unchanged": true,
+  "runtime_binding": "PENDING; not inferred from file inspection",
+  "ingestion": false,
+  "threshold2_passed": false
+}

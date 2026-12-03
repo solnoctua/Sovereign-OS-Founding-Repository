@@ -1,0 +1,49 @@
+{
+  "issue15": {
+    "commit": "74e380f77808a1cba368385fa34c20231a498876",
+    "files": {
+      "sovereign-os/sovereign-os 3/docs/SECURITY-GATE.md": "4968cb03df80968a44a6d91e32323470d853f5a5c6125712f5467f0079218698",
+      "sovereign-os/sovereign-os 3/docs/engineering/UNREADABLE-VAULT-TEXT.md": "fcc85431868c62e237add753b1ad16f9fc68f0c84926243db3c2a46f148b88cc",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-01-unreadable-text/baseline.json": "b07294e57504b32d6598e9c763a0ca65f99cea4b6874215353bf766fa8d2795d",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-01-unreadable-text/source-hashes.json": "871e8001884d700e2ba16d8ced421dd3b23a0b9bc342e13143bbbc7c80111b1c",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-01-unreadable-text/validation.json": "5a62d04cc554e8953f45ca882b0747a1f33c8e6b18ca8e18c7decd7f298a0e74",
+      "sovereign-os/sovereign-os 3/src/sovereign/app.py": "a598889edbeaae48e71f945a0825bf09b7d9345cb3d1687dfc7b26514a0ea104",
+      "sovereign-os/sovereign-os 3/src/sovereign/store.py": "7948e653ec2fae74e39c0a08401e9d328a280f8743b7e2a77ab037aefa5d07f9",
+      "sovereign-os/sovereign-os 3/tests/adversarial/test_unreadable_text.py": "762eb4e269af5d0b594e1a1706b766cb09f340771ab53a928ec70f0ba0b40c6e"
+    }
+  },
+  "launcher-ci": {
+    "commit": "e9926d97e070ec5b158db7a663cfa64e27e070f3",
+    "files": {
+      ".github/workflows/sovereign-ci.yml": "04ef7f3cdc97bfa78fcba81d8589af68fb96448b6f7515a3d3f558e0ebffe8cc",
+      "sovereign-os/sovereign-os 3/docs/engineering/BROWSER-CI.md": "98743a17f116739a6d1c74cfbc9c24ce691c33a0bf0a297e5be3e197222d7396",
+      "sovereign-os/sovereign-os 3/docs/engineering/LOCAL-RUN.md": "54ce0e62d706e6e5fa5d4a074817116c6ef11f8b8a75005019ebe929f83458c2",
+      "sovereign-os/sovereign-os 3/pyproject.toml": "ed9c31ef73cfa3f936139a4fc2625a407e61655c3e34c10c7ca5c1d4dcf5e6c0",
+      "sovereign-os/sovereign-os 3/scripts/check_browser_evidence.py": "bae04631c6968e51db506422aa02da5ec8f07d36a5ba5a177808646030f6896a",
+      "sovereign-os/sovereign-os 3/scripts/sovereign-dev.py": "a57bb2f545dd0d067860c2f6927822f05656290311cc89e299d5506fe47f025d",
+      "sovereign-os/sovereign-os 3/tests/browser/test_chat_ui.py": "334bdce0563b2407fbd3098214d03b94d318c1ea73ac44adddfcb71ae5dd82c7",
+      "sovereign-os/sovereign-os 3/tests/test_browser_evidence.py": "216740138b2957de0eb633eab2f8ab302b814638020746357b4ec817128ed4cf",
+      "sovereign-os/sovereign-os 3/tests/test_local_launch.py": "f064865977829f16abf74c643e935f0413bf4b2fb6f4bc1f84939410648d43d8"
+    }
+  },
+  "identity": {
+    "base_commit": "e9926d97e070ec5b158db7a663cfa64e27e070f3",
+    "commit": "5a453771fbe044a811e1faaa5685f4dde233ee96",
+    "files": {
+      "sovereign-os/sovereign-os 3/docs/adr/0013-application-identity.md": "910db45c21ec4abdbe5cf6244d312af4b8411b04ac0ec843ddf271275b1f1086",
+      "sovereign-os/sovereign-os 3/src/sovereign/app.py": "cd5e684e7ac8944c6baecba8d0fd04fc5ab95458dc0f52167c37618573c3d5f4",
+      "sovereign-os/sovereign-os 3/src/sovereign/context.py": "685c4450ce17e619b0e4a05939d42c80632adfb52e0a9476e9e6369705b7a270",
+      "sovereign-os/sovereign-os 3/src/sovereign/identity.py": "86247c7c3105d8337083ea5e3be1f1ba183ba105a883199481d9d4cbc1bb41f3",
+      "sovereign-os/sovereign-os 3/tests/adversarial/test_application_identity.py": "4949283f5bf34b7eb668aa689c23856fcfc0a24a0cac3d3dc96f247d5553695d",
+      "sovereign-os/sovereign-os 3/tests/test_conversation.py": "4b5bc360af812c60effd37941253c697c7be6671e9dfcc8f1b366ff0b8a228be"
+    }
+  },
+  "launcher-remediation": {
+    "base_commit": "5a453771fbe044a811e1faaa5685f4dde233ee96",
+    "commit": "909c895610b04b369b84df1938b2c3c28a918f80",
+    "files": {
+      "sovereign-os/sovereign-os 3/scripts/sovereign-dev.py": "3a4c643a63a3ef11215768b624519a835cb0e444c6284de1724fd5a148cbfecb",
+      "sovereign-os/sovereign-os 3/tests/test_local_launch.py": "3a3fcd1e7e40eb5e84fdeb489f8f16fec309d64b1d3b2036c06d2f0479b86f5b"
+    }
+  }
+}

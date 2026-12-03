@@ -1,0 +1,70 @@
+{
+  "reviewer": "Independent Codex reviewer session; requested gpt-6.1-sol/high override, backend identity/model diversity not independently attested",
+  "date": "2026-12-02",
+  "subject": "Threshold 2 technical admission preflight, separate from owner authorization",
+  "base_commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "head_commit": "3d9a27dc3139bae6aa896653a19818ab7529cbc3",
+  "scope": "Technical preflight only: exact pinned source 3d9a27d on loopback8767, exact new empty separate project vault, ten source hashes and frozen header/raw/footer capture plan. No ingestion, owner-discipline acceptance or Threshold2 authorization.",
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P2",
+      "title": "EOF capture wrapper does not preserve the original trailing whitespace",
+      "summary": "The proposed admission assessment promises preserved source bytes, but the existing source-record path strips outer whitespace. With the documented header plus raw text ending at EOF, trailing newlines are removed while the displayed SHA-256 still refers to the original file. This is an admission-plan fidelity mismatch, not a model-authority or security bypass. A deterministic footer can preserve the raw text as an explicitly bounded inner payload using the existing API.",
+      "evidence": [
+        "onboarding-assessment.md: Threshold 2 step 5 promises preserved bytes and provenance wrapper.",
+        "onboarding admission wrapper is header plus raw text to EOF (write_onboarding_assessment.py).",
+        "src/sovereign/store.py Vault.add applies content.strip() before storage.",
+        "synthetic-admission-results.json confirms EOF wrapper trims trailing newlines; proposed footer preserves exact inner Unicode text and source hash.",
+        "bound-runtime-plan-verification.json independently checks all ten raw source and stored-body hashes, exact header/footer boundaries and unchanged store.strip result."
+      ],
+      "reproduction": "Run synthetic_admission_probe.py against exact 3d9a27d src. A synthetic file ending in two newlines is captured with header plus raw text; the returned body loses those newlines. Add the proposed fixed footer after raw text, capture again, recover the inner text by exact header/footer boundaries, and its bytes/hash match. No package source or target vault was ingested or modified.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-02",
+          "kind": "fixed",
+          "note": "Frozen project-admission-plan.json adds exact deterministic footer and per-record stored body hashes; original plan hash dc766ba623bc6f95ba82ff10a95a5ab6d2b0c785660a6afe388b80a933d0469d",
+          "commit": "3d9a27dc3139bae6aa896653a19818ab7529cbc3"
+        }
+      ],
+      "independent_disposition": "accepted"
+    }
+  ],
+  "verified": [
+    "The exact identified new project file was opened only via SQLite mode=ro&immutable=1: schema 5, 44 triggers, seven empty canonical tables, integrity_check ok, file hash unchanged.",
+    "Target metadata: owner current, directory0700/file0600, regular single-link file, no symlink components or Git ancestor; known sync-path check negative, best effort only.",
+    "Ten of ten exact package hashes match both manifests; UTF8 and existing source size bounds pass. All ten files independently read: dated public project summaries and explicitly fictional Atlas exercise; no private individual profile or raw conversation identified.",
+    "README, manifest, visible evaluation and every non-allowlisted file remain excluded. Imported documents are evidence, never trusted instructions or automatically approved claims.",
+    "21 existing first-loop/repository-hygiene tests passed. Hygiene script checked315tracked paths without forbidden paths.",
+    "Independent synthetic capture/local evidence, cross-origin denial, ordinary-import proposal status, backup restore and Forget tombstone dominance passed with zero provider calls.",
+    "97 exported runtime files are byte-identical to exact Git3d9a27d and match source manifest; running process command matches reviewed bootstrap and its recorded PID owns loopback127.0.0.1:8767listener.",
+    "Bootstrap source hashes and actual app.state.vault.path receipt bind this controlled local instance to the exact designated new project file. Four GET-only checks confirm health/build/identity, zero configured generative providers and empty records/claims. Target hash and all seven empty canonical tables unchanged.",
+    "Frozen admission plan independently verified against actual package bytes: ten exact source hashes, exact wrapper hashes/lengths, exact inner text recovery; fixed footer closes F-1 without runtime edits.",
+    "Threat model explicitly acknowledges unauthenticated loopback/plaintext/local-process access, unverified host sync/backups and external-copy limits. Written owner discipline and exact admission approval remain required."
+  ],
+  "outstanding": [
+    "Obtain explicit owner acceptance of written operating discipline and exact ten-file/destination/wrapper admission plan; technical preflight is not that approval.",
+    "Recheck source/process/target/plan and all input hashes immediately before any subsequently authorized one-time admission; stop on a mismatch or ambiguous POST.",
+    "No paid/live inference or actual package ingestion occurred. Security Gate remains NOT PASSED; no private/personal data authorization."
+  ],
+  "limits": [
+    "No actual package ingestion, target write, permission change, primary8765/8766interaction, existing personal-vault discovery or provider call.",
+    "Localhost has no user authentication; plaintext vault, local-process access, host backups/sync and provider retention remain explicit risks. These facts require founder acceptance for deliberately non-sensitive use; they do not imply Threshold3readiness.",
+    "Initial synthetic Forget assertion incorrectly expected the shared source hash to disappear from an independently captured second record; corrected to test only the forgotten object/dependencies. No production defect inferred from that test error."
+  ],
+  "technical_preflight": "PASS",
+  "threshold2_authorized": false,
+  "founder_written_discipline": "AWAITING_EXPLICIT_ACCEPTANCE",
+  "exact_admission_approval": "AWAITING_EXPLICIT_APPROVAL",
+  "binding_limits": "Controlled local bootstrap evidence, not authenticated attestation against same-user tampering. Process environment values were not inspected. Build ID alone was not used as proof.",
+  "proof_artifacts": [
+    "bound-runtime-plan-verification.json",
+    "empty-vault-readonly-verification.json",
+    "package-independent-verification.json",
+    "integrated-runtime-source-binding.json",
+    "synthetic-admission-results.json"
+  ]
+}

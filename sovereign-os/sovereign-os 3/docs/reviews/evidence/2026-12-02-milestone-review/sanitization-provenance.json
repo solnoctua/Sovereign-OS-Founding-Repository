@@ -1,0 +1,82 @@
+{
+  "reviewer": "Independent reviewer session; requested gpt-6.1-sol/high override only",
+  "statement": "Sanitized by the reviewer for publication. These files are derived copies, not byte-identical originals. Private originals remain unchanged. Absolute host source paths and warning-path logs are excluded.",
+  "files": {
+    "independent-security-results.json": {
+      "public_sha256": "b9bb268f68c4482bd9e5dfcc2ae483b3e840781fb057ac62d8df70a7696e6f8e",
+      "original_artifact": "independent-security-results.json",
+      "original_sha256": "cc4c71ebf6d6c64762ea4cae0b7c20ab871d86959fd9906b0ccb82999dd3f4ba"
+    },
+    "independent-launcher-results.json": {
+      "public_sha256": "3de3548db7e327d9bcd3d527d54fb5e8643407a7711146ea7be79c31bfe32f61",
+      "original_artifact": "independent-launcher-results.json",
+      "original_sha256": "da5a240c5f922829e20e4d49646233a4894c9686e80458995676ff0610243fb2"
+    },
+    "independent-launcher-fix-results.json": {
+      "public_sha256": "86746ef5b71e72608c7bfc73de4476e6af11acfed5bb2160f06fadecd6a089d1",
+      "original_artifact": "independent-launcher-fix-results.json",
+      "original_sha256": "52909b78864df625ba4a44e5beaadd71dae6add266a5eb8e50cc9871e71a989f"
+    },
+    "independent-identity-results.json": {
+      "public_sha256": "71184663fbd388ffa65dbe58fd6c41818fdaf72f5b063ca7c693689b6f2ebdad",
+      "original_artifact": "independent-identity-results.json",
+      "original_sha256": "f5864da3b655c7bbe16daacc9c896eede491155f0814418093eec448e067986a"
+    },
+    "issue15-findings.json": {
+      "public_sha256": "0dc5ca82475445930cc1a6522286d9f494c0fd41b3241ed67caa1b8970dd1224",
+      "original_artifact": "issue15-findings.json",
+      "original_sha256": "0dc5ca82475445930cc1a6522286d9f494c0fd41b3241ed67caa1b8970dd1224"
+    },
+    "launcher-ci-findings.json": {
+      "public_sha256": "433991bd5292388c57701e189c259a72e7bc563bc0a4b8ef2fe7508048eace75",
+      "original_artifact": "launcher-ci-findings.json",
+      "original_sha256": "bd768ea865584fd3bbe69f324198c35f3acf5bfd6fa1da41eb21815cf3a3b0a2"
+    },
+    "launcher-remediation-findings.json": {
+      "public_sha256": "154ba5a291915bd8cee1f1e126867f0851eb874e7c25ef4052bd4feec8741a17",
+      "original_artifact": "launcher-remediation-findings.json",
+      "original_sha256": "6805fa531ac2c2a618a9c4fc65155b8a0f18c019bedf84981036229a40b4d8ff"
+    },
+    "identity-findings.json": {
+      "public_sha256": "7b6ee435b0a30967613ac3ada94fc4a119d9027bb4283607af2ce8e81db74855",
+      "original_artifact": "identity-findings.json",
+      "original_sha256": "18f81af23a69d2821c9e0bedd3cb8c6e4ebd3121a290a3cbdb76777f6bf4becd"
+    },
+    "independent_security_probe.py": {
+      "public_sha256": "d888aad1371160e6d7475d299df4d94f057b014cf1d359d16a8813ebac860d08",
+      "original_artifact": "independent_security_probe.py",
+      "original_sha256": "d7a9a2fd46ce08499685e9bed30caf87900c9a28a2ffe47fc495ae53ba8c4804"
+    },
+    "independent_launcher_probe.py": {
+      "public_sha256": "42f9f6f2f98f88c34aef9b4e92b749e36a3c96565d377b902ea19cd700428e57",
+      "original_artifact": "independent_launcher_probe.py",
+      "original_sha256": "3a06adcf57c9bd2572a9fff27a78ac8a69fc34c6a16fb9016a6beb99d001c823"
+    },
+    "independent_launcher_fix_probe.py": {
+      "public_sha256": "f5904f38c6d8d2b6f802873091590905d2189cf31b48dae71e86010a3aea6ae8",
+      "original_artifact": "independent_launcher_fix_probe.py",
+      "original_sha256": "d7cbf5176453bb0212f72b269d4927c8c8dd5d09a8e80bdb753e9f3aa12b3383"
+    },
+    "independent_identity_probe.py": {
+      "public_sha256": "f00e656830ef68d4b8b8705ae89ac6888f0fba184b02240b71822fabc2976a6d",
+      "original_artifact": "independent_identity_probe.py",
+      "original_sha256": "7c3e8cbeb86f804ff9146b32ceca6ae162980b8155f85d4a6c08dceb36410b3a"
+    },
+    "reviewed-source-hashes.json": {
+      "public_sha256": "cef16c68944ba783ba42078f560ef808d7d7c636f8cefdb51ed465d3f1b54e7b",
+      "original_artifact": "reviewed-source-hashes.json",
+      "original_sha256": "cef16c68944ba783ba42078f560ef808d7d7c636f8cefdb51ed465d3f1b54e7b"
+    },
+    "verification-results.json": {
+      "public_sha256": "ed96ad297693fa89f763ba7c76a0cc483068da427f1110dd4db2aa4c0674237c"
+    },
+    "README.txt": {
+      "public_sha256": "6d0f4b4676eb7acbe3d2219f28848a1f3421588adc64bb410fd47d3b98dbdd21"
+    },
+    "original-artifact-hashes.json": {
+      "public_sha256": "bdb6ac04576d9ba70d7f0a3d05c882a9bf93a91414bb83677573ffbb9fa77670",
+      "original_artifact": "artifact-hashes.json",
+      "original_sha256": "bdb6ac04576d9ba70d7f0a3d05c882a9bf93a91414bb83677573ffbb9fa77670"
+    }
+  }
+}

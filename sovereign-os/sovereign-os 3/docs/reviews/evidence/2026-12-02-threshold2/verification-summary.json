@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-02",
+  "technical_preflight": "PASS",
+  "admission_authorized": false,
+  "source_commit": "3d9a27dc3139bae6aa896653a19818ab7529cbc3",
+  "source_files_against_git": 97,
+  "loopback_listener": "127.0.0.1:8767",
+  "source_and_controlled_bootstrap_verified": true,
+  "designated_project_file_empty_and_unchanged": true,
+  "canonical_tables_empty": 7,
+  "generative_providers_configured": 0,
+  "package_hashes": 10,
+  "capture_plan_headers_footers_and_hashes": 10,
+  "F-1": "Original EOF-wrapper finding retained; frozen footer-plan remediation accepted",
+  "synthetic_existing_tests_passed": 21,
+  "synthetic_independent_checks": [
+    "local capture",
+    "cross-origin write refusal",
+    "ordinary import remains proposed",
+    "backup restore",
+    "Forget tombstone dominance",
+    "footer inner-byte preservation"
+  ],
+  "no_target_or_package_writes": true,
+  "provider_calls": 0,
+  "owner_written_discipline": "pending explicit acceptance",
+  "exact_admission_approval": "pending",
+  "Security Gate": "NOT PASSED"
+}

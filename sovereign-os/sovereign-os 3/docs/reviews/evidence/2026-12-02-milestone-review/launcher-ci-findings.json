@@ -1,0 +1,40 @@
+{
+  "reviewer": "Independent Codex reviewer subagent; requested gpt-6.1-sol/high override confirmed by orchestrator (backend identity/model diversity not independently attested)",
+  "date": "2026-12-01",
+  "base_commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "subject": "Launcher preflight and executable browser/native CI",
+  "head_commit": "e9926d97e070ec5b158db7a663cfa64e27e070f3",
+  "scope": "Exact detached e9926d9 against6334010; source review plus actual disposable child and candidate tests; no primary application touched.",
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P2",
+      "title": "Embedded NUL credential stops the running instance before replacement fails",
+      "summary": "A hidden prompt can return a string containing NUL. child_environment only rejects empty/whitespace/oversized keys, so prepare_start succeeds. restart then calls stop. subprocess.Popen rejects the prepared environment with ValueError for embedded NUL, leaving the previously running instance stopped. This violates the written invalid-credential preflight requirement; no credential value is printed.",
+      "evidence": [
+        "scripts/sovereign-dev.py:142-144 checks whitespace/length but allows U+0000.",
+        "scripts/sovereign-dev.py:224-233 prepares unchecked environment; main:417-419 then stops the process and starts replacement.",
+        "Reviewer-owned independent-launcher-results.json: real_disposable_child.initially_ready=true; restart_status=1; original_managed_child_stopped=true; replacement_process_record_absent=true.",
+        "Reviewer-owned independent_launcher_probe.py uses a synthetic hidden input and real disposable managed HTTP child on an ephemeral port; isolated /usr/bin/true subprocess separately confirms environment encoding rejection."
+      ],
+      "reproduction": "Run root/work/venv/bin/python root/work/milestone/review-issue15/independent_launcher_probe.py. A prepared key synthetic\\x00key passes preflight; the actual ready disposable child is stopped and restart returns1 without replacement process.json. Controls: empty and whitespace credentials never call stop; valid synthetic credential succeeds.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [],
+      "independent_disposition": "pending"
+    }
+  ],
+  "verification": [
+    "36 candidate launcher/browser-evidence tests passed.",
+    "Six native visualization tests passed with bundled Node24.19.0 (workflow pins Node22; exact Node22/Linux execution not run).",
+    "108 Chromium tests passed across all four modules; candidate JUnit guard accepted actual report. See verification-results.json, verification-results.json, verification-results.json.",
+    "git diff --check passed; required job names, read-only workflow permissions, draft execution and existing lifecycle checks preserved."
+  ],
+  "limits": [
+    "NUL validation gap exists in the earlier credential helper too; candidate closes ordinary cancellation but incompletely satisfies new preflight contract.",
+    "Real reproduction changes SCRIPT and PORT in the imported module to a disposable synthetic protocol child and ephemeral port; it leaves launcher lifecycle/validation implementations unchanged.",
+    "No real credentials, primary app or fixed8765/8766 ports; no CI publication/GitHub changes.",
+    "Remote Linux installation and actual GitHub check execution remain unverified."
+  ]
+}
