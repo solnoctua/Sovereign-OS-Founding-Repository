@@ -573,4 +573,73 @@ def test_external_help_names_all_arguments_parameter_limits_and_exit_codes():
     for arg in ('--task','--task-file','--repo','--rev','--candidate','--max-output-bytes','--max-items','--format','--out'):
         assert arg in text
     for name,value in PARAMETERS.items():assert name+'='+str(value) in text
-    for code in range(7):assert str(code)+' ' in text
+    import re
+    normalized=' '.join(text.split())
+    for code in range(7):assert re.search(r'(?<![0-9])'+str(code)+r'\s+[A-Za-z]',normalized)
+
+
+def test_candidate_items_exclude_obsolete_target_and_keep_target_governance(repo):
+    base=git(repo,'rev-parse','HEAD')
+    (repo/'src/example.py').write_text('def solve(x):\n    return "candidate-only"\n')
+    (repo/'AGENTS.md').write_text('# Candidate\n## Read before consequential work\nCANDIDATE_GOVERNANCE\n')
+    git(repo,'add','.');git(repo,'commit','-qm','candidate source and governance')
+    candidate=git(repo,'rev-parse','HEAD')
+    result=compile_repo(repo,rev=base,candidate=candidate)[0]['package']
+    sources={s['id']:s for s in result['sources']}
+    code=[i for i in result['items'] if sources[i['source']]['path']=='src/example.py']
+    assert code and all(sources[i['source']]['commit']==candidate for i in code)
+    assert all('return x + 1' not in i['excerpt'] for i in code)
+    governance=[i for i in result['items'] if sources[i['source']]['path']=='AGENTS.md']
+    assert governance and all(sources[i['source']]['commit']==base for i in governance)
+    assert 'CANDIDATE_GOVERNANCE' not in json.dumps(result)
+
+
+@pytest.mark.parametrize('operation',['delete','symlink','binary'])
+def test_unreadable_candidate_anchor_never_falls_back_to_target(repo,operation,capsys):
+    base=git(repo,'rev-parse','HEAD');path=repo/'src/example.py';path.unlink()
+    if operation=='symlink':path.symlink_to('/synthetic/nonexistent')
+    elif operation=='binary':path.write_bytes(b'\x00synthetic')
+    git(repo,'add','-A');git(repo,'commit','-qm','candidate unreadable source')
+    candidate=git(repo,'rev-parse','HEAD')
+    code=main(['--repo',str(repo),'--rev',base,'--candidate',candidate,'--task','src/example.py'])
+    captured=capsys.readouterr()
+    assert code==4 and not captured.out
+    assert captured.err=='An anchored path is unreadable.\n'
+    # With no anchored file, the mandatory change map can represent deletion;
+    # it does not require an invented source body.
+    result=compile_repo(repo,'Explain changes',rev=base,candidate=candidate)[0]['package']
+    assert not any(s['path']=='src/example.py' for s in result['sources'])
+
+
+def test_removed_candidate_symbol_is_missing_not_internal_error(repo):
+    base=git(repo,'rev-parse','HEAD')
+    (repo/'src/example.py').write_text('def replacement():\n    return 1\n')
+    git(repo,'add','.');git(repo,'commit','-qm','remove old symbol')
+    result=compile_repo(repo,'solve()',rev=base,candidate='HEAD')[0]['package']
+    anchor=next(a for a in result['task']['anchors'] if a['value']=='solve()')
+    assert anchor['resolution']=='unresolved' and anchor['target_count']==0
+    assert {'what':'solve()','reason':'unresolved'} in result['missing']
+
+
+def test_tree_cap_is_aggregate_and_cached_listing_is_not_counted_twice(repo,monkeypatch):
+    g=Git(repo)
+    line=b'100644 blob '+b'0'*40+b'       1\tf.txt\0'
+    calls=[]
+    def listing(*args,**kwargs):
+        calls.append(args);return line*2501,0
+    monkeypatch.setattr(g,'run',listing)
+    assert len(g.tree('a'*40))==2501
+    assert len(g.tree('a'*40))==2501 and len(calls)==1
+    with pytest.raises(Refused) as exc:g.tree('b'*40)
+    assert exc.value.code==5 and g.tree_entries==5002
+
+
+def test_codeowners_directory_without_slash_is_mandatory_and_bound(repo):
+    (repo/'.github/CODEOWNERS').write_text('* @founder\n/src @special\n')
+    git(repo,'add','.');git(repo,'commit','-qm','directory owners')
+    with pytest.raises(Refused) as exc:compile_repo(repo,'src/example.py',max_items=4)
+    assert exc.value.code==4
+    result=compile_repo(repo,'src/example.py',max_items=5)[0]['package']
+    sources={s['id']:s for s in result['sources']}
+    rows=[i['excerpt'] for i in result['items'] if sources[i['source']]['path']=='.github/CODEOWNERS']
+    assert rows==['* @founder','/src @special']

@@ -1,0 +1,5 @@
+Independent exact-head review of offline Builder 1 compiler 6623163 versus 6334010: FAIL. Four confirmed P2 findings require repair or explicit disposition: candidate snapshot handling, aggregate tree-entry cap, CODEOWNERS directory matching, and the red help acceptance test.
+
+Independent candidate suite: 50 passed, 1 failed, no validator skips. Six hostile cases reproduced with real local Git and synthetic repositories only. No production source, vault, model/provider, actual agent or network was accessed. Existing historical AT-15 gold and environment-matrix limits remain explicit in the findings; no full acceptance is claimed.
+
+Requested reviewer model override gpt-6.1-sol/high; backend identity and actual model diversity are not independently attested. Source hashes bind exact implementation/tests/specification; artifact hashes bind this bundle. Public files exclude host/account paths and raw warning logs; sanitization provenance records original hashes. Original reviewer findings and evidence remain separate and unchanged for remediation review.

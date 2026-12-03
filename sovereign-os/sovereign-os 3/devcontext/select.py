@@ -78,7 +78,7 @@ class Selection:
             if span and ('/' in span[1] or re.search(r'\.[A-Za-z0-9]{2,10}$',span[1])):
                 kind='span';first=int(span[2]);last=int(span[3] or span[2])
                 for p in self.path_targets(span[1]):
-                    s=self.r.find(p,self.r.candidate) or self.r.find(p,self.r.target)
+                    s=self.r.item_source(p)
                     if s and 1<=first<=last<=len(s.lines):targets.append(f'{p}:{first}-{last}')
             elif '/' in v or re.search(r'\.[A-Za-z0-9]{2,10}$',v):
                 targets=self.path_targets(v)
@@ -87,7 +87,7 @@ class Selection:
                 name=v[:-2] if v.endswith('()') else v
                 eligible=bool(re.fullmatch(r'[A-Za-z_]\w*(?:\.\w+)*',name)) and (quoted or v.endswith('()') or re.match(r'[A-Z]\w*\.',v) or '_' in name)
                 if eligible:
-                    for s in self.r.sources:
+                    for s in self.r.item_sources():
                         if not s.path.startswith(self.r.root):continue
                         for symbol,_,_ in s.definitions:
                             if symbol==name or '.' not in name and symbol.rsplit('.',1)[-1]==name:targets.append(s.path+':'+symbol)
@@ -155,7 +155,7 @@ class Selection:
                 if kind=='symbol':path,name=target.rsplit(':',1)
                 elif kind=='span':path,line_range=target.rsplit(':',1)
                 else:path=target
-                s=self.r.find(path,self.r.candidate) or self.r.find(path,self.r.target)
+                s=self.r.item_source(path)
                 if s is None:raise Refused(4,'An anchored path is unreadable.')
                 self.required.add(s.path)
                 if kind=='path':s.anchored=True;self.require(o,sources=[s])
@@ -175,7 +175,7 @@ class Selection:
             o=self.obligation('candidate')
             self.required.update(c['path'] for c in self.r.changes)
             for change in self.r.changes:
-                s=self.r.find(change['path'],self.r.candidate)
+                s=self.r.item_source(change['path'])
                 if s:self.require(o,sources=[s])
 
     def codeowners(self):
@@ -219,12 +219,12 @@ class Selection:
             self.findings.append(record)
 
     def discover_tests(self):
-        modules={s.rel[4:-3].replace('/','.') for s in self.r.sources if s.path in self.required and s.rel.startswith('src/') and s.rel.endswith('.py')}
+        modules={s.rel[4:-3].replace('/','.') for s in self.r.item_sources() if s.path in self.required and s.rel.startswith('src/') and s.rel.endswith('.py')}
         wanted=set(self.terms)
         for a in self.anchors:
             if a['kind']=='symbol':wanted.update(terms(a['value'].removesuffix('()').rsplit('.',1)[-1]))
         results=[]
-        for s in self.r.sources:
+        for s in self.r.item_sources():
             if not s.rel.startswith('tests/') or s.tree is None:continue
             imports=set()
             for n in ast.walk(s.tree):
@@ -266,7 +266,7 @@ class Selection:
     def optional(self):
         selected={(w.source.path,w.source.commit,w.first,w.last) for w in self.selected}
         candidates=[]
-        for s in self.r.sources:
+        for s in self.r.item_sources():
             for w in s.windows:
                 if (s.path,s.commit,w.first,w.last) in selected:continue
                 links=[]
@@ -319,4 +319,6 @@ def owner_matches(pattern,path):
         elif pattern[i]=='*':regex+='[^/]*';i+=1
         elif pattern[i]=='?':regex+='[^/]';i+=1
         else:regex+=re.escape(pattern[i]);i+=1
-    return bool(re.fullmatch(regex+(r'(?:/.*)?' if directory else ''),path))
+    # A matching path prefix denotes a directory when descendants follow,
+    # including an anchored pattern without a trailing slash such as /src.
+    return bool(re.fullmatch(regex+r'(?:/.*)?',path))

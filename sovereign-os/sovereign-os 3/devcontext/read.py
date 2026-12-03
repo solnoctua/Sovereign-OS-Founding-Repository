@@ -222,3 +222,22 @@ class Reader:
         return next((s for s in self.sources if s.path==path and (commit is None or s.commit==commit)),None)
 
     def project(self,path,commit=None):return self.find(self.root+path,commit or self.target)
+
+    def governance_path(self,path):
+        """Governance/core are always target-pinned, even in candidate mode."""
+        rel=path[len(self.root):] if path.startswith(self.root) else path
+        return (path in {'AGENTS.md','CLAUDE.md','.github/CODEOWNERS'}
+                or rel in {'AGENTS.md','CLAUDE.md','CONSTITUTION.md','ARCHITECTURE.md','ROADMAP.md',
+                           'docs/FOUNDER-DECISIONS.md','docs/SECURITY-GATE.md','docs/DEVELOPMENT.md',
+                           'docs/architecture/systems-registry.toml'}
+                or rel.startswith('docs/adr/') or bool(re.fullmatch(r'docs/engineering/[^/]+\.md',rel)))
+
+    def item_source(self,path):
+        # A deleted, symlinked or otherwise unreadable candidate path has no
+        # item source. Never resurrect its target version as a fallback.
+        changed=self.candidate and any(c['path']==path for c in self.changes)
+        commit=self.candidate if changed and not self.governance_path(path) else self.target
+        return self.find(path,commit)
+
+    def item_sources(self):
+        return [s for s in self.sources if self.item_source(s.path) is s]

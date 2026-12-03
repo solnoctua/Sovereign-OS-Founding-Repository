@@ -1,0 +1,9 @@
+{
+  "README.txt": "02da162f04e6441fafa5b050712f84fe072e9913fc23fe555713af8c2f2b1cc3",
+  "builder-findings.json": "718f507fd52dd9d27279258ba14a6d5843edd8cab09528701b4aace1e9ed4e50",
+  "candidate-tests-summary.json": "cb1ee16c8121572c382725be6bfd3578abbfc508083d3b1cf2093210de39f163",
+  "independent-hostile-results.json": "2feaa58c70143c956dc2830f1602798f9281cf6f20c2a95796d814556c589f17",
+  "independent_hostile_probes.py": "057f77cc90f01cadd56b4a215625bae4dcd35647b4d717172292b033166f1fb8",
+  "reviewed-source-hashes.json": "3a58d182424f7ecc78b7d7a7ef15a84a2e27d51e872de0d8961460e61b29dfaa",
+  "sanitization-provenance.json": "9bda5acd870379808a752d005e8c0ae407301f03e64d13b58df5ea6139fbfaae"
+}

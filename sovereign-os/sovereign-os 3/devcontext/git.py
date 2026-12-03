@@ -92,7 +92,8 @@ class Git:
         if commit in self.tree_cache:return self.tree_cache[commit]
         raw=self.run('ls-tree','-r','-z','-l','--full-tree',commit)[0]
         entries=[x for x in raw.split(b'\0') if x]
-        if len(entries)>5000: raise Refused(5,'Tree entry limit reached.')
+        self.tree_entries += len(entries)
+        if self.tree_entries>5000: raise Refused(5,'Tree entry limit reached.')
         result=[]
         for entry in entries:
             meta,path=entry.split(b'\t',1); mode,kind,oid,size=meta.split()

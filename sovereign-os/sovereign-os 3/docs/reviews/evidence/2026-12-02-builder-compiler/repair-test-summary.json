@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-02",
+  "kind": "builder-reported, pending independent delta review",
+  "base": "6623163f3a3bad1903b4b5d4fae9bdff26267c4b",
+  "passed": 58,
+  "failed": 0,
+  "skipped": 0,
+  "seconds": 42.11,
+  "environment": "macOS CPython 3.12.14; test-only jsonschema 4.23.0 and markdown-it-py 3.0.0",
+  "private_log_sha256": "fa7249b212d84ad23eb3d12e2149801ace09ab17d4b53fd0ab565baadc3aba5e",
+  "command": "PYTHONPATH=.:<disposable-test-tools>/packages <python3.12> -m pytest -q tests/devcontext"
+}
