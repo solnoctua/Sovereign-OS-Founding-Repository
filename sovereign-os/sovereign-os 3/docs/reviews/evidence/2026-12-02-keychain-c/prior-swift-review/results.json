@@ -1,0 +1,1 @@
+{"independent_synthetic_cases": ["invalid_protocol", "helper_failed", "invalid_protocol", "partial_failure_returns_no_dictionary"], "passed": 4, "real_keychain_operations": 0}

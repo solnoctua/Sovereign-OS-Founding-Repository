@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-02",
+  "branch": "codex/milestone-keychain",
+  "head": "2faf5bf4cf1558081720f0a0707de9fbcd5d897c",
+  "previous_proposal": "9497c1f623f0aa5123fa23818ed9d6d963d33040",
+  "base": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "status": "proposed_unactivated_C_experiment_pending_independent_review",
+  "source_sha256": {
+    "scripts/sovereign-keychain.c": "bad994ed86a3b7973cbaff7e21fd6e3a943c136bcff68be84a1574f39dd8bd7a",
+    "scripts/sovereign-keychain.swift": "04684bc140800c8f8a1cfa0e37d3ea330ca207537b6857a9d021f4c0fbcf6ca3",
+    "scripts/sovereign_custody.py": "98a5db3012922ecaec2540fe0aebb108eaeb66f0685a087dac857ec88fe3f762",
+    "tests/test_keychain_native_protocol.py": "98b02bdb268dce77f1df6a00bfde157351ed14ac7f756c5ced4e21d63addfa33",
+    "tests/test_keychain_custody.py": "2253dabe669d4bf1af2af2016e38069a51fde3d1dab9cdbbb8cc224ce00e7df1",
+    "docs/adr/0014-macos-keychain-custody.md": "baa8605fef0604e8dcea5703a34b3cdf44f3667a0e8d2524c7b57777c5ac3cf9"
+  },
+  "scratch_builds": {
+    "sovereign-keychain-c": {
+      "sha256": "d82c18403051bf96b69636f0fd9482a53103846ba2090d0d5999b5c6e87c13c0",
+      "executed": false
+    },
+    "sovereign-keychain-c-fake": {
+      "sha256": "e15af39924bb3e545f55a5892383e53cffafd2ab362a8b23e3482b445e8f39e1",
+      "executed": true
+    }
+  },
+  "compiler": "Apple clang 17.0.0 clang-1700.0.13.3, arm64-apple-darwin24.2.0",
+  "compile_flags": [
+    "-std=c11",
+    "-fno-modules",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wno-deprecated-declarations",
+    "-framework Security",
+    "-framework CoreFoundation"
+  ],
+  "fake_only_define": "SOVEREIGN_PROTOCOL_TESTING",
+  "production_compile_link": "pass; never executed",
+  "fake_symbol_check": "No SecItem/SecAccess/SecKeychain/SecACL operation references",
+  "tests": {
+    "command": "python -m pytest -q tests/test_keychain_custody.py tests/test_keychain_native_protocol.py",
+    "passed": 77,
+    "python_fake_process_cases": 47,
+    "native_compile_fake_cases": 30,
+    "duration_seconds": 3.13,
+    "compileall": "pass",
+    "diff_check": "pass",
+    "clang_static_analysis_diagnostics": 0,
+    "scratch_fake_smoke": "pass"
+  },
+  "not_performed": [
+    "production helper execution",
+    "Keychain API operations",
+    "synthetic Keychain roundtrip",
+    "credential read/write/delete",
+    "host toolchain repair",
+    "codesign invocation or signing identity setup",
+    "app installation",
+    "system permission changes",
+    "launcher integration",
+    "provider request",
+    "push",
+    "merge"
+  ],
+  "limitations": [
+    "Native fake tests do not validate persisted ACLs, per-read macOS confirmation, Always Allow handling, locked Keychain or real OS cancellation.",
+    "C source has not yet received independent review; no activation or custody guarantee.",
+    "Unsigned/no trusted application identity and same-user TOCTOU/process-state risks remain.",
+    "Original Swift experiment remains preserved and explicitly superseded; its compiler block does not apply to C.",
+    "Python client and fixed wire protocol unchanged from prior proposal."
+  ],
+  "public_safe": true
+}

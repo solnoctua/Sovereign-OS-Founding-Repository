@@ -1,0 +1,33 @@
+{
+  "head": "2faf5bf4cf1558081720f0a0707de9fbcd5d897c",
+  "source_sha256": "bad994ed86a3b7973cbaff7e21fd6e3a943c136bcff68be84a1574f39dd8bd7a",
+  "results": [
+    {
+      "check": "production_compile",
+      "sha256": "e45feec64187ccd61bc6ce218cde7b748daa958c37b00021bba8207bb595cbe8",
+      "executed": false
+    },
+    {
+      "check": "fake_compile",
+      "sha256": "5e5540a7feb611af27209873ca535c5f481f1e4f9068c63f65b099a2050a6579",
+      "executed": true
+    },
+    {
+      "check": "fake_excludes_keychain_operations",
+      "pass": true
+    },
+    {
+      "check": "independent_invalid_corpus",
+      "cases": 420,
+      "pass": true
+    },
+    {
+      "check": "fragmented_pipe_request",
+      "pass": true
+    }
+  ],
+  "limitations": [
+    "Only native fake execution; no actual Security.framework calls or persisted ACL, prompt, cancellation or custody verification.",
+    "Production binary compiled and hashed only, never executed."
+  ]
+}
