@@ -1,3 +1,5 @@
+// SUPERSEDED, unactivated historical experiment. Use sovereign-keychain.c for further review.
+// Preserved original source: commit 9497c1f. This file is not built or invoked by the launcher.
 // PROPOSED local-development custody prototype. Never run against Keychain before explicit approval.
 // ADR-0014. Compile-only production validation; SOVEREIGN_PROTOCOL_TESTING never calls Security APIs.
 import Foundation

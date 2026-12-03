@@ -11,7 +11,7 @@ The operational launcher currently receives API keys through hidden local entry 
 
 The production direction proposed here is a signed, packaged macOS application using the data-protection Keychain, explicit access groups and a reviewed user-presence policy. Signing identity, distribution, recovery and access policy need their own reviewed implementation. An unsigned Python or shell interpreter must not become a trusted credential reader. Apple recommends the data-protection implementation; the file-based API has legacy behavior and limitations. [Apple TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)
 
-This change contains an **optional, inactive local-development experiment** in `scripts/sovereign-keychain.swift` and an unused pipe client in `scripts/sovereign_custody.py`. No launcher imports the client. The experiment is not a substitute for the production identity boundary and has not established safe real Keychain custody.
+This change contains an **optional, inactive local-development experiment** in `scripts/sovereign-keychain.c` and an unused pipe client in `scripts/sovereign_custody.py`. No launcher imports the client. The original Swift experiment at `9497c1f` is retained, marked superseded, and is not an active build target. A C implementation uses the same fixed contract through Security.framework and CoreFoundation, avoiding the installed Swift module incompatibility without host changes. The experiment is not a substitute for the production identity boundary and has not established safe real Keychain custody.
 
 ## Narrow development contract
 
@@ -38,7 +38,7 @@ SOVEREIGN-KEYCHAIN/1\nSTORE\n<provider>\n<secret>\n
 
 A secret is 1–4096 printable ASCII bytes without spaces or controls; frame limit is 8192 bytes. Unknown operations/providers, extra fields, malformed encodings and trailing bytes are rejected before Keychain access. Successful LOAD returns `SOVEREIGN-KEYCHAIN/1\nOK\n<secret>\n`; STORE returns `SOVEREIGN-KEYCHAIN/1\nSTORED\n`. Errors have a fixed code with no OS diagnostic, item attributes, paths or key content. Successful protocol requires exit 0; error protocol requires exit 1. The client rejects unexpected output, any stderr content and oversized output. Nothing logs a response or writes it to a file.
 
-The helper watchdog is 50 seconds. The client limits a complete selected-provider load to at most 45 seconds, polls cancellation, terminates then kills/reaps only its own helper on failure, and reports a fixed cleanup error if it cannot confirm cleanup. It never signals the operational server. A cancellation, timeout, malformed response or partial load returns no credential dictionary to the caller. Plaintext exists in process memory; Python/Swift copies are not securely erased, and OS crash collection/swap cannot be certified absent by this prototype. The helper disables its own core dumps as a limited precaution.
+The helper watchdog is 50 seconds. The client limits a complete selected-provider load to at most 45 seconds, polls cancellation, terminates then kills/reaps only its own helper on failure, and reports a fixed cleanup error if it cannot confirm cleanup. It never signals the operational server. A cancellation, timeout, malformed response or partial load returns no credential dictionary to the caller. Plaintext exists in process memory; Python/CoreFoundation copies are not securely erased, and OS crash collection/swap cannot be certified absent by this prototype. The helper disables its own core dumps and clears its own temporary C buffers as limited precautions; this does not erase CoreFoundation, Python or OS copies.
 
 Integration sequence, **after review and approval**:
 
@@ -66,11 +66,25 @@ The existing launcher remains the rollback path. Removing these unused source fi
 | Evidence | State |
 | --- | --- |
 | Written contract before implementation | Authored before source changes; this ADR consolidates it. |
-| Python client fake-process tests | Covers protocol/error bounding, explicit selection, no inherited keys/argv/file writes, altered/unsafe helper rejection, timeout, cancellation, partial failure and child reaping. Synthetic values only: **47 passed in 2.58s** on 2026-12-02; Python compileall passed. No independent verification is claimed. |
-| Swift production compilation | **Blocked on this host**: installed CLT compiler reports duplicate `SwiftBridging` modules and incompatible Foundation SDK/compiler versions. Fresh module cache and existing 15.2/15.4 SDK selection did not resolve it. No binary was accepted or executed. |
-| Swift fake-backend protocol execution | Not executed because the same compiler prerequisite is blocked. `SOVEREIGN_PROTOCOL_TESTING` is a compile-time fake seam, never a production runtime mode. |
+| Python client fake-process tests | Covers protocol/error bounding, explicit selection, no inherited keys/argv/file writes, altered/unsafe helper rejection, timeout, cancellation, partial failure and child reaping. Synthetic values only: **47 Python fake-process tests plus 30 native fake/compile tests passed (77 total in 3.13s)** on 2026-12-02. Python compileall and compile-only clang static analysis also passed with no diagnostics. No independent verification of this implementation is claimed. |
+| Original Swift experiment | Superseded; its compilation was blocked by duplicate `SwiftBridging` modules and incompatible Foundation SDK/compiler versions. Fresh cache and existing 15.2/15.4 SDK selection did not resolve it. Source remains preserved; no Swift binary was executed. |
+| C production compilation | **Passed**, Apple clang 17.0.0 (`clang-1700.0.13.3`), C11, `-fno-modules -Wall -Wextra -Werror -Wno-deprecated-declarations`, Security/CoreFoundation frameworks. Production executable compiled/linked only, never run. No host repair, installed app or signing identity was used. |
+| Native C fake protocol | **Passed**: valid LOAD/STORE, 4096-byte boundary, malformed/oversized/control/non-ASCII/trailing frames, unknown providers/operations, argument and regular-file rejection, fixed error responses, cancellation, unchanged client compatibility and no secret-file output. `nm` confirms fake target has no SecItem/SecAccess/SecKeychain/SecACL operation references. `SOVEREIGN_PROTOCOL_TESTING` is compile-time only, never a production runtime mode. |
 | Real Keychain operations | **Not performed**: no credential read, add, update, delete, synthetic roundtrip, signing, install or permission change. |
 | Independent exact-source review | Pending; source inspection is not runtime validation. |
 | Founder activation / real test approval | Pending; neither this proposal nor a draft PR grants it. |
 
-Before any real Keychain use: repair/select a compatible toolchain through an approved host-maintenance action; compile both production and fake targets; run strict native fake protocol tests; review the exact sources and built binary provenance; obtain explicit approval for a bounded synthetic test and its cleanup. That test must establish the persisted ACL (including all default entries), confirmation on every read, locked/unavailable Keychain behavior, denied/cancelled dialogs, deadline/process cleanup, duplicate STORE, rejected weakened ACL/Always Allow and interrupted creation reporting. Do not run it against existing API items. Real credential enrollment is a separate explicit approval after evidence review. The production signed-app direction also remains a founder decision.
+Before any real Keychain use: independently review the exact C implementation, repeat production/fake compilation and native fake tests against the selected build, verify built binary provenance, and obtain explicit approval for a bounded synthetic test and its cleanup. That test must establish the persisted ACL (including all default entries), confirmation on every read, locked/unavailable Keychain behavior, denied/cancelled dialogs, deadline/process cleanup, duplicate STORE, rejected weakened ACL/Always Allow and interrupted creation reporting. Do not run it against existing API items. Real credential enrollment is a separate explicit approval after evidence review. The production signed-app direction also remains a founder decision.
+
+
+### Reproducing offline checks
+
+From the canonical project directory, `python -m pytest -q tests/test_keychain_custody.py tests/test_keychain_native_protocol.py` compiles both C targets on macOS, executes **only** the compile-time fake, and inspects binary symbols. On other platforms the 30 native cases skip explicitly; that is not macOS evidence. No test invokes the production executable or Keychain operations. The production compile command is:
+
+```sh
+xcrun clang -std=c11 -fno-modules -Wall -Wextra -Werror \
+  -Wno-deprecated-declarations -framework Security -framework CoreFoundation \
+  scripts/sovereign-keychain.c -o /explicit/new/scratch/sovereign-keychain
+```
+
+Do not execute the result. Review records must retain exact source/build hashes and distinguish the fake from the production target. Compiler/linker ad-hoc metadata is not a trusted application signing identity, entitlement, installer or authorization. Real persistent ACL behavior and user-confirmation guarantees remain untested.
