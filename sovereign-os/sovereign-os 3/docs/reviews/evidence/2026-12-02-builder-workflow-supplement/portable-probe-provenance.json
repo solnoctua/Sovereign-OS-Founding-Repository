@@ -1,0 +1,27 @@
+{
+  "statement": "Reviewer-authored derivative of the frozen delta script: only the original-fixture locator changes. The adjacent frozen original probe is byte-identical to original reviewer evidence; importing its definitions does not run its old FAIL assertions.",
+  "original_delta_script_sha256": "0b575e14adf8d663bda65d83ba1fbd0df7525db809c25c93690d534973ce09c2",
+  "portable_delta_script_sha256": "7ff197c83bcc15afaf42ca171c8cb10c6dc47c9297e57a1557f162d2a00eae60",
+  "original_fixture_sha256": "057f77cc90f01cadd56b4a215625bae4dcd35647b4d717172292b033166f1fb8",
+  "only_text_replacement": {
+    "before": "original=workspace/'work/milestone/review-builder/independent_hostile_probes.py'",
+    "after": "original=Path(__file__).resolve().with_name('frozen_original_probe.py')"
+  },
+  "reviewed_runtime_commit": "706a43ed11886452dbc5873b8a45c5343d8fdd04",
+  "portable_derivative_executed": true,
+  "case_groups_passed": 14,
+  "portable_result_byte_identical_to_frozen_delta_result": true,
+  "result_sha256": "c29b82395624cf72a9c6f2927fdffa4c8d86acecf601553afc37d900729e40cd",
+  "runtime_test_python_bytes_rechecked_against_reviewed_source_manifest": [
+    "sovereign-os/sovereign-os 3/devcontext/__init__.py",
+    "sovereign-os/sovereign-os 3/devcontext/__main__.py",
+    "sovereign-os/sovereign-os 3/devcontext/common.py",
+    "sovereign-os/sovereign-os 3/devcontext/git.py",
+    "sovereign-os/sovereign-os 3/devcontext/package.py",
+    "sovereign-os/sovereign-os 3/devcontext/read.py",
+    "sovereign-os/sovereign-os 3/devcontext/render.py",
+    "sovereign-os/sovereign-os 3/devcontext/select.py",
+    "sovereign-os/sovereign-os 3/tests/devcontext/test_compiler.py"
+  ],
+  "note": "The author subsequently updated the usage README; runtime/test Python bytes still match 706a43e. This supplement does not re-review that later prose."
+}

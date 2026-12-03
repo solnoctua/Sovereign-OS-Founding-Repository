@@ -1,0 +1,33 @@
+{
+  "reviewer": "Independent Codex reviewer session; requested gpt-6.1-sol/high override only; backend identity/model diversity not independently attested",
+  "date": "2026-12-02",
+  "subject": "Builder usage guide status and immutable workflow supplement",
+  "base_commit": "2922fb9a599e24f637c07dd1549d0ce60092b05a",
+  "head_commit": "2922fb9a599e24f637c07dd1549d0ce60092b05a+working-tree-sha256:134c089f4368be4e76c40460fa0ce15e67c27a93c803382c8923874cb0362c1d",
+  "scope": "Two factual README paragraphs, two new resultJSON files and unchanged reviewer workflow supplement",
+  "verdict": "PASS",
+  "findings": [],
+  "verification": [
+    "Independently fetched PR32/33/34 metadata and PR32/Builder workflow job logs. Cited draft/unmerged heads, merge-test commits and counts match.",
+    "All six Builder cells actually ran the same58 tests with zero skips/failures/errors; Python3.13 warnings and observedGit2.56.1/minimumGit2.24 gap are retained.",
+    "Parsed author-run full removal XML:1163 tests including108 browser cases, zero skipped/failure/error nodes; matched receipt hash and independently observed restored directories and clean detached2922fb9 checkout.",
+    "Original failure findings, bounded four-fix PASS, historicalAT15 gaps and founder gates remain distinct.",
+    "Only devcontext/README.md tracked text changed; runtime/testPython matches706a43e.",
+    "Both evidenceJSON copies and all11 workflow supplement files match the reviewed frozen originals. The initial published delta snapshot remains unchanged."
+  ],
+  "evidence": [
+    "reviewed-input-hashes.json",
+    "builder-tracked-doc-diff.patch.gz",
+    "independent-ci-observation.json",
+    "independent-removal-evidence-check.json",
+    "documentation-checks.json"
+  ],
+  "limits": [
+    "Factual documentation review only; no implementation, authority, ratification, runtime adoption or merge approval.",
+    "CI summaries are dated read-only observations of GitHub merge-test runs, not continuing monitoring or proof of all acceptance requirements.",
+    "Removal XML and restored clean checkout were independently checked; the running removal sequence was author-run and not independently witnessed.",
+    "Historical exact AT15 inputs, minimum Git2.24, final full acceptance and founder adoption remain open.",
+    "No real credential, Keychain, provider, private-vault or autonomous execution was performed by this reviewer."
+  ],
+  "snapshot_rule": "Only the exact listed file bytes and diff hashes are accepted; a later commit must retain these hashes or obtain delta review."
+}

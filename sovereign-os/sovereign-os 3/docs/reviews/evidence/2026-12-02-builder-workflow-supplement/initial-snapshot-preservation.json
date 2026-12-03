@@ -1,0 +1,41 @@
+{
+  "snapshot_commit": "2922fb9a599e24f637c07dd1549d0ce60092b05a",
+  "repository_evidence_directory": "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-compiler-delta",
+  "all_initial_manifest_entries_match": true,
+  "mismatches": [],
+  "files": {
+    "README.txt": {
+      "sha256": "fcfb6f0949e951c6595d5d097b5456c24aa1b71d73cc19af13a45b88b65f47be",
+      "published_bytes_match": true
+    },
+    "builder-delta-findings.json": {
+      "sha256": "86e2f8e4ca934bb0b07a46c1ee1573b0a4595919957dd59da1d6c23093d16e81",
+      "published_bytes_match": true
+    },
+    "candidate-tests-summary.json": {
+      "sha256": "1b336b0036cacada78af9364a4e8de0bedcc05ef0386ee27b2221b2958d4424b",
+      "published_bytes_match": true
+    },
+    "independent-delta-results.json": {
+      "sha256": "c29b82395624cf72a9c6f2927fdffa4c8d86acecf601553afc37d900729e40cd",
+      "published_bytes_match": true
+    },
+    "independent_delta_probes.py": {
+      "sha256": "0b575e14adf8d663bda65d83ba1fbd0df7525db809c25c93690d534973ce09c2",
+      "published_bytes_match": true
+    },
+    "original-evidence-preservation.json": {
+      "sha256": "a0eceb7cd2eadbfecb3e9cbb1154c79a217944caf42b53adb9a2c54870119b56",
+      "published_bytes_match": true
+    },
+    "reviewed-source-hashes.json": {
+      "sha256": "182396e5d250246ae9c77ba6686e3e51fafc8455bba11e7969afc27dca3063b4",
+      "published_bytes_match": true
+    },
+    "sanitization-provenance.json": {
+      "sha256": "29b1415f77cbb1a8bbdb76070c2cf913f73da6440578213c10a8eac9370ee9e7",
+      "published_bytes_match": true
+    }
+  },
+  "statement": "Published initial snapshot and its original manifest remain unchanged. This supplement adds evidence without replacing that snapshot."
+}

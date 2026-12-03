@@ -1,0 +1,32 @@
+{
+  "reviewer": "Independent Codex reviewer session; requested gpt-6.1-sol/high override only; backend identity/model diversity not independently attested",
+  "scope": "Independent parsing/hash of author-run removal evidence; reviewer did not execute this full removal suite",
+  "candidate_commit": "2922fb9a599e24f637c07dd1549d0ce60092b05a",
+  "tests": 1163,
+  "browser_cases": 108,
+  "browser_modules": [
+    "tests.browser.test_chat_ui",
+    "tests.browser.test_generative_ui",
+    "tests.browser.test_operational_ui",
+    "tests.browser.test_visual_workspace"
+  ],
+  "skipped": 0,
+  "failures": 0,
+  "errors": 0,
+  "parent_status_receipt": {
+    "commit": "2922fb9a599e24f637c07dd1549d0ce60092b05a",
+    "compiler_and_tests_physically_absent_during_run": true,
+    "returncode": 0,
+    "restored_in_finally": true
+  },
+  "input_sha256": {
+    "results-private.xml": "bb8b114bd309b1bb36ccf8b3dd654c326cd2ca409b55b35c6d6ef18263ac1abe",
+    "pytest-private.txt": "74dcd890bd5ca80b86b47b85e3b2f5157b2f5cbbfa678a0b2790abd985120336",
+    "status.json": "2dd0c4926142a4204e660b6183684442179ac7aca20f92ad8a6db79b3c3f0185"
+  },
+  "limits": [
+    "Runtime removal/restore sequence is author-observed, not independently witnessed by this reviewer. XML counts and result statuses were independently parsed.",
+    "This branch uses the PR30 baseline source; the result is separate from application PR32 tests and does not establish historical AT15 task gold or full Builder acceptance.",
+    "Raw XML/log include local paths and are excluded from public review artifacts."
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "application": {
+    "base_commit": "d41826e57c3b60a4348aeda5e43990364e35049c",
+    "head_label": "d41826e57c3b60a4348aeda5e43990364e35049c+working-tree-sha256:0ca80b5f68d26c9ebc0c411303ce39e44bb4405df9616958713521bd8721f24d",
+    "file_set_sha256": "0ca80b5f68d26c9ebc0c411303ce39e44bb4405df9616958713521bd8721f24d",
+    "tracked_diff_sha256": "4ca711ee3b30f9b9d1cfa4051ec82aba6d72483b8f0752ea1110f268dc705444",
+    "files": {
+      "sovereign-os/sovereign-os 3/ARCHITECTURE.md": "1ec5d5f520106b0cf5698af33eee80c884673401e8e2cf7a32d877250b6de6ac",
+      "sovereign-os/sovereign-os 3/README.md": "4b2b3c889538266cad64ea3b15163530f07966bf34e1e39addf89ac186d08e4f",
+      "sovereign-os/sovereign-os 3/ROADMAP.md": "0e6632778047aeb652ec6f16ab14479841c0b164c8b43cc6f20715e092c30a16",
+      "sovereign-os/sovereign-os 3/docs/engineering/BUILDER-CAPABILITY-MATRIX.md": "37c0b96bd4b8ea7053c4032e154b2b9e9f1b4c0509042a9f6d2ec554862ca23c",
+      "sovereign-os/sovereign-os 3/docs/engineering/OPERATIONAL-MILESTONE.md": "8a5c721ed2da1718a649b78225727a7ef6cdbf4078b73eaf47f9055b055099a5",
+      "sovereign-os/sovereign-os 3/docs/engineering/SECURITY-COMPLETION-REGISTER.md": "01cdd8c67cc379aa0dc3367d1c895d940562a0c641b452ed3deb1f70721bf286",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-matrix-ci.json": "3933f8adec3ecfb31a94f2e92d7bebda274906c1b1c31557445a5777db0b0ebd",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-removal.json": "afb59eacbf303e501a295466f4538b2da6d3900af1b3d81934f1576470e1cafc",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-milestone-github-ci.json": "32b617cfa35fd1cec38058aac032fd6031304e08de14aec11b564428cebefe93"
+    }
+  },
+  "builder": {
+    "base_commit": "2922fb9a599e24f637c07dd1549d0ce60092b05a",
+    "head_label": "2922fb9a599e24f637c07dd1549d0ce60092b05a+working-tree-sha256:134c089f4368be4e76c40460fa0ce15e67c27a93c803382c8923874cb0362c1d",
+    "file_set_sha256": "134c089f4368be4e76c40460fa0ce15e67c27a93c803382c8923874cb0362c1d",
+    "tracked_diff_sha256": "a61a67a80ba5a695e8040704ee6733b4a8deacd4e48ec951e3abeb2089b7136a",
+    "files": {
+      "sovereign-os/sovereign-os 3/devcontext/README.md": "3ea865f3568077ec8af19a51952df7b4a67a65fe0b3dade738a2fea033dd1753",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-matrix-ci.json": "3933f8adec3ecfb31a94f2e92d7bebda274906c1b1c31557445a5777db0b0ebd",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-removal.json": "afb59eacbf303e501a295466f4538b2da6d3900af1b3d81934f1576470e1cafc",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/README.txt": "282fab9efe521ba58b43fd814c3ba8ca502754beb6650aa1261ec5fa9c3ca200",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/artifact-hashes.json": "a2ab5e2fabcd88cb7bc71328c8d48d9cdb4bf5c5344aff911f6cb79a19ef6021",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/frozen_original_probe.py": "057f77cc90f01cadd56b4a215625bae4dcd35647b4d717172292b033166f1fb8",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/initial-snapshot-preservation.json": "c43d7c80592a96e801d0fd1402a223168eb9dcc6270478e947f4cfb7436286e5",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/inspect_workflow.py": "eb149bc5329a2e0553fd77133db47b4fb8e6db885ba31415b414a228b078ad2e",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/portable-probe-provenance.json": "2c1ea2634ca56ca89b9ba2a9d2911b22b093ed785e900bfa9da4ceda2976ae23",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/portable-probe-results.json": "c29b82395624cf72a9c6f2927fdffa4c8d86acecf601553afc37d900729e40cd",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/portable_delta_probes.py": "7ff197c83bcc15afaf42ca171c8cb10c6dc47c9297e57a1557f162d2a00eae60",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/reviewed-workflow.yml": "04ec31c67d5cf0a1d1f0efb77e8f5713c2136040bbcd7021b77394791fdacf2d",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/workflow-findings.json": "2e875592b286a1b9d3f5d3e88935cf12207d2d661fdfb5ec7166574061357635",
+      "sovereign-os/sovereign-os 3/docs/reviews/evidence/2026-12-02-builder-workflow-supplement/workflow-inspection.json": "c9921c36ccd044a103c07623f953bae65310fe0f510253430e5e1923d4d75bef"
+    }
+  }
+}

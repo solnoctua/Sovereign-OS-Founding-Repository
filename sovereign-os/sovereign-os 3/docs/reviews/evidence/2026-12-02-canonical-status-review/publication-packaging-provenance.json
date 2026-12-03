@@ -1,0 +1,85 @@
+{
+  "reviewer": "Independent Codex reviewer session; requested gpt-6.1-sol/high override only; backend identity/model diversity not independently attested",
+  "date": "2026-12-02",
+  "scope": "Packaging-only publication derivative; no semantic change to either review",
+  "original_bundle_label": "work/milestone/review-canonical-status-public",
+  "original_manifest_sha256": "03f7499c3ee4a6d66943b2ee94d516104ac8cb06e5d94df3360c1b72e6225fa6",
+  "original_bundle_verified_unchanged": true,
+  "files": {
+    "README.txt": {
+      "original_sha256": "086296ba22844fcc6f2c145d53eaa5647ae3fea37b4fd2c6e5197d1a53274f42",
+      "publication_file": "README.txt",
+      "publication_sha256": "8291070953ae797b3c6673204102598bdc0d69c523a58abce006ddeef0b40e3c",
+      "change": "Appended packaging provenance only."
+    },
+    "application-documentation-findings.json": {
+      "original_sha256": "b0f690e5b0db76d1c7d1b2bf1c5eaa44ee2ee69fed4928a6d1ee2772270cccdb",
+      "publication_file": "application-documentation-findings.json",
+      "publication_sha256": "b4125fe3b3f195b5ba9f1b6f3db2c39d4a49291209dfab455b85ac7215590e40",
+      "change": "Evidence path suffix only: .patch becomes .patch.gz. Review scope, facts, verdict, limits, source snapshot and hashes unchanged."
+    },
+    "application-tracked-doc-diff.patch": {
+      "original_sha256": "4ca711ee3b30f9b9d1cfa4051ec82aba6d72483b8f0752ea1110f268dc705444",
+      "publication_file": "application-tracked-doc-diff.patch.gz",
+      "publication_sha256": "a5a3fd731396e5334a59c596317867d75c049a5a2e89b55cc323b4cde807b41b",
+      "change": "Lossless deterministic gzip: level9, timestamp0, empty embedded filename; decompression equals exact original patch."
+    },
+    "builder-documentation-findings.json": {
+      "original_sha256": "38f5362a4d8436a76b60c58471b0317c7a9c329935ca72da2fab6e4731750707",
+      "publication_file": "builder-documentation-findings.json",
+      "publication_sha256": "1eab72d5972c9d311394253fb6cb068319fc040e5a3cdc2bdf3b26e3086bb970",
+      "change": "Evidence path suffix only: .patch becomes .patch.gz. Review scope, facts, verdict, limits, source snapshot and hashes unchanged."
+    },
+    "builder-tracked-doc-diff.patch": {
+      "original_sha256": "a61a67a80ba5a695e8040704ee6733b4a8deacd4e48ec951e3abeb2089b7136a",
+      "publication_file": "builder-tracked-doc-diff.patch.gz",
+      "publication_sha256": "c307501c82ed2023ca1eedcb8131b479c8b7803b7b6419ca6003bdc63429ae1f",
+      "change": "Lossless deterministic gzip: level9, timestamp0, empty embedded filename; decompression equals exact original patch."
+    },
+    "documentation-checks.json": {
+      "original_sha256": "69d68dc473a4c3fd3b6a2d8db85501c44491c5c3894484855115af4ec3952954",
+      "publication_file": "documentation-checks.json",
+      "publication_sha256": "69d68dc473a4c3fd3b6a2d8db85501c44491c5c3894484855115af4ec3952954",
+      "change": "Byte-identical copy."
+    },
+    "freeze_reviews.py": {
+      "original_sha256": "6ce157b00cfc2e6c2c3404f8391518d16f23f080ec0cf5ac9e1d7f23d88a6cf6",
+      "publication_file": "freeze_reviews.py",
+      "publication_sha256": "6ce157b00cfc2e6c2c3404f8391518d16f23f080ec0cf5ac9e1d7f23d88a6cf6",
+      "change": "Byte-identical copy."
+    },
+    "independent-ci-observation.json": {
+      "original_sha256": "5c365b70e46e5dd391115a0e70c4d638e2f093ed46d9131df29257c5c99de040",
+      "publication_file": "independent-ci-observation.json",
+      "publication_sha256": "5c365b70e46e5dd391115a0e70c4d638e2f093ed46d9131df29257c5c99de040",
+      "change": "Byte-identical copy."
+    },
+    "independent-removal-evidence-check.json": {
+      "original_sha256": "26b81406f9cd7a22c2ccfc94f5954ea734180b86b3c7430caf42403df50ee6b9",
+      "publication_file": "independent-removal-evidence-check.json",
+      "publication_sha256": "26b81406f9cd7a22c2ccfc94f5954ea734180b86b3c7430caf42403df50ee6b9",
+      "change": "Byte-identical copy."
+    },
+    "reviewed-input-hashes.json": {
+      "original_sha256": "07ab166012ed4d308fce96d12ec6807506154ee41f6f9d647b4d95dd117afc05",
+      "publication_file": "reviewed-input-hashes.json",
+      "publication_sha256": "07ab166012ed4d308fce96d12ec6807506154ee41f6f9d647b4d95dd117afc05",
+      "change": "Byte-identical copy."
+    }
+  },
+  "compression": {
+    "format": "gzip",
+    "level": 9,
+    "mtime": 0,
+    "embedded_filename": "",
+    "deterministic_repeated_compression_verified": true,
+    "both_decompressed_files_match_original_bytes": true
+  },
+  "reason": "Raw unified-diff context can contain whitespace-only lines that fail an outer repository diff whitespace check. Lossless compression preserves the original evidence without committing those lines as added plain text.",
+  "outer_repository_whitespace_check": {
+    "method": "Copy final bundle into a fresh synthetic Git repository, stage all files and run git diff --cached --check",
+    "exit_code": 0,
+    "stdout_bytes": 0,
+    "stderr_bytes": 0
+  }
+}
