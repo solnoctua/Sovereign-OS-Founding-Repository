@@ -1323,6 +1323,8 @@ def test_vela_long_pasted_input_is_kept_whole_and_refused_explicitly(page, serve
     page.keyboard.insert_text(text)                           # a paste goes through the same insertion path
     assert page.evaluate("document.getElementById('message').value.length") == len(text)
     assert page.locator("#message").get_attribute("maxlength") is None
+    # the box grows with the text, up to 40% of the viewport, then scrolls inside itself
+    assert page.evaluate("(t => t.clientHeight >= Math.min(220, innerHeight * 0.4) - 2 && t.scrollHeight > t.clientHeight)(document.getElementById('message'))")
     expect(page.locator("#composer-limit")).to_contain_text("/ 2,000")
     page.press("#message", "Enter")
     expect(page.locator("#composer-note")).to_contain_text("Nothing was sent and your text is kept")

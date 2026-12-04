@@ -536,3 +536,8 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 .wave-line.tertiary{stroke:var(--motion-tertiary);opacity:.8}
 @keyframes vela-wave{to{transform:translateX(calc(var(--period) * -1px))}}
 @media (prefers-reduced-motion:reduce){.motion *{animation:none!important}}
+.nav.unavailable{cursor:default;color:var(--text-secondary)}
+.nav.unavailable:hover{background:transparent;color:var(--text-secondary)}
+.nav.unavailable em{margin-left:auto;font:normal 10px var(--font-mono);letter-spacing:.04em;border:1px solid var(--border-default);border-radius:var(--radius-sm);padding:1px 5px}
+/* In the column composer the textarea's own height (autosize, up to 40% of the viewport) must govern. */
+.composer-box textarea{flex:none}
