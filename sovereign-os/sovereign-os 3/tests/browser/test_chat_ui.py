@@ -1330,6 +1330,10 @@ def test_vela_long_pasted_input_is_kept_whole_and_refused_explicitly(page, serve
     expect(page.locator("#composer-note")).to_contain_text("Nothing was sent and your text is kept")
     assert page.evaluate("document.getElementById('message').value.length") == len(text)
     expect(page.locator(".msg.user")).to_have_count(0)
+    page.get_by_role("button", name="Compare models", exact=True).click()   # the same bound applies to comparisons
+    expect(page.get_by_label("Comparison question")).to_have_count(0)
+    expect(page.locator("#composer-note")).to_contain_text("Nothing was sent and your text is kept")
+    assert page.evaluate("document.getElementById('message').value.length") == len(text)
     page.fill("#message", "Where does Lantern store readings?")
     expect(page.locator("#composer-note")).not_to_contain_text("Nothing was sent")
     assert server["calls"] == []
@@ -1391,6 +1395,12 @@ def test_vela_identity_and_themes_follow_the_system_and_keep_text_contrast(brows
         expect(page.locator(".continuity")).to_contain_text("This tab only")
         theme = "light" if scheme == "light" else "dark"
         assert page.locator("html").get_attribute("data-theme") == theme   # follows the system before any choice
+        other = "dark" if scheme == "light" else "light"                    # the system switches (e.g. macOS Auto)
+        page.emulate_media(color_scheme=other)
+        expect(page.locator("html")).to_have_attribute("data-theme", other)
+        expect(page.locator("#appearance")).to_have_text("Daylight appearance" if other == "dark" else "Blue Hour appearance")
+        page.emulate_media(color_scheme=scheme)
+        expect(page.locator("html")).to_have_attribute("data-theme", theme)
         assert page.evaluate("document.getElementById('chat-view').classList.contains('is-empty')")
         for _ in range(2):
             for fg, bg in [("var(--text-primary)", "var(--surface-canvas)"), ("var(--text-secondary)", "var(--surface-canvas)"),

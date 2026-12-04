@@ -8,6 +8,10 @@ Branch `vela/wp01-identity-usability`, started from PR #32 head `d41826e`. The c
 `src/sovereign/static/style.css` (top of file) and the identity record in `src/sovereign/static/brand.js`. If this
 document and those files disagree, the code is authoritative and this document is out of date.
 
+**Review scope note.** This branch edits UI files (`app.js`, `index.html`, `style.css`) whose hashes the README
+records as preserved from the reviewed UI `b8d3ddc`, and adds `brand.js`. That earlier review therefore no longer covers
+these files. Their review status is the second review recorded in §7, and the independent audit is still pending.
+
 ## 1. Identity
 
 | Item | Decision | Status |
