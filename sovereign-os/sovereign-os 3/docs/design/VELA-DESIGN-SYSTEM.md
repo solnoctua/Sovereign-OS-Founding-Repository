@@ -125,6 +125,28 @@ panel states this, together with what does persist (approved claims) and what is
 | `400b9e0` | WP-02 | identity, tokens, themes, typography, geometry, atmosphere, continuity panel |
 | `2443ba5` | WP-03 | Orbit, Wave, streaming tail redraw |
 | `3ec615f` | WP-01/05 | composer growth fix; Builder shown as not connected |
+| (next commit) | review | second-review fixes, listed below |
+
+### Second review (same model, fresh session; **not** the independent audit DEVELOPMENT.md requires for Tier 2)
+
+The reviewer drove the live preview and the code. Its nine findings and the responses:
+
+1. **Blocker, fixed.** Opening Rename and leaving the title unchanged stored the automatic title, which then survived
+   Forget of the first message. Now only an edited value is stored, and clearing a conversation's first message also
+   clears a manual title. Regression test added.
+2. **Fixed.** An editor left open could rename another conversation after a switch. It now closes on any switch or
+   deletion. Regression test added.
+3. **Fixed.** The appearance button reported the opposite state through `aria-pressed`. The label now names the
+   target theme and the tooltip names the current one.
+4. **Fixed.** The limit counter overlapped the provider select at 390px.
+5. **Fixed.** The composer note said "arriving" while still waiting.
+6. **Mitigated.** Focus was lost to the streaming redraw. Stop (and Esc) now live in the composer, which is never
+   rebuilt. The rebuild-per-redraw pattern inside the log predates this branch and remains.
+7. **Fixed.** Repeated announcements: `role=status` was removed from the rebuilt indicator and `aria-live` from the
+   counter.
+8. **Fixed.** The over-limit advice now states that pinning offers eligible excerpts under review.
+9. **Fixed.** Wave now requires the fence at a line start. Rename is hidden with no conversation. The provider select
+   is wider. The stale draw timer was already guarded by `current()` and the `sending` status.
 
 Not started: WP-04 beyond token adoption (chart internals, legends, axis units), WP-05 Builder workspace (blocked on
 decision 4), and font bundling.

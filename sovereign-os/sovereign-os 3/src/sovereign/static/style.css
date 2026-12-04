@@ -541,3 +541,12 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 .nav.unavailable em{margin-left:auto;font:normal 10px var(--font-mono);letter-spacing:.04em;border:1px solid var(--border-default);border-radius:var(--radius-sm);padding:1px 5px}
 /* In the column composer the textarea's own height (autosize, up to 40% of the viewport) must govern. */
 .composer-box textarea{flex:none}
+/* Review fixes: Stop in the composer, wider provider select, phone composer bar */
+.send.stop{background:var(--text-primary);color:var(--surface-canvas);font-size:12px}
+#provider{max-width:170px}
+@media (max-width:600px){
+  .composer-left{flex:1 1 auto;min-width:0}
+  .composer-right{flex:0 1 auto;margin-left:auto;min-width:0}
+  #provider{max-width:96px}.model-picker select#model{max-width:112px}
+  .composer-limit{white-space:nowrap}
+}

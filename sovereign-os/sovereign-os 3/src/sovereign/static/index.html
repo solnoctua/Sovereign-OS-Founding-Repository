@@ -27,7 +27,7 @@
       <input type="search" id="chat-search" class="chat-search" placeholder="Search conversations" aria-label="Search conversations" />
       <nav id="chat-list" class="chat-list" aria-label="Conversations"></nav>
       <div class="side-bottom"><button id="visual-examples" class="nav" type="button"><span aria-hidden="true">∿</span> Example conversations</button>
-        <button id="appearance" class="nav" type="button" aria-pressed="false">Daylight appearance</button>
+        <button id="appearance" class="nav" type="button">Daylight appearance</button>
         <div class="side-divider"></div>
         <button class="nav active" data-view="chat" type="button"><span aria-hidden="true">✳</span> Conversations</button>
         <button class="nav" data-view="memory" type="button"><span aria-hidden="true">▤</span> Memory</button>
@@ -45,7 +45,7 @@
       <section class="chat-view" id="chat-view" aria-label="Conversation">
         <header class="chat-header">
           <button id="toggle-sidebar" class="icon-button" type="button" aria-label="Show conversations" aria-controls="sidebar">☰</button>
-          <div class="title-slot" id="title-slot"><h1 id="chat-title">New conversation</h1><button id="rename-chat" class="icon-text" type="button" aria-label="Rename conversation" title="Rename conversation (F2)">Rename</button></div>
+          <div class="title-slot" id="title-slot"><h1 id="chat-title">New conversation</h1><button id="rename-chat" class="icon-text" type="button" hidden aria-label="Rename conversation" title="Rename conversation (F2)">Rename</button></div>
           <button id="connections" type="button" class="text-button">Connections</button>
           <button id="export-chat" type="button" class="text-button">Export</button>
         </header>
@@ -64,12 +64,13 @@
             <div class="composer-bar">
               <div class="composer-left">
                 <label class="attachment-picker" title="Load a .txt or .md file as a source record draft in Memory"><span aria-hidden="true">＋</span><span class="attach-label">Text source</span><input id="text-file" type="file" accept=".txt,.md,.markdown" aria-label="Attach text or Markdown source" /></label>
-                <span id="composer-limit" class="composer-limit" aria-live="polite"></span>
+                <span id="composer-limit" class="composer-limit"></span>
               </div>
               <div class="composer-right">
                 <label class="model-picker" for="provider"><span class="sr-only">Provider</span><select id="provider" title="Provider"></select></label>
                 <label class="model-picker" for="model"><span class="sr-only">Model</span><select id="model" title="Model"></select></label>
                 <button id="send" class="send" type="submit" aria-label="Send" title="Send (Enter · Shift+Enter for a new line)">↑</button>
+                <button id="stop" class="send stop" type="button" aria-label="Stop" title="Stop the arriving reply (Esc)" hidden>■</button>
               </div>
             </div>
           </div>

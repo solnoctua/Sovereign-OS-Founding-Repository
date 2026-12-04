@@ -1364,7 +1364,8 @@ def test_vela_model_selection_sits_in_the_composer_next_to_send(page, server):
     expect(composer.locator("#provider")).to_be_visible()
     expect(composer.locator("#model")).to_be_attached()
     right = page.locator(".composer-right > *")
-    assert right.evaluate_all("nodes => nodes.map(n => n.querySelector('select')?.id || n.id)") == ["provider", "model", "send"]
+    assert right.evaluate_all("nodes => nodes.map(n => n.querySelector('select')?.id || n.id)") == ["provider", "model", "send", "stop"]
+    expect(page.locator("#stop")).to_be_hidden()                          # Stop replaces Send only while a reply is due
     page.select_option("#provider", "local")
     expect(page.locator("#composer-note")).to_contain_text("No model is called")
     page.keyboard.press("Tab")
@@ -1409,3 +1410,36 @@ def test_vela_identity_and_themes_follow_the_system_and_keep_text_contrast(brows
         assert page.errors == []
     finally:
         page.context.close()
+
+
+def test_vela_untouched_rename_stores_nothing_and_forget_clears_a_manual_title(page, server):
+    # Review finding 1: a title typed or kept from a cleared first message must not survive Forget (F-6).
+    say(page, "Harbor syncs every 5 minutes. What else?", "local")
+    expect(page.locator(".msg.local")).to_contain_text("Harbor syncs every 5 minutes.")
+    page.keyboard.press("F2")
+    page.get_by_label("Conversation title").press("Tab")                  # opened and left unchanged
+    expect(page.locator("#chat-title")).to_have_text("Harbor syncs every 5 minutes. What else?")
+    assert page.evaluate("activeChat().customTitle ?? null") is None
+    page.get_by_role("button", name="Rename conversation").click()
+    page.get_by_label("Conversation title").fill("Harbor syncs every 5 minutes")
+    page.get_by_label("Conversation title").press("Enter")
+    forget(page, "Harbor syncs every 5 minutes.")
+    expect(page.locator(".msg.cleared")).to_be_visible()
+    expect(page.locator("#chat-title")).to_have_text("Conversation cleared")
+    expect(page.locator("#chat-list")).not_to_contain_text("Harbor")
+    assert "Harbor syncs" not in held_state(page)
+
+
+def test_vela_an_open_title_editor_never_renames_another_conversation(page, server):
+    # Review finding 2: switching or deleting conversations closes the editor without saving.
+    say(page, "Where does Lantern store readings?", "local")
+    expect(page.locator(".msg.local")).to_be_visible()
+    page.keyboard.press("F2")
+    page.get_by_label("Conversation title").fill("x" * 121)
+    page.get_by_label("Conversation title").press("Enter")                # invalid: stays open
+    page.click("#new-chat")
+    expect(page.get_by_label("Conversation title")).to_have_count(0)
+    expect(page.locator("#chat-title")).to_have_text("New conversation")      # closed without saving anywhere
+    page.locator(".chat-open", has_text="Where does Lantern").click()
+    expect(page.locator("#chat-title")).to_have_text("Where does Lantern store readings?")
+    assert server["calls"] == []

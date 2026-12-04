@@ -233,6 +233,8 @@ def test_vela_orbit_and_wave_reflect_observable_streaming_states(stream_page, st
     expect(status).to_contain_text("Streaming from")
     expect(status).to_contain_text("synthetic-model")                       # the selected model is named, not VELA
     expect(page.locator("#composer-note")).to_contain_text("A reply is arriving")
+    page.locator("#messages").evaluate("b => { b.scrollTop = 0; }")
+    expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()   # reachable while reading earlier text
     first = status.locator(".orbit-spin").first.evaluate("n => n.style.animationDelay")
     release.set()
     expect(status).to_have_attribute("data-activity", "wave")              # a visual specification is arriving
@@ -254,11 +256,13 @@ def test_vela_motion_is_static_under_reduced_motion_and_keeps_its_label(browser,
         assert gate.entered.wait(10)
         line = page.locator(".activity")
         expect(line).to_have_attribute("data-activity", "orbit")
-        expect(line).to_have_attribute("role", "status")
         expect(line).to_contain_text("Waiting for")
         assert line.locator(".orbit-spin").first.evaluate("n => getComputedStyle(n).animationName") == "none"
+        expect(page.locator("#composer-note")).to_contain_text("Waiting for")   # not "arriving" before any text
+        page.locator("#message").press("Escape")                                # Esc in the composer stops it
+        expect(page.locator(".msg.interrupted")).to_be_visible()
+        expect(page.locator(".activity")).to_have_count(0)
         gate.release()
-        expect(page.locator(".msg.assistant .md")).to_contain_text("Complete")
         assert page.errors == []
     finally:
         page.context.close()

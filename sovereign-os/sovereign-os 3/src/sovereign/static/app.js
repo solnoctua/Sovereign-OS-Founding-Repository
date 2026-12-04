@@ -46,8 +46,9 @@ function pendingTurn(chat){return chat?.turns.find(t=>PENDING.includes(t.status)
 function titleOf(text){const line=text.replace(/\s+/g," ").trim();return line.length>60?line.slice(0,59)+"…":line}
 // A conversation's title is derived, never stored: its first message still present. Clearing that message therefore
 // clears the title in the header, the list and search, and no late completion can bring an old title back (F-6).
-// A title the person typed (WP-01) is their own text, held in this tab like the conversation itself. It is never
-// derived from a message, so the F-6 rule above does not apply to it; it is never sent to a model.
+// A title the person typed (WP-01) is held in this tab like the conversation and is never sent to a model. Only an
+// edited value is kept (opening and leaving the editor saves nothing), and clearing the conversation's first message
+// clears it too, because a typed title can repeat that message (F-6).
 const TITLE_MAX=120;
 function chatTitle(chat){
   if(chat.customTitle)return chat.customTitle;
@@ -125,6 +126,8 @@ function invalidateFrom(chat,index,reason){
   const removed=chat.turns.slice(index);if(!removed.length)return;
   for(const t of removed)retire(t);
   const count=removed.reduce((n,t)=>n+(t.status==="cleared"?t.count:1),0);
+  // A manual title may repeat what the cleared first message said; it goes with it, as a derived title does (F-6).
+  if(!chat.turns.slice(0,index).some(t=>t.status!=="cleared"&&t.message))chat.customTitle=null;
   chat.turns=[...chat.turns.slice(0,index),{id:uid(),status:"cleared",count,reason,seq:0}];
 }
 // A turn keeps for display only what is still in the vault: forgotten items are removed from its context and preview,
@@ -149,7 +152,7 @@ function finish(chat,turn){
 function overLimit(text){return [...text].length>state.conversation.max_question_chars}
 function limitMessage(n){
   const max=state.conversation.max_question_chars;
-  return `This message is ${n.toLocaleString()} characters; one message can be at most ${max.toLocaleString()}. Nothing was sent and your text is kept. Shorten or split it, or save the material as a text source in Memory (up to 10,000 characters per record) and pin it.`;
+  return `This message is ${n.toLocaleString()} characters; one message can be at most ${max.toLocaleString()}. Nothing was sent and your text is kept. Shorten or split it, or save the material as a text source in Memory (up to 10,000 characters per record) and pin it: eligible excerpts of pinned records are then offered in the usual context review, and sensitive records never leave this device.`;
 }
 async function send(){
   const text=$("message").value.trim();if(!text)return;
@@ -336,6 +339,8 @@ function drawChat(){
   const chat=activeChat();const box=$("messages");
   if(follow.chat!==(chat?.id??null)){follow.chat=chat?.id??null;follow.on=true}
   const top=box.scrollTop;box.replaceChildren();
+  if(renaming&&(renaming.chat!==chat||!state.chats.includes(renaming.chat)))renaming.close();   // never rename another chat
+  if(!renaming)$("rename-chat").hidden=!chat;
   $("chat-title").textContent=chat?chatTitle(chat):"New conversation";
   if(chat?.provider&&!modelPicker?.pinned){$("provider").value=chat.provider;updateModels(chat.model)}
   if(!chat||!chat.turns.length)box.append(emptyState());
@@ -428,12 +433,12 @@ function waveMark(){
   return svg;
 }
 function activity(kind,text,state){
-  const line=el("div","msg assistant pending activity");line.dataset.activity=kind;line.dataset.state=state;line.setAttribute("role","status");
+  const line=el("div","msg assistant pending activity");line.dataset.activity=kind;line.dataset.state=state;
   line.append(kind==="wave"?waveMark():orbitMark(),el("span","activity-text",text));return line;
 }
 function pendingLine(text,state="pending"){return activity("orbit",text,state)}
 // True while the arriving reply holds a native visual specification that has opened but not yet closed.
-function receivingVisual(reply){const i=reply.lastIndexOf("```sovereign-ui");return i>=0&&reply.indexOf("\n```",i+15)<0}
+function receivingVisual(reply){const i=reply.lastIndexOf("```sovereign-ui");return i>=0&&(i===0||reply[i-1]==="\n")&&reply.indexOf("\n```",i+15)<0}
 function reviewCard(chat,turn){
   const plan=turn.plan,provider=providerName(turn.provider),ready=!!state.providers.find(p=>p.id===turn.provider)?.ready;
   const card=el("div","msg review");card.setAttribute("role","group");card.setAttribute("aria-label",`Review before sending to ${provider}`);
@@ -545,7 +550,9 @@ function updateComposer(){
   $("send").disabled=!!pending;
   for(const b of $("study-options").querySelectorAll("button"))b.disabled=!!pending;
   $("study-status").textContent=pending?"Approve or cancel the pending message before choosing a starter.":"";
-  $("composer-note").textContent=pending?.status==="sending"?"A reply is arriving. You can scroll and read freely; Stop generation is beside the reply.":pending?"Approve or cancel the message above first.":
+  const sending=pending?.status==="sending"&&pending.provider!=="local";
+  $("send").hidden=sending;$("stop").hidden=!sending;
+  $("composer-note").textContent=sending?(pending.reply?"A reply is arriving. You can scroll and read freely; Stop or Esc ends it.":`Waiting for ${providerName(pending.provider)}. You can scroll and read freely; Stop or Esc cancels.`):pending?"Approve or cancel the message above first.":
     id==="local"?"Local: searches your vault. No model is called and nothing leaves this device.":
     p?.ready?`${providerName(id)}: before each message is sent you review exactly what leaves this device.`:
     `${providerName(id)} is not configured: set its API key and model, then restart VELA. You can still preview what would be sent.`;
@@ -779,23 +786,27 @@ function brandMark(){
   return svg;
 }
 // The button names the appearance it switches to; Daylight and Blue Hour are the two VELA themes.
-function themeLabel(){const dark=document.documentElement.dataset.theme!=="light",b=$("appearance");b.textContent=dark?"Daylight appearance":"Blue Hour appearance";b.setAttribute("aria-pressed",String(!dark))}
+function themeLabel(){const dark=document.documentElement.dataset.theme!=="light",b=$("appearance");b.textContent=dark?"Daylight appearance":"Blue Hour appearance";b.title=`Current: ${dark?"Blue Hour":"Daylight"}. Applies to this tab.`}
 
 // --- Conversation title editing (WP-01) ---------------------------------------------------------------------------
+let renaming=null;   // {chat, close}: the single open title editor
 function startRename(){
-  const chat=activeChat();if(!chat||$("title-input"))return;
+  const chat=activeChat();if(!chat||renaming)return;
   const slot=$("title-slot"),h=$("chat-title"),input=el("input","title-input");
-  Object.assign(input,{id:"title-input",type:"text",value:chat.customTitle||chatTitle(chat)});
+  const initial=chatTitle(chat);
+  Object.assign(input,{id:"title-input",type:"text",value:initial});
   input.setAttribute("aria-label","Conversation title");input.setAttribute("aria-describedby","title-help");
   const help=el("span","title-help","Enter to save · Esc to cancel · empty restores the automatic title");help.id="title-help";
   h.hidden=true;$("rename-chat").hidden=true;slot.prepend(input);slot.append(help);input.focus();input.select();
   let closed=false;
-  const close=()=>{closed=true;input.remove();help.remove();h.hidden=false;$("rename-chat").hidden=false};
+  const close=()=>{closed=true;renaming=null;input.remove();help.remove();h.hidden=false;$("rename-chat").hidden=!activeChat()};
+  renaming={chat,close};
   const save=()=>{
     if(closed)return true;
     const value=input.value.replace(/\s+/g," ").trim();
     if([...value].length>TITLE_MAX){help.textContent=`A title can be at most ${TITLE_MAX} characters (this one has ${[...value].length}).`;help.classList.add("bad");input.setAttribute("aria-invalid","true");return false}
-    chat.customTitle=value||null;close();draw(chat);$("rename-chat").focus();return true;
+    if(value!==initial)chat.customTitle=value||null;   // unchanged: nothing is stored
+    close();draw(chat);$("rename-chat").focus();return true;
   };
   input.addEventListener("keydown",e=>{
     if(e.key==="Enter"&&!e.isComposing){e.preventDefault();save()}
@@ -825,6 +836,9 @@ async function init(){
  $("message").addEventListener("input",()=>{autosize();if(updateLimit()||$("composer-note").dataset.limit)updateComposer()});
  $("messages").addEventListener("scroll",()=>{follow.on=atBottom($("messages"));showJump()},{passive:true});
  $("jump-latest").addEventListener("click",jumpToLatest);
+ const stopActive=()=>{const chat=activeChat(),turn=pendingTurn(chat);if(turn?.status==="sending"&&turn.provider!=="local"){stopGeneration(chat,turn);$("message").focus()}};
+ $("stop").addEventListener("click",stopActive);
+ $("message").addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("stop").hidden){e.preventDefault();stopActive()}});
  $("rename-chat").addEventListener("click",startRename);
  $("chat-title").addEventListener("dblclick",startRename);
  document.addEventListener("keydown",e=>{if(e.key==="F2"&&!$("chat-view").hidden&&!document.querySelector("dialog[open]")){e.preventDefault();startRename()}});
