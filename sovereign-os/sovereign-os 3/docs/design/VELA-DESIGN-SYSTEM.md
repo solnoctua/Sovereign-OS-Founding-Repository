@@ -125,15 +125,16 @@ panel states this, together with what does persist (approved claims) and what is
 | `400b9e0` | WP-02 | identity, tokens, themes, typography, geometry, atmosphere, continuity panel |
 | `2443ba5` | WP-03 | Orbit, Wave, streaming tail redraw |
 | `3ec615f` | WP-01/05 | composer growth fix; Builder shown as not connected |
-| (next commit) | review | second-review fixes, listed below |
+| `34fb0ed`, then the recheck commit | review | second-review fixes and recheck fixes, listed below |
 
 ### Second review (same model, fresh session; **not** the independent audit DEVELOPMENT.md requires for Tier 2)
 
 The reviewer drove the live preview and the code. Its nine findings and the responses:
 
 1. **Blocker, fixed.** Opening Rename and leaving the title unchanged stored the automatic title, which then survived
-   Forget of the first message. Now only an edited value is stored, and clearing a conversation's first message also
-   clears a manual title. Regression test added.
+   Forget of the first message. Now only an edited value is stored. The recheck found that a typed title could still
+   repeat a later forgotten message, so clearing **any** message of a conversation now clears its manual title (a
+   conservative reading of the Forget rule; the founder may relax it). Regression tests cover both cases.
 2. **Fixed.** An editor left open could rename another conversation after a switch. It now closes on any switch or
    deletion. Regression test added.
 3. **Fixed.** The appearance button reported the opposite state through `aria-pressed`. The label now names the
@@ -145,8 +146,16 @@ The reviewer drove the live preview and the code. Its nine findings and the resp
 7. **Fixed.** Repeated announcements: `role=status` was removed from the rebuilt indicator and `aria-live` from the
    counter.
 8. **Fixed.** The over-limit advice now states that pinning offers eligible excerpts under review.
+   The recheck found the over-limit note still re-announced on every keystroke. The note is now count-free; the
+   count is shown only in the non-live counter.
 9. **Fixed.** Wave now requires the fence at a line start. Rename is hidden with no conversation. The provider select
    is wider. The stale draw timer was already guarded by `current()` and the `sending` status.
 
 Not started: WP-04 beyond token adoption (chart internals, legends, axis units), WP-05 Builder workspace (blocked on
 decision 4), and font bundling.
+
+Recheck at `34fb0ed`: seven findings resolved and two partial (1 and 7, both fixed since). It raised three new nits,
+all fixed:
+- (A) Focus moves to the message box when Stop disappears.
+- (B) Esc stops a reply from anywhere outside dialogs and the title editor.
+- (C) A click on another conversation while editing a title both saves and switches, in one click.

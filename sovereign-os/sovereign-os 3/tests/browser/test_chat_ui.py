@@ -1428,6 +1428,17 @@ def test_vela_untouched_rename_stores_nothing_and_forget_clears_a_manual_title(p
     expect(page.locator("#chat-title")).to_have_text("Conversation cleared")
     expect(page.locator("#chat-list")).not_to_contain_text("Harbor")
     assert "Harbor syncs" not in held_state(page)
+    page.click("#new-chat")                                                  # a later message counts too
+    say(page, "An unrelated opening question", "local")
+    expect(page.locator(".msg.local")).to_have_count(1)
+    say(page, "Lantern stores readings in SQLite on the device?", "local")
+    expect(page.locator(".msg.local")).to_have_count(2)
+    page.get_by_role("button", name="Rename conversation").click()
+    page.get_by_label("Conversation title").fill("Lantern stores readings in SQLite")
+    page.get_by_label("Conversation title").press("Enter")
+    forget(page, "Lantern stores readings in SQLite on the device.")
+    expect(page.locator("#chat-title")).to_have_text("An unrelated opening question")
+    assert "Lantern stores readings in SQLite\"" not in held_state(page)
 
 
 def test_vela_an_open_title_editor_never_renames_another_conversation(page, server):
@@ -1442,4 +1453,9 @@ def test_vela_an_open_title_editor_never_renames_another_conversation(page, serv
     expect(page.locator("#chat-title")).to_have_text("New conversation")      # closed without saving anywhere
     page.locator(".chat-open", has_text="Where does Lantern").click()
     expect(page.locator("#chat-title")).to_have_text("Where does Lantern store readings?")
+    page.keyboard.press("F2")                                               # a valid edit, then a click elsewhere
+    page.get_by_label("Conversation title").fill("Lantern storage")
+    page.locator(".chat-open", has_text="New conversation").click()          # one click both saves and switches
+    expect(page.locator("#chat-title")).to_have_text("New conversation")
+    expect(page.locator(".chat-list")).to_contain_text("Lantern storage")
     assert server["calls"] == []

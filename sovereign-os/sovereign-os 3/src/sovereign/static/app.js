@@ -47,7 +47,7 @@ function titleOf(text){const line=text.replace(/\s+/g," ").trim();return line.le
 // A conversation's title is derived, never stored: its first message still present. Clearing that message therefore
 // clears the title in the header, the list and search, and no late completion can bring an old title back (F-6).
 // A title the person typed (WP-01) is held in this tab like the conversation and is never sent to a model. Only an
-// edited value is kept (opening and leaving the editor saves nothing), and clearing the conversation's first message
+// edited value is kept (opening and leaving the editor saves nothing), and clearing any message of the conversation
 // clears it too, because a typed title can repeat that message (F-6).
 const TITLE_MAX=120;
 function chatTitle(chat){
@@ -126,8 +126,8 @@ function invalidateFrom(chat,index,reason){
   const removed=chat.turns.slice(index);if(!removed.length)return;
   for(const t of removed)retire(t);
   const count=removed.reduce((n,t)=>n+(t.status==="cleared"?t.count:1),0);
-  // A manual title may repeat what the cleared first message said; it goes with it, as a derived title does (F-6).
-  if(!chat.turns.slice(0,index).some(t=>t.status!=="cleared"&&t.message))chat.customTitle=null;
+  // A manual title can repeat any cleared message, and the tab cannot trace that, so clearing goes with it (F-6).
+  chat.customTitle=null;
   chat.turns=[...chat.turns.slice(0,index),{id:uid(),status:"cleared",count,reason,seq:0}];
 }
 // A turn keeps for display only what is still in the vault: forgotten items are removed from its context and preview,
@@ -150,9 +150,9 @@ function finish(chat,turn){
   touch(chat);
 }
 function overLimit(text){return [...text].length>state.conversation.max_question_chars}
-function limitMessage(n){
+function limitMessage(){
   const max=state.conversation.max_question_chars;
-  return `This message is ${n.toLocaleString()} characters; one message can be at most ${max.toLocaleString()}. Nothing was sent and your text is kept. Shorten or split it, or save the material as a text source in Memory (up to 10,000 characters per record) and pin it: eligible excerpts of pinned records are then offered in the usual context review, and sensitive records never leave this device.`;
+  return `This message is longer than ${max.toLocaleString()} characters, the limit for one message (count beside the box). Nothing was sent and your text is kept. Shorten or split it, or save the material as a text source in Memory (up to 10,000 characters per record) and pin it: eligible excerpts of pinned records are then offered in the usual context review, and sensitive records never leave this device.`;
 }
 async function send(){
   const text=$("message").value.trim();if(!text)return;
@@ -551,13 +551,15 @@ function updateComposer(){
   for(const b of $("study-options").querySelectorAll("button"))b.disabled=!!pending;
   $("study-status").textContent=pending?"Approve or cancel the pending message before choosing a starter.":"";
   const sending=pending?.status==="sending"&&pending.provider!=="local";
+  const stopHadFocus=document.activeElement===$("stop");
   $("send").hidden=sending;$("stop").hidden=!sending;
+  if(stopHadFocus&&!sending)$("message").focus();
   $("composer-note").textContent=sending?(pending.reply?"A reply is arriving. You can scroll and read freely; Stop or Esc ends it.":`Waiting for ${providerName(pending.provider)}. You can scroll and read freely; Stop or Esc cancels.`):pending?"Approve or cancel the message above first.":
     id==="local"?"Local: searches your vault. No model is called and nothing leaves this device.":
     p?.ready?`${providerName(id)}: before each message is sent you review exactly what leaves this device.`:
     `${providerName(id)} is not configured: set its API key and model, then restart VELA. You can still preview what would be sent.`;
   const over=updateLimit(),note=$("composer-note");note.classList.toggle("bad",over&&!pending);note.dataset.limit=over&&!pending?"1":"";
-  if(over&&!pending)note.textContent=limitMessage([...$("message").value.trim()].length);
+  if(over&&!pending)note.textContent=limitMessage();
 }
 function autosize(){const t=$("message");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,Math.max(220,Math.round(window.innerHeight*0.4)))+"px"}
 function showView(view){
@@ -801,18 +803,24 @@ function startRename(){
   let closed=false;
   const close=()=>{closed=true;renaming=null;input.remove();help.remove();h.hidden=false;$("rename-chat").hidden=!activeChat()};
   renaming={chat,close};
-  const save=()=>{
+  const save=(inPlace=false)=>{
     if(closed)return true;
     const value=input.value.replace(/\s+/g," ").trim();
     if([...value].length>TITLE_MAX){help.textContent=`A title can be at most ${TITLE_MAX} characters (this one has ${[...value].length}).`;help.classList.add("bad");input.setAttribute("aria-invalid","true");return false}
     if(value!==initial)chat.customTitle=value||null;   // unchanged: nothing is stored
-    close();draw(chat);$("rename-chat").focus();return true;
+    close();
+    if(inPlace){   // blur: update text without rebuilding, so the click that caused the blur still lands
+      $("chat-title").textContent=chatTitle(chat);
+      for(const n of document.querySelectorAll(".chat-item.active .chat-name"))n.textContent=chatTitle(chat);
+      return true;
+    }
+    draw(chat);$("rename-chat").focus();return true;
   };
   input.addEventListener("keydown",e=>{
     if(e.key==="Enter"&&!e.isComposing){e.preventDefault();save()}
     else if(e.key==="Escape"){e.preventDefault();e.stopPropagation();close();$("rename-chat").focus()}
   });
-  input.addEventListener("blur",()=>{save()});   // an invalid title stays open with its error; nothing is cut
+  input.addEventListener("blur",()=>{save(true)});   // an invalid title stays open with its error; nothing is cut
 }
 async function init(){
  document.title=VELA_IDENTITY.name;$("brand-name").textContent=VELA_IDENTITY.name;$("brand-tagline").textContent=VELA_IDENTITY.tagline;
@@ -838,7 +846,7 @@ async function init(){
  $("jump-latest").addEventListener("click",jumpToLatest);
  const stopActive=()=>{const chat=activeChat(),turn=pendingTurn(chat);if(turn?.status==="sending"&&turn.provider!=="local"){stopGeneration(chat,turn);$("message").focus()}};
  $("stop").addEventListener("click",stopActive);
- $("message").addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("stop").hidden){e.preventDefault();stopActive()}});
+ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("stop").hidden&&!renaming&&!document.querySelector("dialog[open]")){e.preventDefault();stopActive()}});
  $("rename-chat").addEventListener("click",startRename);
  $("chat-title").addEventListener("dblclick",startRename);
  document.addEventListener("keydown",e=>{if(e.key==="F2"&&!$("chat-view").hidden&&!document.querySelector("dialog[open]")){e.preventDefault();startRename()}});
