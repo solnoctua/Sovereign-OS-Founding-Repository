@@ -194,7 +194,7 @@ def test_local_and_cloud_turns_carry_only_approved_conversation(page, server):
     expect(reply.locator(".md li")).to_have_count(2)
     expect(reply.locator("button.cite", has_text="E1")).to_be_visible()
     expect(reply).to_contain_text(HOSTILE)                               # model output is text, never markup
-    assert page.locator("#messages img").count() == 0 and page.title() == "Sovereign"
+    assert page.locator("#messages img").count() == 0 and page.title() == "VELA"
     assert [m["role"] for m in calls[0]["messages"]] == ["system", "user"]
 
     say(page, "And what about the battery?")
@@ -472,7 +472,7 @@ def test_omitted_earlier_messages_are_counted_across_browser_and_server(page, se
     if omitted:
         expect(card.locator(".omitted")).to_contain_text(
             f"{omitted} older messages of this conversation are not sent: {by_browser} left out by this browser")
-        expect(card.locator(".omitted")).to_contain_text(f"{by_server} by Sovereign's conversation budget")
+        expect(card.locator(".omitted")).to_contain_text(f"{by_server} by VELA's conversation budget")
     else:
         expect(card.locator(".omitted")).to_have_count(0)
 
@@ -1367,3 +1367,43 @@ def test_vela_model_selection_sits_in_the_composer_next_to_send(page, server):
     expect(page.locator("#composer-note")).to_contain_text("No model is called")
     page.keyboard.press("Tab")
     assert server["calls"] == []
+
+
+def _contrast(page, fg, bg):
+    return page.evaluate("""([fg, bg]) => {
+      const rgb = v => { const d = document.createElement('div'); d.style.color = v; document.body.append(d);
+        const m = getComputedStyle(d).color.match(/[\\d.]+/g).map(Number); d.remove(); return m.slice(0, 3); };
+      const lum = c => { const [r, g, b] = c.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const [a, b] = [lum(rgb(fg)), lum(rgb(bg))]; return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }""", [fg, bg])
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_vela_identity_and_themes_follow_the_system_and_keep_text_contrast(browser, server, scheme):
+    page = open_page(browser, server, color_scheme=scheme)
+    try:
+        assert page.title() == "VELA"
+        expect(page.locator("#brand-name")).to_have_text("VELA")
+        expect(page.locator(".continuity")).to_contain_text("This tab only")
+        theme = "light" if scheme == "light" else "dark"
+        assert page.locator("html").get_attribute("data-theme") == theme   # follows the system before any choice
+        assert page.evaluate("document.getElementById('chat-view').classList.contains('is-empty')")
+        for _ in range(2):
+            for fg, bg in [("var(--text-primary)", "var(--surface-canvas)"), ("var(--text-secondary)", "var(--surface-canvas)"),
+                           ("var(--text-secondary)", "var(--surface-sidebar)"), ("var(--accent-text)", "var(--surface-panel)"),
+                           ("var(--state-disclosure)", "var(--surface-panel)"), ("var(--state-error)", "var(--surface-panel)"),
+                           ("var(--text-on-accent)", "var(--accent-primary)")]:
+                assert _contrast(page, fg, bg) >= 4.5, (page.locator("html").get_attribute("data-theme"), fg, bg)
+            label = page.locator("#appearance").inner_text()
+            page.locator("#appearance").click()                       # a manual choice lasts for the tab only
+            expect(page.locator("#appearance")).not_to_have_text(label)
+        assert page.locator("html").get_attribute("data-theme") == theme
+        assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
+        say(page, "Where does Lantern store readings?", "local")       # the atmosphere leaves once there is reading
+        expect(page.locator(".msg.local")).to_be_visible()
+        assert not page.evaluate("document.getElementById('chat-view').classList.contains('is-empty')")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert page.errors == []
+    finally:
+        page.context.close()

@@ -277,7 +277,7 @@ function editLast(chat,turn){
   $("message").value=turn.message;autosize();draw(chat);$("message").focus();
 }
 function deleteChat(chat){
-  if(!confirm("Delete this conversation from this tab? Copies already sent to a provider are outside Sovereign's control."))return;
+  if(!confirm("Delete this conversation from this tab? Copies already sent to a provider are outside VELA's control."))return;
   SovereignModels.clearTransient();
   for(const t of chat.turns)retire(t);
   state.chats=state.chats.filter(c=>c!==chat);if(state.activeId===chat.id)state.activeId=state.chats[0]?.id||null;
@@ -337,14 +337,15 @@ function drawChat(){
   if(chat?.provider&&!modelPicker?.pinned){$("provider").value=chat.provider;updateModels(chat.model)}
   if(!chat||!chat.turns.length)box.append(emptyState());
   else{const last=chat.turns[chat.turns.length-1];for(const turn of chat.turns)turn.status==="cleared"?box.append(clearedNotice(turn)):box.append(userMessage(chat,turn,turn===last),turnView(chat,turn,turn===last))}
+  $("chat-view").classList.toggle("is-empty",!chat||!chat.turns.length);   // the atmosphere sits only behind an empty workspace
   updateComposer();
   if(follow.on)box.scrollTop=box.scrollHeight;else box.scrollTop=top;
   showJump();
 }
 function emptyState(){
   const box=el("div","empty-state");
-  box.append(el("div","emblem big","S"),el("h2","","What are we thinking about?"),
-    el("p","","Sovereign brings relevant approved memory and records from your vault into each message, and shows you exactly what would leave this device before anything is sent."));
+  box.append(brandMark(),el("h2","","What are we thinking about?"),
+    el("p","","VELA brings relevant approved memory and records from your vault into each message, and shows you exactly what would leave this device before anything is sent."));
   const ideas=el("div","suggestions");
   for(const [label,text] of [["What have I recorded about…","What have I recorded about "],["Stress-test an idea","Stress-test this idea: "],["Brainstorm directions","Brainstorm directions for "]])
     ideas.append(button(label,()=>{$("message").value=text;autosize();$("message").focus()},"suggestion"));
@@ -385,7 +386,7 @@ function turnView(chat,turn,isLast){
 function clearedNotice(turn){
   const box=el("div","msg cleared");box.setAttribute("role","status");
   box.append(el("p","",`${turn.count} message${s(turn.count)} from here on ${turn.count===1?"was":"were"} cleared from this conversation, with ${turn.count===1?"its reply and preview":"their replies and previews"}, because ${REASONS[turn.reason]||REASONS.forget}.`),
-    el("p","micro","Earlier messages are kept. Sovereign cannot trace every way later text repeats earlier text, so it clears everything after the first message that used it, and none of it is sent again. Copies already sent to a provider are outside Sovereign's control."));
+    el("p","micro","Earlier messages are kept. VELA cannot trace every way later text repeats earlier text, so it clears everything after the first message that used it, and none of it is sent again. Copies already sent to a provider are outside VELA's control."));
   return box;
 }
 function pendingLine(text){const line=el("div","msg assistant pending");line.append(el("span","pulse"),document.createTextNode(text));return line}
@@ -410,10 +411,10 @@ function reviewCard(chat,turn){
     // Omissions in full (F-3): this browser's request limit, counted here, plus Sovereign's budget, reported by the
     // server. The exact payload below stays the authority on what is sent.
     const byBrowser=turn.trimmed||0,byServer=conv.omitted_messages||0,total=byBrowser+byServer,notes=[];
-    if(total)notes.push(`${total} older message${s(total)} of this conversation ${total===1?"is":"are"} not sent: ${byBrowser} left out by this browser before the request (counted here, not verified by Sovereign) and ${byServer} by Sovereign's conversation budget.`);
+    if(total)notes.push(`${total} older message${s(total)} of this conversation ${total===1?"is":"are"} not sent: ${byBrowser} left out by this browser before the request (counted here, not verified by VELA) and ${byServer} by VELA's conversation budget.`);
     if(turn.clipped)notes.push(`${turn.clipped} earlier message${s(turn.clipped)} ${turn.clipped===1?"was":"were"} shortened to the per-message limit; the payload marks where.`);
     if(notes.length)card.append(el("p","micro omitted",notes.join(" ")));
-    if(!ready)card.append(el("p","warn",`${provider} is not configured on this computer: set its API key and model in the environment and restart Sovereign. You can still inspect what would be sent.`));
+    if(!ready)card.append(el("p","warn",`${provider} is not configured on this computer: set its API key and model in the environment and restart VELA. You can still inspect what would be sent.`));
   }
   card.append(itemsDetails(`Memory and evidence to send (${plan.included.length})`,plan.included,plan.included.length>0&&plan.included.length<=3));
   if(plan.excluded.length)card.append(itemsDetails(`Considered but not used (${plan.excluded.length})`,plan.excluded,false));
@@ -503,7 +504,7 @@ function updateComposer(){
   $("composer-note").textContent=pending?"Approve or cancel the message above first.":
     id==="local"?"Local: searches your vault. No model is called and nothing leaves this device.":
     p?.ready?`${providerName(id)}: before each message is sent you review exactly what leaves this device.`:
-    `${providerName(id)} is not configured: set its API key and model, then restart Sovereign. You can still preview what would be sent.`;
+    `${providerName(id)} is not configured: set its API key and model, then restart VELA. You can still preview what would be sent.`;
   const over=updateLimit(),note=$("composer-note");note.classList.toggle("bad",over&&!pending);note.dataset.limit=over&&!pending?"1":"";
   if(over&&!pending)note.textContent=limitMessage([...$("message").value.trim()].length);
 }
@@ -696,7 +697,7 @@ function renderProvenance(graph){
  const near=new Set([focusKey]);const item=(end,note)=>{near.add(provKey(end));return provItem(graph,byKey.get(provKey(end)),note)};
  const head=el("div","prov-focus");head.append(provItem(graph,focus,"selected"));body.append(head);
  if(focus.kind==="claim"){
-  const why=focus.authoritative?"Approved by you, and every piece of evidence it cites is present and unchanged.":focus.status!=="approved"?`Not approved memory: its status is ${focus.status}.`:focus.support!=="supported"?{stale:"You approved it, but evidence it cites has since been corrected; it no longer counts as approved memory.",orphaned:"You approved it, but evidence it cites is missing or has changed; it no longer counts as approved memory."}[focus.support]:{unconfirmed:"You approved it before schema 5, and Sovereign cannot prove its evidence set is complete; it counts as approved memory again once you revalidate it in the claims list.",mismatch:"You approved it, but its evidence links no longer match the set committed when it was made; it no longer counts as approved memory."}[focus.integrity]||"It does not count as approved memory.";
+  const why=focus.authoritative?"Approved by you, and every piece of evidence it cites is present and unchanged.":focus.status!=="approved"?`Not approved memory: its status is ${focus.status}.`:focus.support!=="supported"?{stale:"You approved it, but evidence it cites has since been corrected; it no longer counts as approved memory.",orphaned:"You approved it, but evidence it cites is missing or has changed; it no longer counts as approved memory."}[focus.support]:{unconfirmed:"You approved it before schema 5, and VELA cannot prove its evidence set is complete; it counts as approved memory again once you revalidate it in the claims list.",mismatch:"You approved it, but its evidence links no longer match the set committed when it was made; it no longer counts as approved memory."}[focus.integrity]||"It does not count as approved memory.";
   body.append(el("p","micro",why));
   provSection(body,"SUPPORTED BY (evidence this claim cites)",out("SUPPORTED_BY").map(e=>item(e.to,EDGE_STATE[e.evidence_state])),focus.support==="orphaned"?"No verified evidence: what it cited is missing or has changed since the claim was made.":"None stored.");
   provSection(body,"SUPERSEDES (the earlier claim it replaced)",out("SUPERSEDES").map(e=>item(e.to)));
@@ -725,6 +726,17 @@ function pinFromProvenance(id,button){
 }
 
 // --- Start ------------------------------------------------------------------------------------------------------
+// --- VELA identity and appearance (WP-02) -------------------------------------------------------------------------
+const SVG_NS="http://www.w3.org/2000/svg";
+function svgEl(tag,attrs){const n=document.createElementNS(SVG_NS,tag);for(const [k,v] of Object.entries(attrs||{}))n.setAttribute(k,v);return n}
+function brandMark(){
+  const svg=svgEl("svg",{viewBox:"0 0 24 24",class:"brand-mark big","aria-hidden":"true"});
+  svg.append(svgEl("path",{d:"M4 6 L12 19 L20 6"}),svgEl("circle",{cx:4,cy:6,r:1.6}),svgEl("circle",{cx:20,cy:6,r:1.6}),svgEl("circle",{class:"vertex",cx:12,cy:19,r:2}));
+  return svg;
+}
+// The button names the appearance it switches to; Daylight and Blue Hour are the two VELA themes.
+function themeLabel(){const dark=document.documentElement.dataset.theme!=="light",b=$("appearance");b.textContent=dark?"Daylight appearance":"Blue Hour appearance";b.setAttribute("aria-pressed",String(!dark))}
+
 // --- Conversation title editing (WP-01) ---------------------------------------------------------------------------
 function startRename(){
   const chat=activeChat();if(!chat||$("title-input"))return;
@@ -748,6 +760,7 @@ function startRename(){
   input.addEventListener("blur",()=>{save()});   // an invalid title stays open with its error; nothing is cut
 }
 async function init(){
+ document.title=VELA_IDENTITY.name;$("brand-name").textContent=VELA_IDENTITY.name;$("brand-tagline").textContent=VELA_IDENTITY.tagline;
  const status=await api("/api/status");state.providers=status.providers;
  if(status.conversation)state.conversation={...state.conversation,...status.conversation};
  const select=$("provider");select.replaceChildren();
@@ -758,7 +771,8 @@ async function init(){
  $("model").addEventListener("change",()=>{const chat=activeChat();if(chat)chat.model=$("model").value;updateComposer()});
  $("connections").addEventListener("click",showConnections);
  $("visual-examples").addEventListener("click",showExamples);
- $("appearance").addEventListener("click",()=>{const light=document.documentElement.dataset.theme!=="light";document.documentElement.dataset.theme=light?"light":"dark";$("appearance").textContent=light?"Dark appearance":"Light appearance";});
+ $("appearance").addEventListener("click",()=>{const root=document.documentElement,light=root.dataset.theme!=="light";root.dataset.theme=light?"light":"dark";root.dataset.themeChosen="1";themeLabel()});
+ themeLabel();
  $("connections-close").addEventListener("click",()=>$("connections-dialog").close());
  $("export-chat").addEventListener("click",exportConversation);
  $("text-file").addEventListener("change",loadTextAttachment);

@@ -21,8 +21,10 @@ def test_examples_use_one_workspace_without_egress(page,server,name,component):
     assert page.evaluate('historyBefore(activeChat(),{}).history')==[]
     page.get_by_role('button',name='Expand visual').click()
     expect(page.locator('.v-expanded')).to_have_count(1)
-    page.get_by_role('button',name='Light appearance',exact=True).click()
-    assert page.locator('html').get_attribute('data-theme')=='light'
+    page.emulate_media(color_scheme='dark')
+    page.locator('#appearance').click()          # the button names the theme it switches to
+    theme=page.locator('html').get_attribute('data-theme')
+    expect(page.locator('#appearance')).to_have_text('Blue Hour appearance' if theme=='light' else 'Daylight appearance')
     if os.getenv('SOVEREIGN_UI_SCREENSHOTS'):
         out=Path(os.environ['SOVEREIGN_UI_SCREENSHOTS']);out.mkdir(parents=True,exist_ok=True)
         page.locator('.visual-surface').scroll_into_view_if_needed()

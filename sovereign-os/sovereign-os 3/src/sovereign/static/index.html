@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="en" data-theme="dark" class="sovereign-workspace">
+<html lang="en" data-theme="dark" class="sovereign-workspace vela">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
-  <title>Sovereign</title>
+  <title>VELA</title>
+  <script src="/assets/brand.js"></script>
   <link rel="stylesheet" href="/ui.css" />
   <link rel="stylesheet" href="/assets/vendor/katex.min.css" />
   <script defer src="/assets/vendor/markdown-it.min.js"></script>
@@ -20,19 +21,23 @@
 </head>
 <body>
   <div class="app-shell" id="shell">
-    <aside class="sidebar" id="sidebar" aria-label="Sovereign">
-      <div class="brand"><div class="emblem">S</div><div><strong>SOVEREIGN</strong><small>PERSONAL INTELLIGENCE</small></div></div>
+    <aside class="sidebar" id="sidebar" aria-label="VELA">
+      <div class="brand"><svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6 L12 19 L20 6" /><circle cx="4" cy="6" r="1.6" /><circle cx="20" cy="6" r="1.6" /><circle class="vertex" cx="12" cy="19" r="2" /></svg><div><strong id="brand-name">VELA</strong><small id="brand-tagline">Personal intelligence environment</small></div></div>
       <button id="new-chat" class="new-chat" type="button"><span aria-hidden="true">＋</span> New conversation</button>
       <input type="search" id="chat-search" class="chat-search" placeholder="Search conversations" aria-label="Search conversations" />
       <nav id="chat-list" class="chat-list" aria-label="Conversations"></nav>
       <div class="side-bottom"><button id="visual-examples" class="nav" type="button"><span aria-hidden="true">∿</span> Example conversations</button>
-        <button id="appearance" class="nav" type="button">Light appearance</button>
+        <button id="appearance" class="nav" type="button" aria-pressed="false">Daylight appearance</button>
         <div class="side-divider"></div>
         <button class="nav active" data-view="chat" type="button"><span aria-hidden="true">✳</span> Conversations</button>
         <button class="nav" data-view="memory" type="button"><span aria-hidden="true">▤</span> Memory</button>
         <div class="status-row"><span class="green-dot"></span><span>Local vault connected</span></div>
+        <dl class="continuity" aria-label="What VELA remembers">
+          <div><dt>Conversations</dt><dd>This tab only · reload clears</dd></div>
+          <div><dt>Durable memory</dt><dd>Approved claims in your vault</dd></div>
+          <div><dt>Automatic memory</dt><dd>None · you approve each claim</dd></div>
+        </dl>
         <p>Prototype · synthetic or non-sensitive data only.</p>
-        <p>Conversations live only in this tab: reloading clears them.</p>
       </div>
     </aside>
     <main>
@@ -99,18 +104,18 @@
             <div class="search-row"><input id="claim-text" maxlength="2000" placeholder="e.g. The garden project starts in May"/><button class="secondary" id="add-claim" type="button">Propose claim</button></div>
             <div class="records" id="claims-list"><p class="empty">No claims yet.</p></div><button class="text-button" id="more-claims" type="button" hidden>Load older claims ↓</button>
           </section>
-          <footer><span>SOVEREIGN / FOUNDING BUILD</span><span>More life. Less interface.</span></footer>
+          <footer><span>VELA / FOUNDING BUILD · CODENAME SOVEREIGN</span><span>More life. Less interface.</span></footer>
         </div>
       </section>
     </main>
   </div>
   <dialog id="connections-dialog" aria-labelledby="connections-title"><h2 id="connections-title">Model connections</h2><div id="connections-body"></div><button id="connections-close" type="button" class="secondary">Close</button></dialog>
-  <dialog id="prov-dialog" class="prov-dialog" aria-labelledby="prov-title"><div class="panel-header"><div><span class="eyebrow">PROVENANCE</span><h2 id="prov-title">What Sovereign believes, why, and what changed</h2></div><button type="button" class="secondary" id="prov-close">Close</button></div>
-    <p class="micro">Computed now from links Sovereign stores: evidence a claim cites, corrections, and supersessions. It is a view for you only; it never changes what a model may see.</p>
+  <dialog id="prov-dialog" class="prov-dialog" aria-labelledby="prov-title"><div class="panel-header"><div><span class="eyebrow">PROVENANCE</span><h2 id="prov-title">What VELA holds, why, and what changed</h2></div><button type="button" class="secondary" id="prov-close">Close</button></div>
+    <p class="micro">Computed now from links VELA stores: evidence a claim cites, corrections, and supersessions. It is a view for you only; it never changes what a model may see.</p>
     <label class="field-inline prov-depth" for="prov-hops">Links shown <select id="prov-hops"><option value="1">1 step away</option><option value="2">2 steps away</option></select></label>
     <div id="prov-body" class="prov-body" aria-live="polite"></div></dialog>
   <dialog id="reval-dialog" class="reval-dialog" aria-labelledby="reval-title"><h2 id="reval-title">Revalidate a claim made before schema 5</h2>
-    <p>Before schema 5 a storage defect could remove a claim's evidence links without trace, so Sovereign cannot prove these are all the sources this claim was made from. It is not approved memory until you either confirm that the sources below adequately support it on their own, or reconstruct it with evidence you choose (the old claim is kept as superseded history).</p>
+    <p>Before schema 5 a storage defect could remove a claim's evidence links without trace, so VELA cannot prove these are all the sources this claim was made from. It is not approved memory until you either confirm that the sources below adequately support it on their own, or reconstruct it with evidence you choose (the old claim is kept as superseded history).</p>
     <div id="reval-claim" class="context-item"></div>
     <div class="source-label">SURVIVING EVIDENCE — read and tick each one</div><div id="reval-evidence"></div>
     <label for="reval-note">Note for the history (optional)</label><textarea id="reval-note" rows="2" maxlength="500"></textarea>
