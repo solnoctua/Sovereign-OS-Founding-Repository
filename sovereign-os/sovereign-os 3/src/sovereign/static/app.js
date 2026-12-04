@@ -5,7 +5,7 @@
 const $=id=>document.getElementById(id);
 const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers:[],editId:null,
   chats:[],activeId:null,query:"",forgotten:new Set(),
-  conversation:{max_message_chars:16000,max_request_messages:64}};
+  conversation:{max_message_chars:16000,max_request_messages:64,max_question_chars:2000}};
 const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference"};
 const providerName=id=>PROVIDER_NAME[id]||id;
 const s=n=>n===1?"":"s";
@@ -46,7 +46,11 @@ function pendingTurn(chat){return chat?.turns.find(t=>PENDING.includes(t.status)
 function titleOf(text){const line=text.replace(/\s+/g," ").trim();return line.length>60?line.slice(0,59)+"…":line}
 // A conversation's title is derived, never stored: its first message still present. Clearing that message therefore
 // clears the title in the header, the list and search, and no late completion can bring an old title back (F-6).
+// A title the person typed (WP-01) is their own text, held in this tab like the conversation itself. It is never
+// derived from a message, so the F-6 rule above does not apply to it; it is never sent to a model.
+const TITLE_MAX=120;
 function chatTitle(chat){
+  if(chat.customTitle)return chat.customTitle;
   const first=chat.turns.find(t=>t.status!=="cleared");
   return first?titleOf(first.message):chat.turns.length?"Conversation cleared":"New conversation";
 }
@@ -142,8 +146,14 @@ function finish(chat,turn){
   if(turn.replaces){chat.turns=chat.turns.filter(t=>t.id!==turn.replaces);turn.replaces=null}
   touch(chat);
 }
+function overLimit(text){return [...text].length>state.conversation.max_question_chars}
+function limitMessage(n){
+  const max=state.conversation.max_question_chars;
+  return `This message is ${n.toLocaleString()} characters; one message can be at most ${max.toLocaleString()}. Nothing was sent and your text is kept. Shorten or split it, or save the material as a text source in Memory (up to 10,000 characters per record) and pin it.`;
+}
 async function send(){
   const text=$("message").value.trim();if(!text)return;
+  if(overLimit(text)){updateComposer();$("message").focus();return}
   const chat=activeChat()||newChat();
   if(pendingTurn(chat)){updateComposer();return}
   // A failed regeneration can be retried only while it is the conversation's last exchange. Sending a new message
@@ -153,7 +163,7 @@ async function send(){
   chat.turns=chat.turns.filter(t=>!(t.replaces&&["error","interrupted"].includes(t.status)));
   const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),status:"preparing"};
   chat.turns.push(turn);touch(chat);
-  $("message").value="";autosize();draw(chat);
+  $("message").value="";autosize();follow.on=true;draw(chat);
   await run(chat,turn);
 }
 function run(chat,turn,notice=null){return turn.provider==="local"?runLocal(chat,turn):prepare(chat,turn,notice)}
@@ -312,13 +322,24 @@ function drawChatList(){
     row.append(open,del);list.append(row);
   }
 }
+// Scroll follow (WP-01): new output is followed only while the reader is at the bottom. Scrolling up stops following
+// without moving the view, so earlier messages can be read during generation; returning to the bottom, or the Latest
+// button, resumes it. A redraw keeps the reader's position instead of jumping.
+const follow={on:true,chat:null};
+const atBottom=box=>box.scrollHeight-box.scrollTop-box.clientHeight<40;
+function showJump(){const box=$("messages");$("jump-latest").hidden=follow.on||box.scrollHeight<=box.clientHeight}
+function jumpToLatest(){follow.on=true;const box=$("messages");box.scrollTop=box.scrollHeight;showJump()}
 function drawChat(){
-  const chat=activeChat();const box=$("messages");box.replaceChildren();
+  const chat=activeChat();const box=$("messages");
+  if(follow.chat!==(chat?.id??null)){follow.chat=chat?.id??null;follow.on=true}
+  const top=box.scrollTop;box.replaceChildren();
   $("chat-title").textContent=chat?chatTitle(chat):"New conversation";
   if(chat?.provider&&!modelPicker?.pinned){$("provider").value=chat.provider;updateModels(chat.model)}
   if(!chat||!chat.turns.length)box.append(emptyState());
   else{const last=chat.turns[chat.turns.length-1];for(const turn of chat.turns)turn.status==="cleared"?box.append(clearedNotice(turn)):box.append(userMessage(chat,turn,turn===last),turnView(chat,turn,turn===last))}
-  updateComposer();box.scrollTop=box.scrollHeight;
+  updateComposer();
+  if(follow.on)box.scrollTop=box.scrollHeight;else box.scrollTop=top;
+  showJump();
 }
 function emptyState(){
   const box=el("div","empty-state");
@@ -467,8 +488,15 @@ function useStudyStarter(text){
   input.setSelectionRange(start,end+1);
   status.textContent="Starter added. Replace the selected topic, then review or edit the whole message. No request was sent.";
 }
+function updateLimit(){
+  const n=[...$("message").value.trim()].length,max=state.conversation.max_question_chars,out=$("composer-limit"),over=n>max;
+  out.textContent=n>=max*0.8?`${n.toLocaleString()} / ${max.toLocaleString()}`:"";
+  out.classList.toggle("bad",over);$("message").setAttribute("aria-invalid",over?"true":"false");
+  return over;
+}
 function updateComposer(){
   const pending=pendingTurn(activeChat()),id=$("provider").value,p=state.providers.find(x=>x.id===id);
+
   $("send").disabled=!!pending;
   for(const b of $("study-options").querySelectorAll("button"))b.disabled=!!pending;
   $("study-status").textContent=pending?"Approve or cancel the pending message before choosing a starter.":"";
@@ -476,8 +504,10 @@ function updateComposer(){
     id==="local"?"Local: searches your vault. No model is called and nothing leaves this device.":
     p?.ready?`${providerName(id)}: before each message is sent you review exactly what leaves this device.`:
     `${providerName(id)} is not configured: set its API key and model, then restart Sovereign. You can still preview what would be sent.`;
+  const over=updateLimit(),note=$("composer-note");note.classList.toggle("bad",over&&!pending);note.dataset.limit=over&&!pending?"1":"";
+  if(over&&!pending)note.textContent=limitMessage([...$("message").value.trim()].length);
 }
-function autosize(){const t=$("message");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,220)+"px"}
+function autosize(){const t=$("message");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,Math.max(220,Math.round(window.innerHeight*0.4)))+"px"}
 function showView(view){
   $("chat-view").hidden=view!=="chat";$("memory-view").hidden=view!=="memory";
   for(const n of document.querySelectorAll("[data-view]"))n.classList.toggle("active",n.dataset.view===view);
@@ -695,9 +725,31 @@ function pinFromProvenance(id,button){
 }
 
 // --- Start ------------------------------------------------------------------------------------------------------
+// --- Conversation title editing (WP-01) ---------------------------------------------------------------------------
+function startRename(){
+  const chat=activeChat();if(!chat||$("title-input"))return;
+  const slot=$("title-slot"),h=$("chat-title"),input=el("input","title-input");
+  Object.assign(input,{id:"title-input",type:"text",value:chat.customTitle||chatTitle(chat)});
+  input.setAttribute("aria-label","Conversation title");input.setAttribute("aria-describedby","title-help");
+  const help=el("span","title-help","Enter to save · Esc to cancel · empty restores the automatic title");help.id="title-help";
+  h.hidden=true;$("rename-chat").hidden=true;slot.prepend(input);slot.append(help);input.focus();input.select();
+  let closed=false;
+  const close=()=>{closed=true;input.remove();help.remove();h.hidden=false;$("rename-chat").hidden=false};
+  const save=()=>{
+    if(closed)return true;
+    const value=input.value.replace(/\s+/g," ").trim();
+    if([...value].length>TITLE_MAX){help.textContent=`A title can be at most ${TITLE_MAX} characters (this one has ${[...value].length}).`;help.classList.add("bad");input.setAttribute("aria-invalid","true");return false}
+    chat.customTitle=value||null;close();draw(chat);$("rename-chat").focus();return true;
+  };
+  input.addEventListener("keydown",e=>{
+    if(e.key==="Enter"&&!e.isComposing){e.preventDefault();save()}
+    else if(e.key==="Escape"){e.preventDefault();e.stopPropagation();close();$("rename-chat").focus()}
+  });
+  input.addEventListener("blur",()=>{save()});   // an invalid title stays open with its error; nothing is cut
+}
 async function init(){
  const status=await api("/api/status");state.providers=status.providers;
- if(status.conversation)state.conversation=status.conversation;
+ if(status.conversation)state.conversation={...state.conversation,...status.conversation};
  const select=$("provider");select.replaceChildren();
  for(const p of status.providers){const opt=el("option","",providerName(p.id)+(p.cloud&&!p.ready?" (not configured)":""));opt.value=p.id;select.append(opt)}
  select.value=(status.providers.find(p=>p.cloud&&p.ready)||{id:"local"}).id;
@@ -712,7 +764,12 @@ async function init(){
  $("text-file").addEventListener("change",loadTextAttachment);
  $("composer").addEventListener("submit",e=>{e.preventDefault();send()});
  $("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
- $("message").addEventListener("input",autosize);
+ $("message").addEventListener("input",()=>{autosize();if(updateLimit()||$("composer-note").dataset.limit)updateComposer()});
+ $("messages").addEventListener("scroll",()=>{follow.on=atBottom($("messages"));showJump()},{passive:true});
+ $("jump-latest").addEventListener("click",jumpToLatest);
+ $("rename-chat").addEventListener("click",startRename);
+ $("chat-title").addEventListener("dblclick",startRename);
+ document.addEventListener("keydown",e=>{if(e.key==="F2"&&!$("chat-view").hidden&&!document.querySelector("dialog[open]")){e.preventDefault();startRename()}});
  for(const [label,text] of STUDY_STARTERS)$("study-options").append(button(label,()=>useStudyStarter(text),"suggestion"));
  $("new-chat").addEventListener("click",()=>{const chat=activeChat();if(chat&&!chat.turns.length){showView("chat");$("message").focus();return}newChat()});
  $("chat-search").addEventListener("input",e=>{state.query=e.target.value.trim();drawChatList()});

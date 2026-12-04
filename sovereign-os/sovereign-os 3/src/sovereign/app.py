@@ -93,10 +93,15 @@ class ConversationIn(BaseModel):
     history: list[HistoryMessage] = Field(default_factory=list, max_length=context.CONVERSATION.max_request_messages)
 
 
+# Characters in one new message. Published by /api/status so the browser validates against the same bound and
+# never truncates: an over-long message is refused with its text kept (VELA WP-01).
+MAX_QUESTION_CHARS = 2000
+
+
 class CompileIn(BaseModel):
     # extra="forbid": a client cannot smuggle context, roles, authority or messages into a request.
     model_config = ConfigDict(extra="forbid")
-    question: Text = Field(min_length=1, max_length=2000)
+    question: Text = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
     provider: Literal["local", "kimi", "openai", "anthropic", "openrouter", "ollama"] = "local"
     model: str | None = Field(default=None, min_length=1, max_length=200)
     options: dict = Field(default_factory=dict)
@@ -207,6 +212,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 "providers": providers.available(),
                 "conversation": {"policy_version": context.CONVERSATION.version,
                                  "max_message_chars": context.CONVERSATION.max_message_chars,
+                                 "max_question_chars": MAX_QUESTION_CHARS,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
 

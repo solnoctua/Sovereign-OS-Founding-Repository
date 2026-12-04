@@ -39,16 +39,14 @@
       <section class="chat-view" id="chat-view" aria-label="Conversation">
         <header class="chat-header">
           <button id="toggle-sidebar" class="icon-button" type="button" aria-label="Show conversations" aria-controls="sidebar">☰</button>
-          <h1 id="chat-title">New conversation</h1>
-          <label class="model-picker" for="provider"><span>Provider</span><select id="provider"></select></label>
-          <label class="model-picker" for="model"><span>Model</span><select id="model"></select></label>
+          <div class="title-slot" id="title-slot"><h1 id="chat-title">New conversation</h1><button id="rename-chat" class="icon-text" type="button" aria-label="Rename conversation" title="Rename conversation (F2)">Rename</button></div>
           <button id="connections" type="button" class="text-button">Connections</button>
           <button id="export-chat" type="button" class="text-button">Export</button>
         </header>
-        <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Messages"></div>
+        <div class="messages-frame"><div id="messages" class="messages" role="log" aria-live="polite" aria-label="Messages"></div>
+          <button id="jump-latest" class="jump-latest" type="button" hidden>↓ Latest</button></div>
         <form id="composer" class="composer" autocomplete="off">
           <div id="pins" class="pins" hidden></div>
-          <label class="attachment-picker">Add text source <input id="text-file" type="file" accept=".txt,.md,.markdown" aria-label="Attach text or Markdown source" /></label>
           <details class="study-starters" id="study-starters">
             <summary>Study starters</summary>
             <p>Choose a starting question, then edit it in the message box. Nothing is sent until you send it and approve any cloud disclosure. Local mode searches records only; it cannot tutor.</p>
@@ -56,8 +54,18 @@
             <p id="study-status" role="status"></p>
           </details>
           <div class="composer-box">
-            <textarea id="message" rows="1" maxlength="2000" placeholder="Message Sovereign…" aria-label="Message"></textarea>
-            <button id="send" class="send" type="submit" aria-label="Send" title="Send (Enter)">↑</button>
+            <textarea id="message" rows="1" placeholder="Write, question, explore, or continue…" aria-label="Message" aria-describedby="composer-limit composer-note"></textarea>
+            <div class="composer-bar">
+              <div class="composer-left">
+                <label class="attachment-picker" title="Load a .txt or .md file as a source record draft in Memory"><span aria-hidden="true">＋</span><span class="attach-label">Text source</span><input id="text-file" type="file" accept=".txt,.md,.markdown" aria-label="Attach text or Markdown source" /></label>
+                <span id="composer-limit" class="composer-limit" aria-live="polite"></span>
+              </div>
+              <div class="composer-right">
+                <label class="model-picker" for="provider"><span class="sr-only">Provider</span><select id="provider" title="Provider"></select></label>
+                <label class="model-picker" for="model"><span class="sr-only">Model</span><select id="model" title="Model"></select></label>
+                <button id="send" class="send" type="submit" aria-label="Send" title="Send (Enter · Shift+Enter for a new line)">↑</button>
+              </div>
+            </div>
           </div>
           <p id="composer-note" class="composer-note" aria-live="polite"></p>
         </form>

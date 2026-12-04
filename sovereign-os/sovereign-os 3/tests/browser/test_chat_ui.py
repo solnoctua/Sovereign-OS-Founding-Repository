@@ -1280,3 +1280,90 @@ def test_study_starters_keyboard_phone_and_reload_without_persistence(page, serv
     expect(page.locator("#message")).to_have_value("")
     assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
     assert server["calls"] == []
+
+
+# VELA WP-01: conversation renaming, long input, scroll follow and the composer model selector.
+
+def test_vela_conversation_title_can_be_renamed_by_keyboard_and_survives_new_turns(page, server):
+    say(page, "Where does Lantern store readings?", "local")
+    expect(page.locator(".msg.local")).to_be_visible()
+    expect(page.locator("#chat-title")).to_have_text("Where does Lantern store readings?")
+    page.keyboard.press("F2")
+    title = page.get_by_label("Conversation title")
+    expect(title).to_be_focused()
+    title.fill("x" * 121)                                    # too long: refused with a reason, nothing cut
+    title.press("Enter")
+    expect(page.locator(".title-help")).to_contain_text("at most 120 characters")
+    expect(title).to_have_value("x" * 121)
+    title.fill("Field notes on Lantern")
+    title.press("Escape")                                    # cancel keeps the earlier title
+    expect(page.locator("#chat-title")).to_have_text("Where does Lantern store readings?")
+    page.get_by_role("button", name="Rename conversation").click()
+    page.get_by_label("Conversation title").fill("  Field   notes on Lantern ")
+    page.get_by_label("Conversation title").press("Enter")
+    expect(page.locator("#chat-title")).to_have_text("Field notes on Lantern")
+    expect(page.locator(".chat-item.active")).to_contain_text("Field notes on Lantern")
+    say(page, "Harbor sync interval", "local")               # a later turn never overwrites a manual title
+    expect(page.locator(".msg.local")).to_have_count(2)
+    expect(page.locator("#chat-title")).to_have_text("Field notes on Lantern")
+    page.click("#new-chat")
+    page.locator(".chat-open", has_text="Field notes").click()
+    expect(page.locator("#chat-title")).to_have_text("Field notes on Lantern")
+    page.get_by_role("button", name="Rename conversation").click()
+    page.get_by_label("Conversation title").fill("")           # empty restores the automatic title
+    page.get_by_label("Conversation title").press("Enter")
+    expect(page.locator("#chat-title")).to_have_text("Where does Lantern store readings?")
+    assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
+    assert server["calls"] == []
+
+
+def test_vela_long_pasted_input_is_kept_whole_and_refused_explicitly(page, server):
+    text = "Proof sketch. " * 600                              # 8,400 characters: above the published bound
+    page.focus("#message")
+    page.keyboard.insert_text(text)                           # a paste goes through the same insertion path
+    assert page.evaluate("document.getElementById('message').value.length") == len(text)
+    assert page.locator("#message").get_attribute("maxlength") is None
+    expect(page.locator("#composer-limit")).to_contain_text("/ 2,000")
+    page.press("#message", "Enter")
+    expect(page.locator("#composer-note")).to_contain_text("Nothing was sent and your text is kept")
+    assert page.evaluate("document.getElementById('message').value.length") == len(text)
+    expect(page.locator(".msg.user")).to_have_count(0)
+    page.fill("#message", "Where does Lantern store readings?")
+    expect(page.locator("#composer-note")).not_to_contain_text("Nothing was sent")
+    assert server["calls"] == []
+
+
+def test_vela_reader_can_scroll_up_while_a_reply_is_pending_and_return_to_latest(page, server):
+    for i in range(8):
+        say(page, f"Where does Lantern store readings? {i}", "local")
+        expect(page.locator(".msg.local")).to_have_count(i + 1)
+    box = page.locator("#messages")
+    assert page.evaluate("(b => b.scrollHeight > b.clientHeight * 1.5)(document.getElementById('messages'))")
+    gate = server["provider_gate"]
+    say(page, "How long does the Lantern battery last?", "kimi")
+    gate.arm()
+    approve(page)
+    assert gate.entered.wait(10)                              # the provider is now holding the request
+    box.evaluate("b => { b.scrollTop = 0; b.dispatchEvent(new Event('scroll')); }")
+    expect(page.locator("#jump-latest")).to_be_visible()
+    gate.release()
+    expect(page.locator(".msg.assistant:not(.local)").last).to_contain_text("Reply 1 from kimi")
+    assert box.evaluate("b => b.scrollTop") < 50              # the arriving reply did not pull the reader down
+    page.locator("#jump-latest").click()
+    assert box.evaluate("b => b.scrollHeight - b.scrollTop - b.clientHeight") < 40
+    expect(page.locator("#jump-latest")).to_be_hidden()
+    say(page, "Harbor sync interval", "local")                # following resumed: new output stays in view
+    expect(page.locator(".msg.local")).to_have_count(9)
+    assert box.evaluate("b => b.scrollHeight - b.scrollTop - b.clientHeight") < 40
+
+
+def test_vela_model_selection_sits_in_the_composer_next_to_send(page, server):
+    composer = page.locator(".composer-box")
+    expect(composer.locator("#provider")).to_be_visible()
+    expect(composer.locator("#model")).to_be_attached()
+    right = page.locator(".composer-right > *")
+    assert right.evaluate_all("nodes => nodes.map(n => n.querySelector('select')?.id || n.id)") == ["provider", "model", "send"]
+    page.select_option("#provider", "local")
+    expect(page.locator("#composer-note")).to_contain_text("No model is called")
+    page.keyboard.press("Tab")
+    assert server["calls"] == []
