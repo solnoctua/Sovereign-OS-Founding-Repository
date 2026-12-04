@@ -1,0 +1,130 @@
+# VELA — product identity, design system and usability record
+
+**Status:** implementation record for the VELA founder directive (Work Package 01) and its supplement. Approved design
+requirements, implementation choices and open proposals are marked separately. It does not change the Constitution,
+architecture, security thresholds or any ADR.
+
+Branch `vela/wp01-identity-usability`, started from PR #32 head `d41826e`. The canonical tokens live in
+`src/sovereign/static/style.css` (top of file) and the identity record in `src/sovereign/static/brand.js`. If this
+document and those files disagree, the code is authoritative and this document is out of date.
+
+## 1. Identity
+
+| Item | Decision | Status |
+| --- | --- | --- |
+| Display name | **VELA** (wordmark, browser title, visible copy) | Approved (directive §1, §4) |
+| Expansion | E = Ecosystem. Candidates: *Verifiable* or *Vertex* Ecosystem for Learning and Agency | **Provisional**: held as metadata in `brand.js`, never hard-coded in the interface |
+| Engineering codename | Sovereign: packages, APIs, database, `sovereign-ui` fence, export formats | Unchanged (directive §4) |
+| Model-facing identity | `identity.py` (`sovereign.application-identity.v1`) still says "You are Sovereign" | **Unchanged on purpose.** It is a versioned, hashed part of approved model context. Renaming it is a separate provider/context change (Tier 2) that needs founder approval |
+| Mark | A three-point vertex (two upper points and an accented lower point joined by thin lines): sails, a constellation and a graph vertex, with no mascot | Implementation choice |
+
+VELA is the application. The model that executes a request is always named separately: provider, selected model and
+reported model.
+
+## 2. Tokens
+
+The semantic tokens are defined once on `:root`. The legacy `--ui-*` and `--v-*` names are aliases, so native visuals
+and model dialogs follow the theme without separate styling for each provider.
+
+| Group | Tokens |
+| --- | --- |
+| Surfaces | `--surface-canvas`, `-sidebar`, `-panel`, `-active`, `-hover` |
+| Text | `--text-primary`, `--text-secondary`, `--text-on-accent` |
+| Lines | `--border-default` (structure), `--border-control` (input boundaries, ≥3:1) |
+| Accent | `--accent-primary` (fills), `--accent-text` (accent used as text), `--accent-secondary` |
+| States | `--state-positive`, `-warning`, `-error`, `-disclosure` (what leaves the device), `--focus-ring` |
+| Motion | `--motion-primary`, `-secondary`, `-highlight`, `-tertiary`, `--motion-orbit`, `--motion-wave` |
+| Visualization | `--viz-1` … `--viz-6`, in semantic order: primary quantity, comparison, secondary, natural or positive, supporting, accent |
+| Atmosphere | `--atmosphere` (one static radial gradient per theme) |
+| Type | `--font-ui`, `--font-editorial`, `--font-mono`, `--text-xs … --text-lg` |
+| Space and geometry | `--space-1…7` = 4/8/12/16/24/32/48px; `--radius-sm/md/lg` = 3/4/6px, `--radius-composer` = 10px; `--reading-width` = 760px |
+
+### Themes
+
+- **Blue Hour** (dark) uses the directive §9 values unchanged.
+- **Daylight** (light) uses the §8 values, with three documented deviations for WCAG AA text contrast. The measured
+  ratios come from `test_vela_identity_and_themes_follow_the_system_and_keep_text_contrast`.
+
+| Daylight token | Directive | Used | Reason |
+| --- | --- | --- | --- |
+| `--text-secondary` | `#717570` | `#62665F` | `#717570` measures 4.45:1 on canvas and 3.75:1 on active. The new value measures 5.56:1 on canvas |
+| `--accent-text` | `#BC5832` | `#A94C29` | Ember as text measures 4.35:1. Ember is still used for fills, and white on Ember measures 4.58:1 |
+| visualization series | Sea Mist, Sage, Earth, Afterglow | darker variants (`#6F8C99`, `#5E7352`, `#8A6A52`, `#A86464`) | The originals fall below the 3:1 graphical-object contrast on Daylight |
+
+Blue Hour replaces Pacific (2.7:1 on its canvas) with Sea Mist for the comparison series.
+
+**Theme persistence:** the theme follows the system appearance. A manual switch lasts for the open tab only. The
+interface may not use browser storage (ADR-0008 §6, enforced by `test_policy_invariants.py`), so a remembered theme
+would need a server-side preference and a decision about where it lives. That is a proposal, not implemented.
+
+## 3. Typography and layout
+
+- **Interface:** Geist → Inter → the system sans (SF Pro on macOS). **Editorial:** Source Serif 4 → Iowan Old Style →
+  Charter → Georgia, used for reply headings, the empty-state question, Memory and visual titles. Message body text
+  stays sans. **Technical:** Geist Mono → IBM Plex Mono → SF Mono, used for model identifiers, counters, tags,
+  payloads and code. Tabular numerals apply to metadata, tables and metrics.
+- **No font files are bundled yet.** The stacks name the preferred faces and fall back to good system faces.
+  Bundling OFL-licensed Geist, Source Serif 4 and Geist Mono files is a follow-up: it adds vendored binaries, so it
+  needs the same review as `static/vendor`.
+- **Mathematics:** KaTeX, unchanged.
+- **Layout:** 256px sidebar, a 760px reading column, a 4px spacing grid, borders instead of shadows, and no nested
+  cards. Below 860px the sidebar becomes a drawer. Below 600px the composer drops the attachment label.
+- **Atmosphere:** a static radial glow at about 9% (Blue Hour) or 7.5% (Daylight) peak opacity. It appears only
+  behind an empty conversation workspace and the Memory introduction. It never sits behind reading, tables, figures,
+  code or operational controls, is not animated, and costs nothing during streaming.
+
+## 4. Motion
+
+| Indicator | Shown when (observable application state) | Text always shown |
+| --- | --- | --- |
+| Orbit | vault search; compiling context; request pending at the provider; text arriving | "Searching your vault…", "Compiling the context…", "Waiting for {provider} · {model}…", "Streaming from {provider} · {model}" |
+| Wave | an opened native visual specification (` ```sovereign-ui `) is arriving and not yet closed | "Receiving a visual specification…" |
+
+- Orbit is two orbital paths (Solar or Ember, plus Mist or Pacific) with nodes that travel exactly on their
+  ellipses, and a centre point. It is 28px.
+- Wave is three sinusoids (primary, secondary, tertiary) over a dashed reference axis. It is 42×14px.
+- Both are built with SVG and `createElementNS`, with no HTML parsing and no dependency.
+- Both are phase-locked to page time, so the 100ms streaming redraw never restarts them.
+- Under `prefers-reduced-motion: reduce` both become static figures. Both carry `role="status"`.
+- Neither shows invented reasoning steps or percentages. Both disappear on completion, failure or Stop.
+
+## 5. Conversation usability fixes (founder findings)
+
+| Finding | Root cause | Fix |
+| --- | --- | --- |
+| Titles cannot be changed | Titles were always derived from the first message (F-6) | Rename button, double-click or F2. Enter saves, Esc cancels, an empty title restores the automatic one, and a title over 120 characters is refused with a reason. A manual title is user text held in the tab like the conversation; it is never derived from or sent with messages, and later turns never overwrite it |
+| Cannot scroll up while generating | Every redraw (every 100ms during streaming) forced `scrollTop = scrollHeight`, plus `scroll-behavior: smooth` | Follow output only while the reader is at the bottom. Redraws keep the reader's position. A **↓ Latest** button returns to the bottom and resumes following |
+| Pasted text silently cut | `<textarea maxlength="2000">` truncates on paste | Removed. The server publishes `max_question_chars`; the browser counts against it, refuses an over-long message with an explanation, keeps the text and suggests the Memory text-source route (10,000 characters per record) |
+| Composer collapsed with long text | Inherited `flex: 1` in the column layout | The textarea grows to 40% of the viewport, then scrolls inside itself |
+| Model selector far from Send | Provider and model selects sat in the header | Moved into the composer bar, next to Send (same element IDs and behaviour) |
+| Streaming tail not shown during a pause | The redraw was throttled without a trailing call | A trailing redraw at 110ms |
+
+**Persistence:** conversations, and therefore titles, live only in the open tab (ADR-0008). The sidebar's continuity
+panel states this, together with what does persist (approved claims) and what is never automatic (memory admission).
+
+## 6. Open founder decisions
+
+1. **Message length above 2,000 characters.** ADR-0004 fixes the question at 2,000 characters as a versioned policy
+   constant, and the question drives retrieval scoring (`context.scorer`). A much longer question changes relevance
+   and disclosure. Options:
+   - (a) keep 2,000 and use the Memory text-source route (current);
+   - (b) raise the bound for the model while scoring retrieval on a bounded prefix, which needs an ADR-0004 amendment
+     and a new `policy_version` (Tier 2);
+   - (c) a separate reviewed "attach document to this message" path with its own disclosure preview.
+2. **Model-facing identity.** Decide whether `identity.py` should introduce the application to models as VELA. If so,
+   it becomes `identity.v2`, a Tier 2 context change.
+3. **Theme persistence.** Decide whether a server-side, non-personal UI preference store is acceptable.
+4. **Builder workspace.** No Builder ledger or runtime is exposed to this application. A real workspace needs a
+   reviewed, read-only ledger endpoint first. Until then, navigation shows Builder as *not connected*.
+
+## 7. Work-package ledger (this branch)
+
+| Commit | Package | Scope |
+| --- | --- | --- |
+| `0213524` | WP-01 | title editing, scroll follow, composer limits and selector placement |
+| `400b9e0` | WP-02 | identity, tokens, themes, typography, geometry, atmosphere, continuity panel |
+| `2443ba5` | WP-03 | Orbit, Wave, streaming tail redraw |
+| `3ec615f` | WP-01/05 | composer growth fix; Builder shown as not connected |
+
+Not started: WP-04 beyond token adoption (chart internals, legends, axis units), WP-05 Builder workspace (blocked on
+decision 4), and font bundling.
