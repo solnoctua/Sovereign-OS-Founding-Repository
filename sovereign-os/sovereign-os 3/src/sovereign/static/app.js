@@ -241,7 +241,10 @@ async function streamReply(chat,turn,seq,body,started){
           if(!startedEvent||typeof event.text!=="string")throw new Error("Invalid streaming text.");
           if(turn.reply.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
           turn.reply+=event.text;
+          // Throttled redraw with a trailing draw, so text that arrives just before a pause is never left unshown.
+          clearTimeout(turn.drawTimer);
           if(performance.now()-lastDraw>100){draw(chat);lastDraw=performance.now()}
+          else turn.drawTimer=setTimeout(()=>{if(current(chat,turn,seq)&&turn.status==="sending"){draw(chat);lastDraw=performance.now()}},110);
         }else if(event.type==="done"){
           if(!startedEvent||event.complete!==true||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Incomplete streaming response.");
           done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});
@@ -364,11 +367,15 @@ function userMessage(chat,turn,isLast){
 function turnView(chat,turn,isLast){
   const local=turn.provider==="local";
   if(turn.status==="fixture")return fixtureView(turn);
-  if(turn.status==="preparing")return pendingLine(local?"Searching your vault…":"Compiling the context for this message…");
+  if(turn.status==="preparing")return pendingLine(local?"Searching your vault…":"Compiling the context for this message…",local?"searching":"compiling");
   if(turn.status==="sending"){
-    if(local)return pendingLine("Searching your vault…");
-    const wrap=el("div","msg assistant streaming");
-    wrap.append(turn.reply?renderTurn(turn):pendingLine(`Waiting for ${providerName(turn.provider)}…`));
+    if(local)return pendingLine("Searching your vault…","searching");
+    const wrap=el("div","msg assistant streaming"),target=`${providerName(turn.provider)}${turn.model?" · "+turn.model:""}`;
+    if(!turn.reply)wrap.append(pendingLine(`Waiting for ${target}…`,"waiting"));
+    else{
+      wrap.append(renderTurn(turn));
+      wrap.append(receivingVisual(turn.reply)?activity("wave","Receiving a visual specification…","visual"):activity("orbit",`Streaming from ${target}`,"streaming"));
+    }
     wrap.append(button("Stop generation",()=>stopGeneration(chat,turn),"secondary"));return wrap;
   }
   if(turn.status==="interrupted"){
@@ -389,7 +396,44 @@ function clearedNotice(turn){
     el("p","micro","Earlier messages are kept. VELA cannot trace every way later text repeats earlier text, so it clears everything after the first message that used it, and none of it is sent again. Copies already sent to a provider are outside VELA's control."));
   return box;
 }
-function pendingLine(text){const line=el("div","msg assistant pending");line.append(el("span","pulse"),document.createTextNode(text));return line}
+// --- Motion (WP-03). Orbit marks ordinary intelligence activity, Wave analytical or visual work. Each indicator states
+// only what this application observes (context compilation, a pending request, arriving text, an arriving visual
+// specification) and always carries that text; it never depicts or invents a model's internal reasoning. Redraws
+// rebuild the node, so every animation is phase-locked to page time and continues without restarting.
+const MOTION={orbit:[2800,4200],wave:[2400,3100,1900]};
+function phaseLock(node,ms){node.style.animationDuration=ms+"ms";node.style.animationDelay=`-${Math.round(performance.now()%ms)}ms`}
+function orbitMark(){
+  const svg=svgEl("svg",{viewBox:"-16 -16 32 32",class:"motion orbit","aria-hidden":"true"});
+  const ring=(angle,ry,cls,ms,reverse)=>{
+    const g=svgEl("g",{transform:`rotate(${angle}) scale(1 ${ry})`});
+    g.append(svgEl("ellipse",{rx:12,ry:12,class:"orbit-path "+cls}));
+    const spin=svgEl("g",{class:"orbit-spin"+(reverse?" rev":"")}),at=svgEl("g",{transform:"translate(12 0)"});
+    const counter=svgEl("g",{class:"orbit-spin"+(reverse?"":" rev")}),unscale=svgEl("g",{transform:`scale(1 ${(1/ry).toFixed(4)})`});
+    unscale.append(svgEl("circle",{r:1.8,class:"orbit-node "+cls}));counter.append(unscale);at.append(counter);spin.append(at);g.append(spin);
+    phaseLock(spin,ms);phaseLock(counter,ms);return g;
+  };
+  svg.append(ring(-28,.42,"primary",MOTION.orbit[0],false),ring(34,.5,"secondary",MOTION.orbit[1],true),svgEl("circle",{r:1.7,class:"orbit-center"}));
+  return svg;
+}
+function wavePath(amplitude,period,offset){
+  let d="";for(let x=-period;x<=48+period;x+=1){const y=8+amplitude*Math.sin(2*Math.PI*(x/period)+offset);d+=`${d?"L":"M"}${x} ${y.toFixed(2)} `}
+  return d;
+}
+function waveMark(){
+  const svg=svgEl("svg",{viewBox:"0 0 48 16",class:"motion wave","aria-hidden":"true"});
+  svg.append(svgEl("line",{x1:0,y1:8,x2:48,y2:8,class:"wave-axis"}));
+  [[5.2,16,0,"primary"],[3.4,12,1.1,"secondary"],[2.2,24,2.3,"tertiary"]].forEach(([a,p,o,cls],i)=>{
+    const path=svgEl("path",{d:wavePath(a,p,o),class:"wave-line "+cls});path.style.setProperty("--period",p);phaseLock(path,MOTION.wave[i]);svg.append(path);
+  });
+  return svg;
+}
+function activity(kind,text,state){
+  const line=el("div","msg assistant pending activity");line.dataset.activity=kind;line.dataset.state=state;line.setAttribute("role","status");
+  line.append(kind==="wave"?waveMark():orbitMark(),el("span","activity-text",text));return line;
+}
+function pendingLine(text,state="pending"){return activity("orbit",text,state)}
+// True while the arriving reply holds a native visual specification that has opened but not yet closed.
+function receivingVisual(reply){const i=reply.lastIndexOf("```sovereign-ui");return i>=0&&reply.indexOf("\n```",i+15)<0}
 function reviewCard(chat,turn){
   const plan=turn.plan,provider=providerName(turn.provider),ready=!!state.providers.find(p=>p.id===turn.provider)?.ready;
   const card=el("div","msg review");card.setAttribute("role","group");card.setAttribute("aria-label",`Review before sending to ${provider}`);
@@ -501,7 +545,7 @@ function updateComposer(){
   $("send").disabled=!!pending;
   for(const b of $("study-options").querySelectorAll("button"))b.disabled=!!pending;
   $("study-status").textContent=pending?"Approve or cancel the pending message before choosing a starter.":"";
-  $("composer-note").textContent=pending?"Approve or cancel the message above first.":
+  $("composer-note").textContent=pending?.status==="sending"?"A reply is arriving. You can scroll and read freely; Stop generation is beside the reply.":pending?"Approve or cancel the message above first.":
     id==="local"?"Local: searches your vault. No model is called and nothing leaves this device.":
     p?.ready?`${providerName(id)}: before each message is sent you review exactly what leaves this device.`:
     `${providerName(id)} is not configured: set its API key and model, then restart VELA. You can still preview what would be sent.`;

@@ -513,3 +513,26 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 .md h3,.md h4,.md h5,.md h6{font-family:var(--font-editorial);font-weight:600;letter-spacing:-.005em;line-height:1.3;margin:24px 0 10px}
 .md h3{font-size:22px}.md h4{font-size:19px}.md h5{font-size:16.5px}.md h6{font-size:15px}
 #provider{max-width:128px}
+
+/* Motion (WP-03): Orbit and Wave. Thin geometry, phase-locked CSS transforms, no glow, static under reduced motion. */
+.activity{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text-secondary);font-family:var(--font-ui)}
+.msg.streaming .activity{margin-top:var(--space-2)}
+.motion{flex-shrink:0;overflow:hidden;display:block}
+.motion.orbit{width:28px;height:28px;overflow:visible}
+.motion.wave{width:42px;height:14px}
+.orbit-path{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
+.orbit-path.primary{stroke:var(--motion-primary);opacity:.85}
+.orbit-path.secondary{stroke:var(--motion-secondary);opacity:.7}
+.orbit-node.primary{fill:var(--motion-highlight)}
+.orbit-node.secondary{fill:var(--motion-secondary)}
+.orbit-center{fill:var(--text-primary)}
+.orbit-spin{transform-origin:0 0;animation:vela-spin linear infinite}
+.orbit-spin.rev{animation-direction:reverse}
+@keyframes vela-spin{to{transform:rotate(360deg)}}
+.wave-axis{stroke:var(--border-control);stroke-width:.6;vector-effect:non-scaling-stroke;stroke-dasharray:1.5 2}
+.wave-line{fill:none;stroke-width:1.2;vector-effect:non-scaling-stroke;stroke-linecap:round;animation:vela-wave linear infinite}
+.wave-line.primary{stroke:var(--motion-primary)}
+.wave-line.secondary{stroke:var(--motion-secondary)}
+.wave-line.tertiary{stroke:var(--motion-tertiary);opacity:.8}
+@keyframes vela-wave{to{transform:translateX(calc(var(--period) * -1px))}}
+@media (prefers-reduced-motion:reduce){.motion *{animation:none!important}}

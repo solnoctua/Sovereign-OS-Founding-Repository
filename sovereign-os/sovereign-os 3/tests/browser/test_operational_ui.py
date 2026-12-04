@@ -206,3 +206,59 @@ def test_content_security_policy_and_no_remote_runtime_assets(page, server):
     assert "object-src 'none'" in response.headers["content-security-policy"]
     scripts = page.locator("script[src]").evaluate_all("nodes=>nodes.map(n=>n.src)")
     assert all(s.startswith(server["url"]+"/") for s in scripts)
+
+
+# VELA WP-03: motion indicators state only observable activity, keep phase across redraws and respect reduced motion.
+
+def test_vela_orbit_and_wave_reflect_observable_streaming_states(stream_page, streamed, monkeypatch):
+    page = stream_page
+    release = threading.Event()
+    spec = '{"version":"sovereign.ui.v1","title":"Line","blocks":[{"type":"chart","kind":"line","series":[{"name":"s","points":[[0,1],[1,2]]}]}]}'
+
+    async def events(provider, messages, profile):
+        yield {"type": "delta", "text": "Intro text. "}
+        while not release.is_set():
+            await asyncio.sleep(0.05)
+        yield {"type": "delta", "text": "\n\n```sovereign-ui\n" + spec[:30]}
+        while release.is_set():
+            await asyncio.sleep(0.05)
+        yield {"type": "delta", "text": spec[30:] + "\n```\n\nDone."}
+        yield {"type": "done", "provider": provider, "model": profile["model"], "complete": True,
+               "usage": {"input_tokens": 1, "output_tokens": 1}, "request_id": "r", "finish_reason": "stop"}
+    monkeypatch.setattr(providers, "generate", lambda p, m, *, profile, stream: events(p, m, profile))
+    say(page, "Plot a line.")
+    approve(page)
+    status = page.locator(".msg.streaming .activity")
+    expect(status).to_have_attribute("data-activity", "orbit")            # text is arriving
+    expect(status).to_contain_text("Streaming from")
+    expect(status).to_contain_text("synthetic-model")                       # the selected model is named, not VELA
+    expect(page.locator("#composer-note")).to_contain_text("A reply is arriving")
+    first = status.locator(".orbit-spin").first.evaluate("n => n.style.animationDelay")
+    release.set()
+    expect(status).to_have_attribute("data-activity", "wave")              # a visual specification is arriving
+    expect(status).to_contain_text("Receiving a visual specification")
+    assert first.startswith("-") and first.endswith("ms")                   # phase-locked to page time
+    release.clear()
+    expect(page.locator(".msg.streaming")).to_have_count(0)
+    expect(page.locator(".activity")).to_have_count(0)                      # completion removes every indicator
+    expect(page.locator(".v-chart").first).to_be_visible()
+
+
+def test_vela_motion_is_static_under_reduced_motion_and_keeps_its_label(browser, streamed):
+    page = open_page(browser, streamed, reduced_motion="reduce")
+    try:
+        gate = streamed["provider_gate"]
+        say(page, "Explain a synthetic square.")
+        gate.arm()
+        approve(page)
+        assert gate.entered.wait(10)
+        line = page.locator(".activity")
+        expect(line).to_have_attribute("data-activity", "orbit")
+        expect(line).to_have_attribute("role", "status")
+        expect(line).to_contain_text("Waiting for")
+        assert line.locator(".orbit-spin").first.evaluate("n => getComputedStyle(n).animationName") == "none"
+        gate.release()
+        expect(page.locator(".msg.assistant .md")).to_contain_text("Complete")
+        assert page.errors == []
+    finally:
+        page.context.close()
