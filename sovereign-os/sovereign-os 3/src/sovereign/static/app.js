@@ -378,8 +378,9 @@ function turnView(chat,turn,isLast){
     const wrap=el("div","msg assistant streaming"),target=`${providerName(turn.provider)}${turn.model?" · "+turn.model:""}`;
     if(!turn.reply)wrap.append(pendingLine(`Waiting for ${target}…`,"waiting"));
     else{
-      wrap.append(renderTurn(turn));
-      wrap.append(receivingVisual(turn.reply)?activity("wave","Receiving a visual specification…","visual"):activity("orbit",`Streaming from ${target}`,"streaming"));
+      const open=openVisualAt(turn.reply);                  // an unfinished visual specification is not shown as raw JSON
+      wrap.append(renderTurn(turn,undefined,open<0?turn.reply:turn.reply.slice(0,open)));
+      wrap.append(open>=0?activity("wave","Receiving a visual specification…","visual"):activity("orbit",`Streaming from ${target}`,"streaming"));
     }
     wrap.append(button("Stop generation",()=>stopGeneration(chat,turn),"secondary"));return wrap;
   }
@@ -438,7 +439,7 @@ function activity(kind,text,state){
 }
 function pendingLine(text,state="pending"){return activity("orbit",text,state)}
 // True while the arriving reply holds a native visual specification that has opened but not yet closed.
-function receivingVisual(reply){const i=reply.lastIndexOf("```sovereign-ui");return i>=0&&(i===0||reply[i-1]==="\n")&&reply.indexOf("\n```",i+15)<0}
+function openVisualAt(reply){const i=reply.lastIndexOf("```sovereign-ui");return i>=0&&(i===0||reply[i-1]==="\n")&&reply.indexOf("\n```",i+15)<0?i:-1}
 function reviewCard(chat,turn){
   const plan=turn.plan,provider=providerName(turn.provider),ready=!!state.providers.find(p=>p.id===turn.provider)?.ready;
   const card=el("div","msg review");card.setAttribute("role","group");card.setAttribute("aria-label",`Review before sending to ${provider}`);
@@ -948,9 +949,9 @@ window.addEventListener('DOMContentLoaded',initModelRegistry);
 // Visual state belongs to an existing transient turn, never to a second store or outbound context.
 // Weak keys release controls when Forget, restore or conversation deletion removes the turn.
 const visualStates=new WeakMap();
-function renderTurn(turn,cite){
+function renderTurn(turn,cite,text=turn.reply){
  let states=visualStates.get(turn);if(!states){states=new Map();visualStates.set(turn,states);}
- return SovereignUI.mixed(turn.reply,cite,states);
+ return SovereignUI.mixed(text,cite,states);
 }
 function fixtureView(turn){
  const wrap=el('div','msg assistant fixture');

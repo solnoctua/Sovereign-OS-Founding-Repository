@@ -239,6 +239,10 @@ def test_vela_orbit_and_wave_reflect_observable_streaming_states(stream_page, st
     release.set()
     expect(status).to_have_attribute("data-activity", "wave")              # a visual specification is arriving
     expect(status).to_contain_text("Receiving a visual specification")
+    streaming = page.locator(".msg.streaming")
+    expect(streaming).to_contain_text("Intro text.")                       # text before the specification stays
+    expect(streaming).not_to_contain_text("sovereign.ui.v1")                # the unfinished JSON is never shown raw
+    expect(streaming).not_to_contain_text("sovereign-ui")
     assert first.startswith("-") and first.endswith("ms")                   # phase-locked to page time
     release.clear()
     expect(page.locator(".msg.streaming")).to_have_count(0)

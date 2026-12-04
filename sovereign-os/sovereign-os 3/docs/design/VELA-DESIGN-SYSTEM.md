@@ -89,7 +89,10 @@ would need a server-side preference and a decision about where it lives. That is
 - Wave is three sinusoids (primary, secondary, tertiary) over a dashed reference axis. It is 42×14px.
 - Both are built with SVG and `createElementNS`, with no HTML parsing and no dependency.
 - Both are phase-locked to page time, so the 100ms streaming redraw never restarts them.
-- Under `prefers-reduced-motion: reduce` both become static figures. Both carry `role="status"`.
+- Under `prefers-reduced-motion: reduce` both become static figures. Neither carries `role="status"`: the log is
+  rebuilt during streaming, and a live region there would repeat its announcement (second review, finding 7).
+- While Wave is shown, the unfinished specification is hidden; the text before it stays, and the visual appears when
+  its fence closes.
 - Neither shows invented reasoning steps or percentages. Both disappear on completion, failure or Stop.
 
 ## 5. Conversation usability fixes (founder findings)
@@ -102,6 +105,7 @@ would need a server-side preference and a decision about where it lives. That is
 | Composer collapsed with long text | Inherited `flex: 1` in the column layout | The textarea grows to 40% of the viewport, then scrolls inside itself |
 | Model selector far from Send | Provider and model selects sat in the header | Moved into the composer bar, next to Send (same element IDs and behaviour) |
 | Streaming tail not shown during a pause | The redraw was throttled without a trailing call | A trailing redraw at 110ms |
+| Raw visual JSON shown while streaming | The partial ` ```sovereign-ui ` block rendered as code | Hidden until the fence closes; Wave names what is arriving |
 
 **Persistence:** conversations, and therefore titles, live only in the open tab (ADR-0008). The sidebar's continuity
 panel states this, together with what does persist (approved claims) and what is never automatic (memory admission).
