@@ -1342,12 +1342,12 @@ def test_vela_long_pasted_input_is_kept_whole_and_refused_explicitly(page, serve
 
 
 def test_vela_a_long_message_is_sent_whole_and_the_card_says_what_selected_memory(page, server):
-    """ADR-0004 A1: a 3,000-character message is accepted and sent whole; only its first 2,000 select memory."""
+    """ADR-0004 A1: a 3,000-character message is accepted and sent whole; only its first and last 1,000 select memory."""
     text = "Where does Lantern store readings? " + "Background paragraph for the question. " * 76
     assert 2_000 < len(text) < 16_000
     say(page, text, "kimi")
     card = page.locator(".msg.review").last
-    expect(card.locator(".search-scope")).to_contain_text("first 2,000 characters of this message")
+    expect(card.locator(".search-scope")).to_contain_text("first 1,000 and last 1,000 characters of this message")
     approve(page)
     expect(page.locator(".msg.assistant:not(.local)").last).to_contain_text("Reply 1 from kimi")
     assert text.strip() in server["calls"][-1]["messages"][-1]["content"]   # the whole message reached the provider

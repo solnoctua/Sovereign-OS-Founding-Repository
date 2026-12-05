@@ -56,7 +56,7 @@ Constitutional constraints:
   - `rank` is the 1-based position in the bundle.
 - **Budget:** candidates are admitted in rank order while the bundle holds at most **12 items** and **12,000 characters** of item content. A maximum-size 10,000-character record still fits.
   - Candidates that do not fit are excluded as `budget_exceeded`. Smaller later candidates may still be admitted.
-  - The question is not counted; it was at most 2,000 characters. Amendment A1 raises this to 16,000 characters and keeps retrieval on the first 2,000; see *Amendment A1*.
+  - The question is not counted; it was at most 2,000 characters. Amendment A1 raises this to 16,000 characters and keeps retrieval to 2,000 of them (the first and last 1,000); see *Amendment A1*.
 - **Duplicates:** the same text in the same role is included once. The others are excluded as `duplicate`, with `duplicate_of`. Each item appears once however many relationships reach it.
 
 ### Authority policy: MemoryClaim stays the source of truth
@@ -309,13 +309,15 @@ The Forget preview's lesson (ADR-0003) applied to disclosure: **the human approv
 - **Change:**
   - a message may be up to **16,000 code points** (`ContextPolicy.max_question_chars`). This equals ADR-0008's bound
     on an earlier message, so an accepted message can always be sent back as conversation history;
-  - retrieval and relevance read only the message's **first 2,000 code points**
-    (`ContextPolicy.retrieval_question_chars`, `context.retrieval_text`). This applies to the scorer, the match terms
-    and the bundle's `terms`. A longer message is sent whole to the selected provider, but its length cannot widen
+  - retrieval and relevance read at most **2,000 code points** of a message (`ContextPolicy.retrieval_question_chars`,
+    `context.retrieval_text`). A longer message is read as its **first 1,000 and last 1,000** code points (founder
+    decision 2026-12-05, replacing the first-2,000 prefix of 2026-12-04), so a question typed after a pasted document
+    is searched. A word cut by either edge is dropped, and the two parts are joined by a line break so no term spans
+    the gap. This applies to the scorer, the match terms and the bundle's `terms`. A longer message is sent whole to the selected provider, but its length cannot widen
     which vault items match. Without this bound, a pasted document would share a term with nearly every record, and
     the relevance rule (context minimisation) would stop limiting cloud disclosure;
   - the token still binds the full message, and the disclosure preview shows the full message as sent;
-  - the review card says when only the start of a message selected memory.
+  - the review card says when only the start and end of a message selected memory.
 - **Unchanged:** the item and character budgets, sensitivity rules, approval, re-compilation and the conversation
   history budget (32,000 code points, after which older messages are omitted and reported).
 - **Consequences:**

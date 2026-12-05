@@ -370,19 +370,28 @@ def test_bundle_contract_shape(client, acceptance):
     assert len(plan["context_token"]) == 64 and int(plan["context_token"], 16) >= 0
 
 
-def test_long_message_retrieval_reads_only_its_first_2000_characters(client):
-    """ADR-0004 A1: a message may be 16,000 code points, but only its first 2,000 select memory."""
+def test_long_message_retrieval_reads_its_first_and_last_1000_characters(client):
+    """ADR-0004 A1: a message may be 16,000 code points; only its first and last 1,000 select memory."""
     record = note(client, "The zanzibar lighthouse keeps its logbook in the tower.")
     filler = "ordinary " * 240                                   # 2,160 characters, one term
-    late = compile_(client, filler + "zanzibar lighthouse?")
-    assert record["id"] not in included(late) + [x["id"] for x in late["excluded"]]   # never a candidate
-    assert "zanzibar" not in late["retrieval"]["terms"]
+    middle = compile_(client, filler + "zanzibar lighthouse " + filler)
+    assert record["id"] not in included(middle) + [x["id"] for x in middle["excluded"]]   # never a candidate
+    assert "zanzibar" not in middle["retrieval"]["terms"]
+    late = compile_(client, filler + "zanzibar lighthouse?")      # a question typed after a long paste is searched
+    assert record["id"] in included(late)
     early = compile_(client, "zanzibar lighthouse? " + filler)
     assert record["id"] in included(early)
     assert late["policy_version"] == context.POLICY_VERSION == "sovereign.context.v0"   # v1 is reserved for D15
+    # A word cut by either edge is dropped, never shortened into another term.
+    word = "lighthousezanzibar"
+    head_cut = "ordinary " * 110 + word + " ordinary" * 300           # the head edge falls inside `word`
+    tail_cut = "ordinary " * 300 + word + " ordinary" * 110           # the tail edge falls inside `word`
+    for text in (head_cut, tail_cut):
+        terms = context.terms_of(context.retrieval_text(text))
+        assert terms == ("ordinary",), terms
     short = "zanzibar " * 200 + "lighthouse"                     # at or under 2,000: the whole message is read
     assert context.retrieval_text(short) == short
-    assert context.retrieval_text("é" * 2001) == "é" * 2000     # counted in code points
+    assert context.retrieval_text("é" * 2000) == "é" * 2000     # the bound counts code points, not bytes
 
 
 def test_message_bound_is_16000_code_points_and_published(client):

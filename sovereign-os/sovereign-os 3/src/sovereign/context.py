@@ -591,9 +591,23 @@ def _conversation_summary(policy: ConversationPolicy, provider: str, cloud: bool
 
 
 def retrieval_text(question: str, policy: ContextPolicy = POLICY) -> str:
-    """The part of a message that drives retrieval and relevance: its first `retrieval_question_chars` code points.
-    A long message is sent whole, but its length never widens which vault items can match (ADR-0004 A1)."""
-    return question[:policy.retrieval_question_chars]
+    """The part of a message that drives retrieval and relevance (ADR-0004 A1, founder decision 2026-12-05).
+
+    A message of at most `retrieval_question_chars` code points is read whole, so it is byte-identical to v0. A longer
+    one is read as its first half-budget and its last half-budget, so a question typed after a pasted document is
+    searched, while the length of the message still cannot widen which vault items match. A word cut by either edge
+    is dropped, never shortened into a different term, and the two parts are joined by a line break so no term spans
+    the gap."""
+    limit = policy.retrieval_question_chars
+    if len(question) <= limit:
+        return question
+    half = limit // 2
+    head, tail = question[:half], question[-half:]
+    if _WORD.fullmatch(question[half - 1:half + 1]):            # the head ends inside a word
+        head = re.sub(r"\w+\Z", "", head)
+    if _WORD.fullmatch(question[-half - 1:len(question) - half + 1]):   # the tail starts inside a word
+        tail = re.sub(r"\A\w+", "", tail)
+    return head + "\n" + tail
 
 
 def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ...], facts: dict,

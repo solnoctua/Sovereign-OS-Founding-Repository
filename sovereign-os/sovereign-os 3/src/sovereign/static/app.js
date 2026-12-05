@@ -459,7 +459,8 @@ function openVisualAt(reply){const i=reply.lastIndexOf("```sovereign-ui");return
 // message was matched against memory.
 function searchedPart(message){
   const n=state.conversation.retrieval_question_chars;
-  return [...(message||"")].length>n?`Memory was searched using the first ${n.toLocaleString("en-US")} characters of this message; the rest is sent but does not select memory. To include a specific record, pin it in Memory.`:"";
+  const h=(n/2).toLocaleString("en-US");
+  return [...(message||"")].length>n?`Memory was searched using the first ${h} and last ${h} characters of this message; the middle is sent but does not select memory. To include a specific record, pin it in Memory.`:"";
 }
 function reviewCard(chat,turn){
   const plan=turn.plan,provider=providerName(turn.provider),ready=!!state.providers.find(p=>p.id===turn.provider)?.ready;
