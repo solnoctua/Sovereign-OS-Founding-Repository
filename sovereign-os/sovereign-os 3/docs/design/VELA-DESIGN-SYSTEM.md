@@ -57,9 +57,11 @@ and model dialogs follow the theme without separate styling for each provider.
 
 Blue Hour replaces Pacific (2.7:1 on its canvas) with Sea Mist for the comparison series.
 
-**Theme persistence:** the theme follows the system appearance. A manual switch lasts for the open tab only. The
-interface may not use browser storage (ADR-0008 §6, enforced by `test_policy_invariants.py`), so a remembered theme
-would need a server-side preference and a decision about where it lives. That is a proposal, not implemented.
+**Theme persistence (founder decision 2026-12-04):** the theme follows the system appearance until you choose one.
+An explicit choice is remembered on this computer by the local server, in `ui-preferences.json` beside the vault
+(owner-only, validated, `{"theme": "system" | "light" | "dark"}` and nothing else). The interface still uses no
+browser storage (ADR-0008 §6, enforced by `test_policy_invariants.py`). The saved theme is applied once status
+loads, so a page can briefly show the system theme first.
 
 ## 3. Typography and layout
 
@@ -101,7 +103,7 @@ would need a server-side preference and a decision about where it lives. That is
 | --- | --- | --- |
 | Titles cannot be changed | Titles were always derived from the first message (F-6) | Rename button, double-click or F2. Enter saves, Esc cancels, an empty title restores the automatic one, and a title over 120 characters is refused with a reason. A manual title is user text held in the tab like the conversation; it is never derived from or sent with messages, and later turns never overwrite it |
 | Cannot scroll up while generating | Every redraw (every 100ms during streaming) forced `scrollTop = scrollHeight`, plus `scroll-behavior: smooth` | Follow output only while the reader is at the bottom. Redraws keep the reader's position. A **↓ Latest** button returns to the bottom and resumes following |
-| Pasted text silently cut | `<textarea maxlength="2000">` truncates on paste | Removed. The server publishes `max_question_chars`; the browser counts against it, refuses an over-long message with an explanation, keeps the text and suggests the Memory text-source route (10,000 characters per record) |
+| Pasted text silently cut | `<textarea maxlength="2000">` truncates on paste | Removed. The server publishes `max_question_chars`; the browser counts against it, refuses an over-long message with an explanation, keeps the text and suggests the Memory text-source route (10,000 characters per record). Since decision 1 the bound is 16,000 |
 | Composer collapsed with long text | Inherited `flex: 1` in the column layout | The textarea grows to 40% of the viewport, then scrolls inside itself |
 | Model selector far from Send | Provider and model selects sat in the header | Moved into the composer bar, next to Send (same element IDs and behaviour) |
 | Streaming tail not shown during a pause | The redraw was throttled without a trailing call | A trailing redraw at 110ms |
@@ -110,20 +112,29 @@ would need a server-side preference and a decision about where it lives. That is
 **Persistence:** conversations, and therefore titles, live only in the open tab (ADR-0008). The sidebar's continuity
 panel states this, together with what does persist (approved claims) and what is never automatic (memory admission).
 
-## 6. Open founder decisions
+## 6. Founder decisions (2026-12-04)
 
-1. **Message length above 2,000 characters.** ADR-0004 fixes the question at 2,000 characters as a versioned policy
-   constant, and the question drives retrieval scoring (`context.scorer`). A much longer question changes relevance
-   and disclosure. Options:
-   - (a) keep 2,000 and use the Memory text-source route (current);
-   - (b) raise the bound for the model while scoring retrieval on a bounded prefix, which needs an ADR-0004 amendment
-     and a new `policy_version` (Tier 2);
-   - (c) a separate reviewed "attach document to this message" path with its own disclosure preview.
-2. **Model-facing identity.** Decide whether `identity.py` should introduce the application to models as VELA. If so,
-   it becomes `identity.v2`, a Tier 2 context change.
-3. **Theme persistence.** Decide whether a server-side, non-personal UI preference store is acceptable.
-4. **Builder workspace.** No Builder ledger or runtime is exposed to this application. A real workspace needs a
-   reviewed, read-only ledger endpoint first. Until then, navigation shows Builder as *not connected*.
+| # | Question | Decision | Implementation |
+| --- | --- | --- | --- |
+| 1 | Messages above 2,000 characters | **Raise the limit** | 16,000 code points per message (ADR-0004 Amendment A1), equal to the bound on an earlier message. Memory search reads only the first 2,000, so a long paste cannot widen what is retrieved or disclosed. The review card says so. The context policy stays `v0` because shorter inputs are byte-identical; `v1` stays reserved for D15 |
+| 2 | Model-facing identity (`identity.py` still says "You are Sovereign") | **Not changed.** The founder asked whether it matters | It matters only when a model talks about itself: asked its name, it says Sovereign while the window says VELA. Changing it is a small, reversible `identity.v2` (Tier 2, independent review) and awaits an explicit yes |
+| 3 | Theme persistence | **Accepted** | Server-side preference file, §2 |
+| 4 | Builder | **Approved: read-only ledger view** | `GET /api/builder` and the Builder page. Below this table |
+| 5 | Manual titles and Forget | **Keep clearing.** Clearing any message, by Forget or by Remove, clears a manual title; you can rename again | Unchanged rule, also applied to Remove |
+| — | Deleting a single message | "Should probably be able to delete a message, but not the whole conversation" (low priority) | Each finished exchange has **Remove**, with a confirmation; the rest of the conversation stays |
+
+**Builder view.**
+- The server reads the ledger named by `SOVEREIGN_BUILDER_LEDGER`. The launcher sets this to
+  `builder/ledger.sqlite3` in the state folder. A request can never supply the path.
+- The ledger is opened `mode=ro` after its table signature is checked. Nothing is created, and the vault or any
+  other database is refused.
+- The view shows tasks (objective, phase, attempts, founder holds, unaccepted dependencies, candidate), plus the kinds
+  and times of the latest 50 evidence events.
+- It never returns lease tokens, workspace or repository paths, acceptance text or event bodies.
+- It has no buttons. Merge is never authorized there.
+- With no ledger, the page says so and shows nothing invented.
+- Reading a WAL-mode ledger can leave SQLite's standard `-wal` and `-shm` files beside it.
+- A ledger is created only by the operator's own Builder tooling (`python -m sovereign_builder --state …`).
 
 ## 7. Work-package ledger (this branch)
 
@@ -132,7 +143,12 @@ panel states this, together with what does persist (approved claims) and what is
 | `0213524` | WP-01 | title editing, scroll follow, composer limits and selector placement |
 | `400b9e0` | WP-02 | identity, tokens, themes, typography, geometry, atmosphere, continuity panel |
 | `2443ba5` | WP-03 | Orbit, Wave, streaming tail redraw |
-| `3ec615f` | WP-01/05 | composer growth fix; Builder shown as not connected |
+| `3ec615f` | WP-01/05 | composer growth fix; Builder shown as not connected (superseded by `cd4d8c7`) |
+| `b6ad36d` | WP-03 | unfinished visual specification hidden while it streams |
+| `20ca695` | decision 1 | 16,000-character messages; retrieval on the first 2,000 (ADR-0004 A1) |
+| `cd4d8c7` | WP-05, decision 4 | read-only Builder ledger view |
+| `4ef21be` | decision 3 | theme remembered by the local server |
+| `eb4c690` | — | Remove one exchange |
 | `34fb0ed`, then the recheck commit | review | second-review fixes and recheck fixes, listed below |
 
 ### Second review (same model, fresh session; **not** the independent audit DEVELOPMENT.md requires for Tier 2)
@@ -159,8 +175,8 @@ The reviewer drove the live preview and the code. Its nine findings and the resp
 9. **Fixed.** Wave now requires the fence at a line start. Rename is hidden with no conversation. The provider select
    is wider. The stale draw timer was already guarded by `current()` and the `sending` status.
 
-Not started: WP-04 beyond token adoption (chart internals, legends, axis units), WP-05 Builder workspace (blocked on
-decision 4), and font bundling.
+Not started: WP-04 beyond token adoption (chart internals, legends, axis units), WP-05 Builder actions beyond the read-only view (they need the
+ADR-0009 decisions on runtime, containment and budgets), and font bundling.
 
 Recheck at `34fb0ed`: seven findings resolved and two partial (1 and 7, both fixed since). It raised three new nits,
 all fixed:
