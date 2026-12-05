@@ -572,10 +572,49 @@ function updateComposer(){
 }
 function autosize(){const t=$("message");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,Math.max(220,Math.round(window.innerHeight*0.4)))+"px"}
 function showView(view){
-  $("chat-view").hidden=view!=="chat";$("memory-view").hidden=view!=="memory";
+  $("chat-view").hidden=view!=="chat";$("memory-view").hidden=view!=="memory";$("builder-view").hidden=view!=="builder";
   for(const n of document.querySelectorAll("[data-view]"))n.classList.toggle("active",n.dataset.view===view);
   closeSidebar();
   if(view==="memory")refresh().catch(e=>setStatus(e.message,true));   // always show the vault as it is now
+  if(view==="builder")drawBuilder();
+}
+// --- Builder: a read-only view of the Builder ledger (founder decision 2026-12-04) ---------------------------------
+// Everything shown comes from /api/builder, which reads the ledger the server is configured with. Nothing here acts.
+function when(seconds){return seconds?new Date(seconds*1000).toLocaleString("en-GB",{dateStyle:"medium",timeStyle:"short"}):"—"}
+async function drawBuilder(){
+  const body=$("builder-body");body.replaceChildren(el("p","micro","Reading the Builder ledger…"));
+  let data;try{data=await api("/api/builder")}catch(e){body.replaceChildren(el("p","warn",`The Builder view could not be loaded: ${e.message}`));return}
+  if(!data.available){
+    const panel=el("div","panel builder-empty");
+    panel.append(el("h2","",data.configured?"No ledger to show":"Not configured"),el("p","",data.reason),
+      el("p","micro","Builder runs from its own reviewed command-line tooling. When the operator creates a ledger at builder/ledger.sqlite3 in VELA's state folder, its tasks and evidence appear here. Nothing is shown until then; VELA never invents Builder activity."));
+    body.replaceChildren(panel);return;
+  }
+  const out=[];
+  const head=el("p","micro builder-summary",`${data.tasks.length} task${s(data.tasks.length)} · ${data.event_count} evidence event${s(data.event_count)} · read-only · merge never authorized here`);
+  out.push(head);
+  if(!data.tasks.length)out.push(el("p","empty","The ledger holds no tasks yet."));
+  else{
+    const table=el("table","builder-table"),thead=el("thead"),hr=el("tr");
+    for(const h of ["Task","Objective","Phase","Attempts","Waiting on","Candidate"])hr.append(el("th","",h));
+    thead.append(hr);const tbody=el("tbody");
+    for(const t of data.tasks){
+      const row=el("tr");
+      const waits=[...(t.hold?[`founder decision: ${t.hold}`]:[]),...t.waiting_on];
+      row.append(el("td","mono",t.id),el("td","",t.objective||"—"),el("td","mono phase",t.phase),
+        el("td","mono",`${t.attempts} / ${t.max_attempts??"—"}`),el("td","",waits.length?waits.join(", "):"—"),
+        el("td","mono",t.candidate?String(t.candidate).slice(0,12):"—"));
+      tbody.append(row);
+    }
+    table.append(thead,tbody);const wrap=el("div","table-wrap");wrap.append(table);out.push(wrap);
+  }
+  if(data.events.length){
+    out.push(el("h2","builder-events-title",`Latest evidence events (${Math.min(data.events.length,data.event_count)} of ${data.event_count})`));
+    const list=el("ol","builder-events");
+    for(const e of data.events){const li=el("li");li.append(el("span","mono",when(e.at)),el("span","mono",e.task||"—"),el("span","",e.kind.replaceAll("_"," ")));list.append(li)}
+    out.push(list);
+  }
+  body.replaceChildren(...out);
 }
 function closeSidebar(){$("shell").classList.remove("sidebar-open")}
 

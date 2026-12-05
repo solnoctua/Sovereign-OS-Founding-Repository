@@ -1489,3 +1489,32 @@ def test_vela_an_open_title_editor_never_renames_another_conversation(page, serv
     expect(page.locator("#chat-title")).to_have_text("New conversation")
     expect(page.locator(".chat-list")).to_contain_text("Lantern storage")
     assert server["calls"] == []
+
+
+def test_vela_builder_view_is_read_only_and_honest_about_a_missing_ledger(page, server, tmp_path, monkeypatch):
+    from sovereign import builder_view
+    from sovereign_builder.ledger import Ledger
+    monkeypatch.delenv(builder_view.ENV, raising=False)
+    page.get_by_role("button", name="Builder read-only").click()
+    view = page.locator("#builder-view")
+    expect(view).to_be_visible()
+    expect(view).to_contain_text("Not configured")
+    expect(view).to_contain_text("never invents Builder activity")
+    expect(view.locator("table")).to_have_count(0)
+    path = tmp_path / "ledger.sqlite3"
+    ledger = Ledger(path)
+    ledger.intake([{"id": "T1", "objective": "Synthetic bounded task", "repo": "/synthetic/repo", "baseline": "a" * 40,
+                    "write_scopes": ["t1.py"], "locks": [], "dependencies": [], "max_attempts": 2, "max_seconds": 60,
+                    "lease_seconds": 30, "acceptance": "Synthetic", "protected_paths": [], "skills": [], "hold": None}],
+                  "synthetic approval")
+    ledger.close()
+    monkeypatch.setenv(builder_view.ENV, str(path))
+    page.get_by_role("button", name="Memory").click()
+    page.get_by_role("button", name="Builder read-only").click()
+    expect(view.locator("tbody tr")).to_have_count(1)
+    expect(view.locator("tbody")).to_contain_text("Synthetic bounded task")
+    expect(view.locator("tbody")).to_contain_text("READY")
+    expect(view).to_contain_text("merge never authorized here")
+    expect(view.locator(".builder-events li")).to_have_count(1)
+    expect(view.get_by_role("button")).to_have_count(0)                     # nothing in the view can act
+    assert page.errors == []

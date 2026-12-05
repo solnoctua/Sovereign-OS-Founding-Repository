@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import context, provenance, providers, store
+from . import builder_view, context, provenance, providers, store
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
 
@@ -218,6 +218,11 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                  "retrieval_question_chars": context.POLICY.retrieval_question_chars,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
+
+    @app.get("/api/builder")
+    def builder_ledger():
+        # Read-only (founder decision 2026-12-04): no Builder action exists in this application.
+        return builder_view.read(vault.path)
 
     @app.get("/api/health")
     def health():

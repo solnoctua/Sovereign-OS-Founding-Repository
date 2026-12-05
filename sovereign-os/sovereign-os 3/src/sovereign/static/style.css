@@ -536,9 +536,7 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 .wave-line.tertiary{stroke:var(--motion-tertiary);opacity:.8}
 @keyframes vela-wave{to{transform:translateX(calc(var(--period) * -1px))}}
 @media (prefers-reduced-motion:reduce){.motion *{animation:none!important}}
-.nav.unavailable{cursor:default;color:var(--text-secondary)}
-.nav.unavailable:hover{background:transparent;color:var(--text-secondary)}
-.nav.unavailable em{margin-left:auto;font:normal 10px var(--font-mono);letter-spacing:.04em;border:1px solid var(--border-default);border-radius:var(--radius-sm);padding:1px 5px}
+.nav em{margin-left:auto;font:normal 10px var(--font-mono);letter-spacing:.04em;border:1px solid var(--border-default);border-radius:var(--radius-sm);padding:1px 5px}
 /* In the column composer the textarea's own height (autosize, up to 40% of the viewport) must govern. */
 .composer-box textarea{flex:none}
 /* Review fixes: Stop in the composer, wider provider select, phone composer bar */
@@ -550,3 +548,21 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
   #provider{max-width:96px}.model-picker select#model{max-width:112px}
   .composer-limit{white-space:nowrap}
 }
+
+/* Builder: read-only ledger view. Operational surface: no atmosphere, borders not shadows, tabular figures. */
+.builder-view{height:100vh;overflow:auto;background:var(--surface-canvas)}
+.builder-intro{margin-bottom:var(--space-6)}
+.builder-intro h1{font-family:var(--font-editorial);font-weight:400;font-size:clamp(30px,3.4vw,44px);letter-spacing:-.015em;margin:12px 0 10px}
+.builder-empty{max-width:var(--reading-width)}
+.builder-empty h2{font-size:var(--text-lg);margin:0 0 var(--space-2)}
+.builder-view .table-wrap{overflow-x:auto;border:1px solid var(--border-default);border-radius:var(--radius-md)}
+.builder-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.builder-table th{text-align:left;font:500 11px var(--font-mono);letter-spacing:.04em;text-transform:uppercase;color:var(--text-secondary);background:var(--surface-panel)}
+.builder-table th,.builder-table td{padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--border-default);vertical-align:top}
+.builder-table tr:last-child td{border-bottom:0}
+.builder-view .mono{font-family:var(--font-mono);font-size:12px}
+.builder-table .phase{color:var(--accent-text)}
+.builder-events-title{font-size:var(--text-md);margin:var(--space-6) 0 var(--space-2)}
+.builder-events{list-style:none;margin:0;padding:0;border-top:1px solid var(--border-default)}
+.builder-events li{display:grid;grid-template-columns:minmax(150px,auto) minmax(80px,auto) 1fr;gap:var(--space-3);padding:var(--space-2) 0;border-bottom:1px solid var(--border-default);font-size:13px}
+@media (max-width:600px){.builder-events li{grid-template-columns:1fr}}

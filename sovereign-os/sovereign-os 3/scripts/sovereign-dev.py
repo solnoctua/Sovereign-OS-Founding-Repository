@@ -145,6 +145,9 @@ def child_environment(state: Path, prompt_keys: str, env_keys: str, build_id: st
             raise LaunchError("A selected API key is missing or invalid; no credential values were printed.")
         env[name] = key
     env["SOVEREIGN_DB_PATH"] = str(state / "NON-SENSITIVE-DEVELOPMENT.sqlite3")
+    # Read-only Builder view (VELA, founder decision 2026-12-04). The application only reads this path; the operator
+    # creates the ledger with `python -m sovereign_builder --state <this path> ...`. Absent, the view says so.
+    env["SOVEREIGN_BUILDER_LEDGER"] = str(state / "builder" / "ledger.sqlite3")
     env["SOVEREIGN_BUILD_ID"] = build_id
     return env
 
