@@ -368,3 +368,27 @@ def test_bundle_contract_shape(client, acceptance):
                                         "sensitivity", "relevance", "rank"}
     assert set(plan["excluded"][0]) >= {"id", "type", "reason", "reasons", "relevance"}
     assert len(plan["context_token"]) == 64 and int(plan["context_token"], 16) >= 0
+
+
+def test_long_message_retrieval_reads_only_its_first_2000_characters(client):
+    """ADR-0004 A1: a message may be 16,000 code points, but only its first 2,000 select memory."""
+    record = note(client, "The zanzibar lighthouse keeps its logbook in the tower.")
+    filler = "ordinary " * 240                                   # 2,160 characters, one term
+    late = compile_(client, filler + "zanzibar lighthouse?")
+    assert record["id"] not in included(late) + [x["id"] for x in late["excluded"]]   # never a candidate
+    assert "zanzibar" not in late["retrieval"]["terms"]
+    early = compile_(client, "zanzibar lighthouse? " + filler)
+    assert record["id"] in included(early)
+    assert late["policy_version"] == context.POLICY_VERSION == "sovereign.context.v0"   # v1 is reserved for D15
+    short = "zanzibar " * 200 + "lighthouse"                     # at or under 2,000: the whole message is read
+    assert context.retrieval_text(short) == short
+    assert context.retrieval_text("é" * 2001) == "é" * 2000     # counted in code points
+
+
+def test_message_bound_is_16000_code_points_and_published(client):
+    assert compile_(client, "x" * 16_000)                        # the bound itself is accepted
+    over = client.post("/api/context/compile", json={"question": "x" * 16_001, "provider": "local"})
+    assert over.status_code == 422 and "x" * 50 not in over.text  # refused without echoing the text
+    bounds = client.get("/api/status").json()["conversation"]
+    assert bounds["max_question_chars"] == bounds["max_message_chars"] == 16_000
+    assert bounds["retrieval_question_chars"] == 2_000

@@ -5,7 +5,7 @@
 const $=id=>document.getElementById(id);
 const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers:[],editId:null,
   chats:[],activeId:null,query:"",forgotten:new Set(),
-  conversation:{max_message_chars:16000,max_request_messages:64,max_question_chars:2000}};
+  conversation:{max_message_chars:16000,max_request_messages:64,max_question_chars:16000,retrieval_question_chars:2000}};
 const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference"};
 const providerName=id=>PROVIDER_NAME[id]||id;
 const s=n=>n===1?"":"s";
@@ -440,6 +440,12 @@ function activity(kind,text,state){
 function pendingLine(text,state="pending"){return activity("orbit",text,state)}
 // True while the arriving reply holds a native visual specification that has opened but not yet closed.
 function openVisualAt(reply){const i=reply.lastIndexOf("```sovereign-ui");return i>=0&&(i===0||reply[i-1]==="\n")&&reply.indexOf("\n```",i+15)<0?i:-1}
+// Retrieval reads only the start of a long message (ADR-0004 A1), so the card says so rather than implying the whole
+// message was matched against memory.
+function searchedPart(message){
+  const n=state.conversation.retrieval_question_chars;
+  return [...(message||"")].length>n?`Memory was searched using the first ${n.toLocaleString("en-US")} characters of this message; the rest is sent but does not select memory. To include a specific record, pin it in Memory.`:"";
+}
 function reviewCard(chat,turn){
   const plan=turn.plan,provider=providerName(turn.provider),ready=!!state.providers.find(p=>p.id===turn.provider)?.ready;
   const card=el("div","msg review");card.setAttribute("role","group");card.setAttribute("aria-label",`Review before sending to ${provider}`);
@@ -455,6 +461,7 @@ function reviewCard(chat,turn){
     if(conv.sent_messages)parts.push(`${conv.sent_messages} earlier message${s(conv.sent_messages)} of this conversation`);
     parts.push(plan.included.length?`${plan.included.length} item${s(plan.included.length)} from your memory (${memory} approved memory, ${evidence} evidence; all ${plan.disclosure.outbound_sensitivities.join(", ")})`:"no item from your memory for this message");
     card.append(el("p","review-summary",`Leaves this device: ${listJoin(parts)}.`));
+    if(searchedPart(turn.message))card.append(el("p","micro search-scope",searchedPart(turn.message)));
     // Admission is not redisclosure: earlier messages can repeat what memory said in an earlier turn (ADR-0008 §6.4).
     if(conv.sent_messages)card.append(el("p","micro","Earlier messages are sent as written and can repeat what your memory said in an earlier turn; the exact payload below shows them."));
     for(const c of conv.carryover)card.append(el("p","warn",`Includes ${c.replies} earlier ${c.replies===1?"reply":"replies"} written by ${providerName(c.from)}: approving sends ${c.replies===1?"it":"them"} to ${provider}.`));
@@ -507,6 +514,7 @@ function localView(chat,turn,isLast){
   const wrap=el("div","msg assistant local");const ctx=turn.context;
   wrap.append(el("p","local-head","From your vault: no model was called and nothing left this device."));
   if(!ctx){wrap.append(el("p","micro","The details of this search were removed from this tab."));return wrap}
+  if(searchedPart(turn.message))wrap.append(el("p","micro search-scope",searchedPart(turn.message)));
   const memory=ctx.included.filter(x=>x.role==="approved_memory"),evidence=ctx.included.filter(x=>x.role==="evidence");
   if(!ctx.included.length)wrap.append(el("p","empty","No eligible record matched this message's words. A record phrased differently, or one that cannot be used here, can still exist: try other words, or pin records in Memory."));
   if(memory.length){wrap.append(el("div","source-label",`APPROVED MEMORY (${memory.length})`));for(const x of memory)wrap.append(itemNode(x))}

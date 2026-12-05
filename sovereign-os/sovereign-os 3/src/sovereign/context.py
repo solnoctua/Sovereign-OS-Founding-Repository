@@ -56,11 +56,15 @@ class PinnedSourceForgotten(ValueError):
 
 @dataclass(frozen=True)
 class ContextPolicy:
-    """The V0 compilation policy. Changing any value must change `version` (and so every token)."""
+    """The V0 compilation policy. Changing any value must change `version` (and so every token).
+    ADR-0004 A1 added the two message bounds within v0: they govern only messages longer than 2,000 code points, which
+    were refused before, so no existing token changes meaning. From now on they follow the rule above."""
     version: str = POLICY_VERSION
     max_items: int = 12            # items included in one bundle
     max_chars: int = 12_000        # characters of included content; one maximum-size record still fits
     retrieval_limit: int = 50      # lexical candidates considered per kind (records, claims)
+    max_question_chars: int = 16_000   # code points in one message; equal to ConversationPolicy.max_message_chars
+    retrieval_question_chars: int = 2_000   # leading code points whose terms drive retrieval and relevance (A1)
     cloud_sensitivities: frozenset[str] = frozenset({"private"})   # what may leave the device
 
 
@@ -586,6 +590,12 @@ def _conversation_summary(policy: ConversationPolicy, provider: str, cloud: bool
                           if writer != provider]}
 
 
+def retrieval_text(question: str, policy: ContextPolicy = POLICY) -> str:
+    """The part of a message that drives retrieval and relevance: its first `retrieval_question_chars` code points.
+    A long message is sent whole, but its length never widens which vault items can match (ADR-0004 A1)."""
+    return question[:policy.retrieval_question_chars]
+
+
 def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ...], facts: dict,
                  policy: ContextPolicy = POLICY, conversation=None,
                  conversation_policy: ConversationPolicy = CONVERSATION) -> ContextBundle:
@@ -646,7 +656,7 @@ def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ..
                  "fingerprint": state["fingerprint"]}
     token = _token(policy, question, provider, boundary, pinned, included, excluded, blocked,
                    list(messages) if messages else None, retrieval, binding)
-    return ContextBundle(policy, question, provider, boundary, terms_of(question), tuple(pinned), tuple(included),
+    return ContextBundle(policy, question, provider, boundary, terms_of(retrieval_text(question, policy)), tuple(pinned), tuple(included),
                          tuple(excluded), blocked, retrieval, messages, token, summary)
 
 
@@ -658,7 +668,7 @@ def compile_context(vault, question: str, provider: str, pinned: list[str],
         conversation_history(conversation)          # refuse a malformed history before reading the vault
     if len(set(pinned)) != len(pinned):
         raise ValueError("Duplicate record ids.")
-    facts = vault.context_candidates(scorer(question), list(pinned), policy.retrieval_limit)
+    facts = vault.context_candidates(scorer(retrieval_text(question, policy)), list(pinned), policy.retrieval_limit)
     for pin in facts["pinned"]:
         if pin["kind"] == "forgotten":
             raise PinnedSourceForgotten(f"Selected source was forgotten: {pin['id']}")

@@ -93,9 +93,11 @@ class ConversationIn(BaseModel):
     history: list[HistoryMessage] = Field(default_factory=list, max_length=context.CONVERSATION.max_request_messages)
 
 
-# Characters in one new message. Published by /api/status so the browser validates against the same bound and
-# never truncates: an over-long message is refused with its text kept (VELA WP-01).
-MAX_QUESTION_CHARS = 2000
+# Characters in one new message (ADR-0004 A1). Published by /api/status so the browser validates against the same
+# bound and never truncates: an over-long message is refused with its text kept (VELA WP-01). It equals the bound on
+# an earlier message, so a message that was accepted can always be sent back as conversation history.
+MAX_QUESTION_CHARS = context.POLICY.max_question_chars
+assert MAX_QUESTION_CHARS == context.CONVERSATION.max_message_chars
 
 
 class CompileIn(BaseModel):
@@ -213,6 +215,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 "conversation": {"policy_version": context.CONVERSATION.version,
                                  "max_message_chars": context.CONVERSATION.max_message_chars,
                                  "max_question_chars": MAX_QUESTION_CHARS,
+                                 "retrieval_question_chars": context.POLICY.retrieval_question_chars,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
 

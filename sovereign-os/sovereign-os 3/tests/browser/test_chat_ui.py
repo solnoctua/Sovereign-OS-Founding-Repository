@@ -1318,14 +1318,16 @@ def test_vela_conversation_title_can_be_renamed_by_keyboard_and_survives_new_tur
 
 
 def test_vela_long_pasted_input_is_kept_whole_and_refused_explicitly(page, server):
-    text = "Proof sketch. " * 600                              # 8,400 characters: above the published bound
+    bound = page.evaluate("fetch('/api/status').then(r => r.json()).then(s => s.conversation.max_question_chars)")
+    assert bound == 16_000
+    text = ("Proof sketch. " * (bound // 14 + 1))[:bound + 1]   # one character above the published bound
     page.focus("#message")
     page.keyboard.insert_text(text)                           # a paste goes through the same insertion path
     assert page.evaluate("document.getElementById('message').value.length") == len(text)
     assert page.locator("#message").get_attribute("maxlength") is None
     # the box grows with the text, up to 40% of the viewport, then scrolls inside itself
     assert page.evaluate("(t => t.clientHeight >= Math.min(220, innerHeight * 0.4) - 2 && t.scrollHeight > t.clientHeight)(document.getElementById('message'))")
-    expect(page.locator("#composer-limit")).to_contain_text("/ 2,000")
+    expect(page.locator("#composer-limit")).to_contain_text("/ 16,000")
     page.press("#message", "Enter")
     expect(page.locator("#composer-note")).to_contain_text("Nothing was sent and your text is kept")
     assert page.evaluate("document.getElementById('message').value.length") == len(text)
@@ -1337,6 +1339,24 @@ def test_vela_long_pasted_input_is_kept_whole_and_refused_explicitly(page, serve
     page.fill("#message", "Where does Lantern store readings?")
     expect(page.locator("#composer-note")).not_to_contain_text("Nothing was sent")
     assert server["calls"] == []
+
+
+def test_vela_a_long_message_is_sent_whole_and_the_card_says_what_selected_memory(page, server):
+    """ADR-0004 A1: a 3,000-character message is accepted and sent whole; only its first 2,000 select memory."""
+    text = "Where does Lantern store readings? " + "Background paragraph for the question. " * 76
+    assert 2_000 < len(text) < 16_000
+    say(page, text, "kimi")
+    card = page.locator(".msg.review").last
+    expect(card.locator(".search-scope")).to_contain_text("first 2,000 characters of this message")
+    approve(page)
+    expect(page.locator(".msg.assistant:not(.local)").last).to_contain_text("Reply 1 from kimi")
+    assert text.strip() in server["calls"][-1]["messages"][-1]["content"]   # the whole message reached the provider
+    say(page, "Lantern " * 300, "local")                            # local answers say the same, and call no model
+    expect(page.locator(".msg.local").last.locator(".search-scope")).to_be_visible()
+    say(page, "Where does Lantern store readings?", "local")       # short messages carry no note
+    expect(page.locator(".msg.local").last).to_be_visible()
+    expect(page.locator(".msg.local")).to_have_count(2)
+    expect(page.locator(".msg.local").last.locator(".search-scope")).to_have_count(0)
 
 
 def test_vela_reader_can_scroll_up_while_a_reply_is_pending_and_return_to_latest(page, server):
