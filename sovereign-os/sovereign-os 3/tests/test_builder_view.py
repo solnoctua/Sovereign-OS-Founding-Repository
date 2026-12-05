@@ -92,3 +92,11 @@ def test_endpoint_reads_only_server_configuration(tmp_path, monkeypatch):
     assert client.get("/api/builder", params={"path": str(tmp_path / "vault.db")}).json() == body   # no client path
     for method in ("post", "put", "delete"):
         assert getattr(client, method)("/api/builder").status_code >= 400                           # nothing acts
+
+
+def test_a_ledger_in_a_folder_with_spaces_is_read(tmp_path):
+    # The launcher's real path is ~/Library/Application Support/VELA Candidate/builder/ledger.sqlite3.
+    path = tmp_path / "Application Support" / "VELA Candidate" / "builder" / "ledger.sqlite3"
+    make_ledger(path)
+    out = builder_view.read(None, str(path))
+    assert out["available"] and [t["id"] for t in out["tasks"]] == ["A", "B", "C"]

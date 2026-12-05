@@ -292,7 +292,7 @@ function removeButton(chat,turn){
 }
 function removeExchange(chat,turn){
   if(pendingTurn(chat))return;
-  if(!confirm("Remove this message and its reply from the conversation? The rest stays. Copies already sent to a provider are outside VELA's control."))return;
+  if(!confirm("Remove this message and its reply from the conversation? The rest stays. Later replies that quoted it are kept and can still be sent as earlier messages. Copies already sent to a provider are outside VELA's control."))return;
   SovereignModels.clearTransient();
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);chat.customTitle=null;
   draw(chat);
@@ -930,12 +930,13 @@ async function init(){
  $("toggle-sidebar").addEventListener("click",e=>{e.stopPropagation();$("shell").classList.toggle("sidebar-open")});
  document.querySelector("main").addEventListener("click",closeSidebar);   // tapping outside the drawer closes it
  for(const nav of document.querySelectorAll("[data-view]"))nav.addEventListener("click",()=>showView(nav.dataset.view));
- $("save").addEventListener("click",async()=>{const content=$("note").value.trim();if(!content){setStatus("Write a note first.",true);return}$("save").disabled=true;try{await api("/api/memories",{method:"POST",body:JSON.stringify({content,sensitivity:$("sensitivity").value})});$("note").value="";$("search").value="";await refresh();setStatus("Source record saved locally. No model was contacted.")}catch(e){setStatus(e.message,true)}finally{$("save").disabled=false}});
+ $("save").addEventListener("click",async()=>{const content=$("note").value.trim();if(!content){setStatus("Write a note first.",true);return}
+   if(recordTooLong(content)){setStatus(recordTooLong(content),true);return}$("save").disabled=true;try{await api("/api/memories",{method:"POST",body:JSON.stringify({content,sensitivity:$("sensitivity").value})});$("note").value="";$("search").value="";await refresh();setStatus("Source record saved locally. No model was contacted.")}catch(e){setStatus(e.message,true)}finally{$("save").disabled=false}});
  $("more-claims").addEventListener("click",()=>loadOlderClaims().catch(e=>alert(e.message)));
  $("add-claim").addEventListener("click",async()=>{const text=$("claim-text").value.trim();const source_ids=selectedRecords().map(x=>x.id);if(!text||!source_ids.length){alert("Select at least one source record and write the claim.");return}try{await api("/api/claims",{method:"POST",body:JSON.stringify({text,source_ids})});$("claim-text").value="";await refreshClaims()}catch(e){alert(e.message)}});
  $("refresh").addEventListener("click",()=>refresh().catch(e=>alert(e.message)));
  $("search").addEventListener("keydown",e=>{if(e.key==="Enter")refresh().catch(err=>alert(err.message))});
- $("edit-form").addEventListener("submit",async e=>{e.preventDefault();try{const original=state.records.find(r=>r.id===state.editId);await api(`/api/memories/${encodeURIComponent(state.editId)}/correct`,{method:"POST",body:JSON.stringify({content:$("edit-text").value,sensitivity:original.sensitivity})});state.selected.delete(state.editId);$("edit-dialog").close();$("search").value="";await refresh();setStatus("Correction saved as new active revision.")}catch(err){alert(err.message)}});
+ $("edit-form").addEventListener("submit",async e=>{e.preventDefault();if(recordTooLong($("edit-text").value)){alert(recordTooLong($("edit-text").value));return}try{const original=state.records.find(r=>r.id===state.editId);await api(`/api/memories/${encodeURIComponent(state.editId)}/correct`,{method:"POST",body:JSON.stringify({content:$("edit-text").value,sensitivity:original.sensitivity})});state.selected.delete(state.editId);$("edit-dialog").close();$("search").value="";await refresh();setStatus("Correction saved as new active revision.")}catch(err){alert(err.message)}});
  $("cancel-edit").addEventListener("click",()=>$("edit-dialog").close());
  $("prov-close").addEventListener("click",()=>$("prov-dialog").close());
  $("prov-hops").addEventListener("change",()=>{if(state.provFocus)openProvenance(state.provFocus.kind,state.provFocus.id)});
@@ -992,6 +993,10 @@ function exportConversation(){
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
   const a=el("a");a.href=url;a.download="sovereign-conversation.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+// One source record holds at most 10,000 characters (store.MAX_CONTENT). The boxes never cut a paste: an over-long
+// text is refused with a reason and kept, as in the composer.
+const RECORD_MAX=10000;
+function recordTooLong(text){const n=[...text].length;return n>RECORD_MAX?`This text is ${n.toLocaleString("en-US")} characters; one record holds at most ${RECORD_MAX.toLocaleString("en-US")}. Nothing was saved and your text is kept. Split it into several records.`:""}
 async function loadTextAttachment(){
   const input=$("text-file"),file=input.files[0];if(!file)return;
   try{

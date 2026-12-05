@@ -1550,3 +1550,18 @@ def test_vela_one_exchange_can_be_removed_and_the_rest_of_the_conversation_stays
     page.locator(".msg.local").first.get_by_role("button", name="Remove this message and its reply").click()
     expect(page.locator(".msg.local")).to_have_count(2)
     assert server["calls"] == [] and page.errors == []
+
+
+def test_vela_memory_boxes_never_cut_a_paste(page, server):
+    page.get_by_role("button", name="Memory").click()
+    text = "Field note. " * 1000                                           # 12,000 characters: above one record
+    page.focus("#note")
+    page.keyboard.insert_text(text)
+    assert page.evaluate("document.getElementById('note').value.length") == len(text)
+    before = page.locator("#library").inner_text()
+    page.locator("#save").click()
+    expect(page.locator("#capture-status")).to_contain_text("one record holds at most 10,000")
+    expect(page.locator("#capture-status")).to_contain_text("your text is kept")
+    assert page.evaluate("document.getElementById('note').value.length") == len(text)
+    assert page.locator("#library").inner_text() == before                # nothing was saved
+    assert page.locator("#edit-text").get_attribute("maxlength") is None

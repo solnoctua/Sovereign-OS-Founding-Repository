@@ -88,7 +88,7 @@
             <section class="panel" id="capture">
               <div class="panel-header"><div><span class="eyebrow">01 / INPUT</span><h2>Capture a thought</h2></div><span class="muted-symbol">✎</span></div>
               <label for="note">Thought or observation</label>
-              <textarea id="note" maxlength="10000" rows="5" placeholder="Something you want your future self to remember..."></textarea>
+              <textarea id="note" rows="5" placeholder="Something you want your future self to remember..."></textarea>
               <div class="capture-footer"><label class="field-inline" for="sensitivity">Classification <select id="sensitivity"><option value="private">Private (local by default)</option><option value="sensitive">Sensitive (never sent to cloud in V0)</option></select></label><button id="save" class="primary" type="button">Save to vault <span>↗</span></button></div>
               <p id="capture-status" class="micro" aria-live="polite">Only original text is stored. No inference is automatically promoted as fact.</p>
             </section>
@@ -133,6 +133,6 @@
     <p id="reval-blocked" class="blocked" hidden></p>
     <p class="micro">Reconstruct: select the evidence in the library first; the new claim cites the selected records (or these surviving ones if none is selected) and starts as proposed.</p>
     <div class="dialog-footer"><button type="button" class="secondary" id="reval-cancel">Cancel</button><button type="button" class="secondary" id="reval-reconstruct">Reconstruct instead</button><button type="button" class="primary" id="reval-confirm" disabled>Confirm these sources support it</button></div></dialog>
-  <dialog id="edit-dialog"><form method="dialog" id="edit-form"><h2>Correct source record</h2><p>This creates a new active revision; the prior version remains local history until deletion.</p><textarea id="edit-text" rows="5" required maxlength="10000"></textarea><div class="dialog-footer"><button type="button" class="secondary" id="cancel-edit">Cancel</button><button type="submit" class="primary">Save correction</button></div></form></dialog>
+  <dialog id="edit-dialog"><form method="dialog" id="edit-form"><h2>Correct source record</h2><p>This creates a new active revision; the prior version remains local history until deletion.</p><textarea id="edit-text" rows="5" required></textarea><div class="dialog-footer"><button type="button" class="secondary" id="cancel-edit">Cancel</button><button type="submit" class="primary">Save correction</button></div></form></dialog>
 </body>
 </html>

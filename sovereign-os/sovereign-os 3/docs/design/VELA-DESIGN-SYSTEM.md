@@ -12,6 +12,16 @@ document and those files disagree, the code is authoritative and this document i
 records as preserved from the reviewed UI `b8d3ddc`, and adds `brand.js`. That earlier review therefore no longer covers
 these files. Their review status is the second review recorded in §7, and the independent audit is still pending.
 
+The founder decisions of 2026-12-04 (§6) widen that audit beyond the UI. It now also covers:
+- `context.py` and `app.py`: the message bound and retrieval prefix (ADR-0004 Amendment A1), `/api/builder` and
+  `/api/preferences`;
+- the new `builder_view.py`;
+- the reviewed launcher `scripts/sovereign-dev.py`, which now sets the Builder ledger path;
+- `model-selector.js` and `playground.html`;
+- ADR-0004 itself.
+
+None of this has had a second review yet.
+
 ## 1. Identity
 
 | Item | Decision | Status |
