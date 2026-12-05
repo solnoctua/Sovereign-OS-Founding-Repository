@@ -1528,3 +1528,25 @@ def test_vela_builder_view_is_read_only_and_honest_about_a_missing_ledger(page, 
     expect(view.locator(".builder-events li")).to_have_count(1)
     expect(view.get_by_role("button")).to_have_count(0)                     # nothing in the view can act
     assert page.errors == []
+
+
+def test_vela_one_exchange_can_be_removed_and_the_rest_of_the_conversation_stays(page, server):
+    for i in range(3):
+        say(page, f"Where does Lantern store readings? number {i}", "local")
+        expect(page.locator(".msg.local")).to_have_count(i + 1)
+    page.keyboard.press("F2")
+    page.get_by_label("Conversation title").fill("Lantern notes")
+    page.get_by_label("Conversation title").press("Enter")
+    expect(page.locator("#chat-title")).to_have_text("Lantern notes")
+    page.once("dialog", lambda d: d.accept())
+    page.locator(".msg.local").nth(1).get_by_role("button", name="Remove this message and its reply").click()
+    expect(page.locator(".msg.local")).to_have_count(2)
+    expect(page.locator(".msg.user")).to_have_count(2)
+    expect(page.locator("#messages")).not_to_contain_text("number 1")
+    expect(page.locator("#messages")).to_contain_text("number 2")
+    expect(page.locator("#chat-title")).not_to_have_text("Lantern notes")   # clearing a message clears a manual title
+    expect(page.locator(".chat-item")).to_have_count(1)                      # the conversation itself stays
+    page.once("dialog", lambda d: d.dismiss())                                # cancelling the confirmation keeps it
+    page.locator(".msg.local").first.get_by_role("button", name="Remove this message and its reply").click()
+    expect(page.locator(".msg.local")).to_have_count(2)
+    assert server["calls"] == [] and page.errors == []

@@ -282,6 +282,21 @@ function editLast(chat,turn){
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
   $("message").value=turn.message;autosize();draw(chat);$("message").focus();
 }
+// Remove one exchange (your message and its reply) and keep the rest of the conversation. It leaves future context
+// only; a copy already sent to a provider is outside VELA's control. Clearing any message clears a manual title, the
+// same rule as Forget (founder decision 2026-12-04).
+function removeButton(chat,turn){
+  const b=button("Remove",()=>removeExchange(chat,turn));b.setAttribute("aria-label","Remove this message and its reply");
+  if(pendingTurn(chat)){b.disabled=true;b.title="Available once the current reply finishes or is stopped."}
+  return b;
+}
+function removeExchange(chat,turn){
+  if(pendingTurn(chat))return;
+  if(!confirm("Remove this message and its reply from the conversation? The rest stays. Copies already sent to a provider are outside VELA's control."))return;
+  SovereignModels.clearTransient();
+  retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);chat.customTitle=null;
+  draw(chat);
+}
 function deleteChat(chat){
   if(!confirm("Delete this conversation from this tab? Copies already sent to a provider are outside VELA's control."))return;
   SovereignModels.clearTransient();
@@ -504,6 +519,7 @@ function replyView(chat,turn,isLast){
   if(turn.usage){meta.append(el("span","usage",`Tokens: ${turn.usage.input_tokens??"?"} in / ${turn.usage.output_tokens??"?"} out · cost unavailable`))}
   meta.append(button("Copy",e=>copy(turn.reply,e.currentTarget)));
   if(isLast){const target=$("provider").value;meta.append(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)))}
+  meta.append(removeButton(chat,turn));
   wrap.append(meta);
   if(turn.context){wrap.append(itemsDetails(`Memory used (${turn.context.included.length})`,turn.context.included,false));const removed=removedNote(turn.context);if(removed)wrap.append(removed)}
   else wrap.append(el("p","micro","Memory details for this reply were removed from this tab after a Forget."));
@@ -523,6 +539,7 @@ function localView(chat,turn,isLast){
   const removed=removedNote(ctx);if(removed)wrap.append(removed);
   const meta=el("div","msg-meta");meta.append(el("span","",[providerName("local"),turn.ms?`${(turn.ms/1000).toFixed(1)} s`:""].filter(Boolean).join(" · ")));
   if(isLast){const target=$("provider").value;meta.append(button(target==="local"?"Search again":`Ask ${providerName(target)}`,()=>regenerate(chat,turn)))}
+  meta.append(removeButton(chat,turn));
   wrap.append(meta);return wrap;
 }
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);btn.textContent="Copied"}catch{btn.textContent="Copy failed"}setTimeout(()=>{btn.textContent="Copy"},1500)}
