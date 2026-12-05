@@ -1429,10 +1429,20 @@ def test_vela_identity_and_themes_follow_the_system_and_keep_text_contrast(brows
                            ("var(--text-on-accent)", "var(--accent-primary)")]:
                 assert _contrast(page, fg, bg) >= 4.5, (page.locator("html").get_attribute("data-theme"), fg, bg)
             label = page.locator("#appearance").inner_text()
-            page.locator("#appearance").click()                       # a manual choice lasts for the tab only
+            page.locator("#appearance").click()
             expect(page.locator("#appearance")).not_to_have_text(label)
-        assert page.locator("html").get_attribute("data-theme") == theme
+            expect(page.locator("#appearance")).to_have_attribute("title", re.compile("Remembered on this computer"))
+            page.reload()                                             # the choice is kept by the server, not the browser
+            expect(page.locator("html")).to_have_attribute("data-theme", other if _ == 0 else theme)
+            expect(page.locator("#brand-name")).to_have_text("VELA")
+        assert page.locator("html").get_attribute("data-theme") == theme   # chosen explicitly, and still after reload
         assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
+        page.emulate_media(color_scheme=other)                         # an explicit choice no longer follows the system
+        expect(page.locator("html")).to_have_attribute("data-theme", theme)
+        page.emulate_media(color_scheme=scheme)
+        assert page.evaluate("""fetch('/api/preferences', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({theme: 'system'})}).then(r => r.status)""") == 200
+        page.reload()                                                  # back to following the system
+        expect(page.locator("#appearance")).to_have_attribute("title", re.compile("Follows your system"))
         say(page, "Where does Lantern store readings?", "local")       # the atmosphere leaves once there is reading
         expect(page.locator(".msg.local")).to_be_visible()
         assert not page.evaluate("document.getElementById('chat-view').classList.contains('is-empty')")

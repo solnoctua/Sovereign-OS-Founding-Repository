@@ -836,7 +836,13 @@ function brandMark(){
   return svg;
 }
 // The button names the appearance it switches to; Daylight and Blue Hour are the two VELA themes.
-function themeLabel(){const dark=document.documentElement.dataset.theme!=="light",b=$("appearance");b.textContent=dark?"Daylight appearance":"Blue Hour appearance";b.title=`Current: ${dark?"Blue Hour":"Daylight"}. Applies to this tab.`}
+function themeLabel(){const root=document.documentElement,dark=root.dataset.theme!=="light",b=$("appearance");b.textContent=dark?"Daylight appearance":"Blue Hour appearance";b.title=`Current: ${dark?"Blue Hour":"Daylight"}. ${root.dataset.themeChosen?"Remembered on this computer.":"Follows your system appearance until you choose."}`}
+// The chosen theme is kept by the local server beside the vault (founder decision 2026-12-04), never in browser storage.
+function applyPreferences(prefs){
+  const root=document.documentElement,theme=prefs?.theme;
+  if(theme==="light"||theme==="dark"){root.dataset.theme=theme;root.dataset.themeChosen="1"}
+  themeLabel();
+}
 
 // --- Conversation title editing (WP-01) ---------------------------------------------------------------------------
 let renaming=null;   // {chat, close}: the single open title editor
@@ -874,6 +880,7 @@ async function init(){
  document.title=VELA_IDENTITY.name;$("brand-name").textContent=VELA_IDENTITY.name;$("brand-tagline").textContent=VELA_IDENTITY.tagline;
  const status=await api("/api/status");state.providers=status.providers;
  if(status.conversation)state.conversation={...state.conversation,...status.conversation};
+ applyPreferences(status.preferences);
  const select=$("provider");select.replaceChildren();
  for(const p of status.providers){const opt=el("option","",providerName(p.id)+(p.cloud&&!p.ready?" (not configured)":""));opt.value=p.id;select.append(opt)}
  select.value=(status.providers.find(p=>p.cloud&&p.ready)||{id:"local"}).id;
@@ -882,7 +889,8 @@ async function init(){
  $("model").addEventListener("change",()=>{const chat=activeChat();if(chat)chat.model=$("model").value;updateComposer()});
  $("connections").addEventListener("click",showConnections);
  $("visual-examples").addEventListener("click",showExamples);
- $("appearance").addEventListener("click",()=>{const root=document.documentElement,light=root.dataset.theme!=="light";root.dataset.theme=light?"light":"dark";root.dataset.themeChosen="1";themeLabel()});
+ $("appearance").addEventListener("click",()=>{const root=document.documentElement,light=root.dataset.theme!=="light";root.dataset.theme=light?"light":"dark";root.dataset.themeChosen="1";themeLabel();
+   api("/api/preferences",{method:"PUT",body:JSON.stringify({theme:root.dataset.theme})}).catch(()=>{$("appearance").title+=" Not saved: the server could not store it."})});
  themeLabel();
  window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener?.("change",()=>queueMicrotask(themeLabel));   // brand.js follows the system
  $("connections-close").addEventListener("click",()=>$("connections-dialog").close());

@@ -25,6 +25,7 @@ def test_examples_use_one_workspace_without_egress(page,server,name,component):
     page.locator('#appearance').click()          # the button names the theme it switches to
     theme=page.locator('html').get_attribute('data-theme')
     expect(page.locator('#appearance')).to_have_text('Blue Hour appearance' if theme=='light' else 'Daylight appearance')
+    assert page.evaluate("""fetch('/api/preferences', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({theme: 'system'})}).then(r => r.status)""")==200   # the choice is remembered by the server; restore the default
     if os.getenv('SOVEREIGN_UI_SCREENSHOTS'):
         out=Path(os.environ['SOVEREIGN_UI_SCREENSHOTS']);out.mkdir(parents=True,exist_ok=True)
         page.locator('.visual-surface').scroll_into_view_if_needed()

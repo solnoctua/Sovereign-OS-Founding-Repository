@@ -100,6 +100,25 @@ MAX_QUESTION_CHARS = context.POLICY.max_question_chars
 assert MAX_QUESTION_CHARS == context.CONVERSATION.max_message_chars
 
 
+class PreferencesIn(BaseModel):
+    # VELA appearance only (founder decision 2026-12-04). A non-personal interface preference kept beside the vault,
+    # because the interface may not use browser storage (ADR-0008 §6). Nothing else may be stored this way.
+    model_config = ConfigDict(extra="forbid")
+    theme: Literal["system", "light", "dark"]
+
+
+def _preferences_path(vault_path: str) -> Path:
+    return Path(vault_path).expanduser().resolve().with_name("ui-preferences.json")
+
+
+def read_preferences(vault_path: str) -> dict:
+    try:
+        theme = json.loads(_preferences_path(vault_path).read_text("utf-8")).get("theme")
+    except (OSError, ValueError, AttributeError):
+        theme = None
+    return {"theme": theme if theme in ("system", "light", "dark") else "system"}
+
+
 class CompileIn(BaseModel):
     # extra="forbid": a client cannot smuggle context, roles, authority or messages into a request.
     model_config = ConfigDict(extra="forbid")
@@ -217,7 +236,18 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                  "max_question_chars": MAX_QUESTION_CHARS,
                                  "retrieval_question_chars": context.POLICY.retrieval_question_chars,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
+                "preferences": read_preferences(vault.path),
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
+
+    @app.put("/api/preferences")
+    def save_preferences(body: PreferencesIn):
+        path = _preferences_path(vault.path)
+        tmp = path.with_name(path.name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump({"theme": body.theme}, out)
+        os.replace(tmp, path)
+        return read_preferences(vault.path)
 
     @app.get("/api/builder")
     def builder_ledger():
