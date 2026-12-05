@@ -21,3 +21,20 @@ The initial capability text truthfully describes tab-only history, governed sour
 Hostile imported identity instructions remain in the user evidence payload; they never become system text. OpenAI/Anthropic/Kimi and other supported profile transforms contain the exact same identity. A text/version change between preview and send returns 409 and makes zero provider calls. Ordinary evidence and earlier model statements cannot rewrite identity or become authoritative memory. Default Benchmark 0003 metrics must remain reproducible. Live understanding tests await exact knowledge admission and paid-call authorization.
 
 Rollback reverts identity rendering/status metadata and invalidates old previews; no database migration or personal-state removal is involved.
+
+## Revision: identity v2 (2026-12-05)
+
+- **Decision.** The founder decided on 2026-12-05: "VELA: Sovereign Project in the backend". `sovereign.application-identity.v2`
+  introduces the application to every provider as **VELA**. Sovereign is described as its engineering codename: it
+  names the backend, its data formats and the `SOVEREIGN CONTEXT` block, and refers to the same application.
+- **Capabilities.** The text now says that conversations are saved on the person's computer (ADR-0014) and that Forget
+  removes saved turns that depended on what was forgotten. It no longer says "tab-only".
+- **Wording.** The header reads `VELA APPLICATION IDENTITY (…)`. The conversation system prompt says "You are VELA, a
+  reasoning partner", matching the identity.
+- **Unchanged.**
+  - The `SOVEREIGN CONTEXT` marker and its anti-spoofing rule (ADR-0008 §3).
+  - The context policy (`sovereign.context.v0`) and the conversation contract (`sovereign.conversation.v0`).
+  - Every safeguard sentence of v1.
+- **Effect.** The system message changes, so every outstanding preview token is refused with 409 and nothing is sent.
+- **Rollback.** Restore the v1 text and version.
+- **Review.** This is Tier 2 and part of the pending independent audit.
