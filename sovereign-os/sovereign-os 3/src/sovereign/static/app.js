@@ -39,7 +39,48 @@ function button(label,onClick,className="text-button"){const b=el("button",class
 function listJoin(parts){return parts.length<2?parts.join(""):parts.slice(0,-1).join(", ")+" and "+parts[parts.length-1]}
 function uid(){return globalThis.crypto?.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)}
 
-// --- Conversations: held in this tab only (ADR-0008 §6) --------------------------------------------------
+// --- Conversations: saved by the server once a turn completes (ADR-0014); the tab shows and sends them -----------
+// The tab never writes a turn: /api/ask stores a completed one from the bundle the server compiled. The tab only asks
+// for titles, archiving and deletion, and loads saved conversations at start and when one is opened.
+const saveIds=(chat,turn)=>({conversation_id:chat.id,turn_id:turn.id,...(turn.replaces?{replaces:turn.replaces}:{})});
+function sync(chat,path,options){
+  if(chat.fixture)return Promise.resolve(null);
+  return api(`/api/conversations/${encodeURIComponent(chat.id)}${path||""}`,options).catch(e=>{
+    if(e.status!==404)$("composer-note").textContent=`This change was not saved on this computer: ${e.message}`;return null});
+}
+function saveTitle(chat){return sync(chat,"",{method:"PATCH",body:JSON.stringify({title:chat.customTitle||null})})}
+// The first saved turn creates the conversation on the server; a title chosen before it is sent then.
+function afterSave(chat,saved){
+  if(!saved?.stored)return;
+  const first=!chat.saved;chat.saved=true;
+  if(first&&chat.customTitle)saveTitle(chat);
+}
+function storedTurn(t){
+  const turn={id:t.id,message:t.message,reply:t.reply,provider:t.provider,model:t.model,reportedModel:t.reported_model,usage:t.usage,
+    status:t.kind==="local"?"local":"done",context:{included:t.included,excluded:[]},pins:[],visuals:true,options:{},seq:0,stored:true};
+  remember(turn);return turn;
+}
+async function loadConversations(){
+  const data=await api("/api/conversations");
+  state.chats=data.conversations.map(c=>({id:c.id,turns:[],loaded:false,saved:true,customTitle:c.custom_title,
+    archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)}));
+}
+async function openChat(chat){
+  if(!chat.loaded){
+    try{
+      const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
+      chat.turns=data.turns.map(storedTurn);chat.customTitle=data.custom_title;
+      if(data.cleared)chat.turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",seq:0});
+      chat.loaded=true;
+    }catch(e){$("composer-note").textContent=`This conversation could not be opened: ${e.message}`;return}
+  }
+  state.activeId=chat.id;showView("chat");drawChatList();drawChat();closeSidebar();
+}
+function archiveChat(chat,archived){
+  chat.archived=archived;sync(chat,"",{method:"PATCH",body:JSON.stringify({archived})});
+  if(archived&&state.activeId===chat.id)state.activeId=null;
+  drawChatList();drawChat();
+}
 const PENDING=["preparing","review","blocked","sending"];
 function activeChat(){return state.chats.find(c=>c.id===state.activeId)||null}
 function pendingTurn(chat){return chat?.turns.find(t=>PENDING.includes(t.status))||null}
@@ -52,11 +93,12 @@ function titleOf(text){const line=text.replace(/\s+/g," ").trim();return line.le
 const TITLE_MAX=120;
 function chatTitle(chat){
   if(chat.customTitle)return chat.customTitle;
+  if(!chat.loaded&&chat.first)return titleOf(chat.first);   // a saved conversation not opened yet
   const first=chat.turns.find(t=>t.status!=="cleared");
   return first?titleOf(first.message):chat.turns.length?"Conversation cleared":"New conversation";
 }
 function newChat(){
-  const chat={id:uid(),turns:[],updated:Date.now(),provider:$("provider").value,model:$("model").value};
+  const chat={id:uid(),turns:[],loaded:true,updated:Date.now(),provider:$("provider").value,model:$("model").value};
   state.chats.unshift(chat);state.activeId=chat.id;showView("chat");drawChatList();drawChat();$("message").focus();return chat;
 }
 function touch(chat){chat.updated=Date.now();state.chats.sort((a,b)=>b.updated-a.updated)}
@@ -127,7 +169,7 @@ function invalidateFrom(chat,index,reason){
   for(const t of removed)retire(t);
   const count=removed.reduce((n,t)=>n+(t.status==="cleared"?t.count:1),0);
   // A manual title can repeat any cleared message, and the tab cannot trace that, so clearing goes with it (F-6).
-  chat.customTitle=null;
+  if(chat.customTitle){chat.customTitle=null;saveTitle(chat)}
   chat.turns=[...chat.turns.slice(0,index),{id:uid(),status:"cleared",count,reason,seq:0}];
 }
 // A turn keeps for display only what is still in the vault: forgotten items are removed from its context and preview,
@@ -174,9 +216,9 @@ async function runLocal(chat,turn){
   // Local turns call no model and are never part of a cloud conversation (ADR-0008 §1).
   const seq=begin(turn);turn.status="sending";turn.error=null;draw(chat);const started=performance.now();
   try{
-    const data=await api("/api/ask",{method:"POST",body:JSON.stringify({question:turn.message,provider:"local",source_ids:turn.pins})});
+    const data=await api("/api/ask",{method:"POST",body:JSON.stringify({question:turn.message,provider:"local",source_ids:turn.pins,...saveIds(chat,turn)})});
     if(!current(chat,turn,seq))return;
-    Object.assign(turn,{context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"local"});remember(turn);finish(chat,turn);
+    Object.assign(turn,{context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"local"});remember(turn);afterSave(chat,data.saved);finish(chat,turn);
   }catch(e){if(!current(chat,turn,seq))return;turn.status="error";turn.error=`Could not search your vault: ${e.message}`}
   draw(chat);
 }
@@ -203,14 +245,14 @@ async function prepare(chat,turn,notice=null){
 async function approve(chat,turn){
   if(turn.status!=="review")return;
   const seq=begin(turn);turn.status="sending";turn.reply="";turn.controller=new AbortController();draw(chat);const started=performance.now();
-  const body={...turn.request,approve_cloud_disclosure:true,context_token:turn.plan.context_token};
+  const body={...turn.request,approve_cloud_disclosure:true,context_token:turn.plan.context_token,...saveIds(chat,turn)};
   try{
     if(turn.stream){
       await streamReply(chat,turn,seq,body,started);
     }else{
       const data=await api("/api/ask",{method:"POST",body:JSON.stringify(body),signal:turn.controller.signal});
       if(!current(chat,turn,seq))return;
-      Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});
+      Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});afterSave(chat,data.saved);
       remember(turn);finish(chat,turn);
     }
   }catch(e){
@@ -250,7 +292,7 @@ async function streamReply(chat,turn,seq,body,started){
           else turn.drawTimer=setTimeout(()=>{if(current(chat,turn,seq)&&turn.status==="sending"){draw(chat);lastDraw=performance.now()}},110);
         }else if(event.type==="done"){
           if(!startedEvent||event.complete!==true||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Incomplete streaming response.");
-          done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});
+          done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved);
         }else if(event.type==="error"){
           if(event.code==="refusal")turn.reply="";
           throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
@@ -295,12 +337,14 @@ function removeExchange(chat,turn){
   if(!confirm("Remove this message and its reply from the conversation? The rest stays. Later replies that quoted it are kept and can still be sent as earlier messages. Copies already sent to a provider are outside VELA's control."))return;
   SovereignModels.clearTransient();
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);chat.customTitle=null;
+  sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"});
   draw(chat);
 }
 function deleteChat(chat){
-  if(!confirm("Delete this conversation from this tab? Copies already sent to a provider are outside VELA's control."))return;
+  if(!confirm("Delete this conversation permanently from this computer? To keep it out of the list instead, use Archive. Copies already sent to a provider are outside VELA's control."))return;
   SovereignModels.clearTransient();
   for(const t of chat.turns)retire(t);
+  sync(chat,"",{method:"DELETE"});
   state.chats=state.chats.filter(c=>c!==chat);if(state.activeId===chat.id)state.activeId=state.chats[0]?.id||null;
   drawChatList();drawChat();
 }
@@ -331,16 +375,26 @@ function invalidateReviews(notice){
 // --- Conversation rendering ----------------------------------------------------------------------------------
 function drawChatList(){
   const list=$("chat-list");list.replaceChildren();const q=state.query.toLowerCase();
-  const shown=state.chats.filter(c=>!q||chatTitle(c).toLowerCase().includes(q)||c.turns.some(t=>(t.message||"").toLowerCase().includes(q)||(t.reply||"").toLowerCase().includes(q)));
-  if(!shown.length){list.append(el("p","empty",state.chats.length?"No conversation matches.":"No conversations yet."));return}
-  for(const chat of shown){
-    const row=el("div","chat-item"+(chat.id===state.activeId?" active":""));
-    const open=button("",()=>{state.activeId=chat.id;showView("chat");drawChatList();drawChat();closeSidebar()},"chat-open");
+  const matches=c=>!q||chatTitle(c).toLowerCase().includes(q)||(c.first||"").toLowerCase().includes(q)||c.turns.some(t=>(t.message||"").toLowerCase().includes(q)||(t.reply||"").toLowerCase().includes(q));
+  const active=state.chats.filter(c=>!c.archived&&matches(c)),archived=state.chats.filter(c=>c.archived&&matches(c));
+  const row=chat=>{
+    const item=el("div","chat-item"+(chat.id===state.activeId?" active":""));
+    const open=button("",()=>openChat(chat),"chat-open");
     const title=chatTitle(chat);open.append(el("span","chat-name",title));open.title=title;
     if(chat.id===state.activeId)open.setAttribute("aria-current","true");
     if(pendingTurn(chat)?.status==="review")open.append(el("span","chat-flag","review"));
-    const del=button("×",()=>deleteChat(chat),"chat-delete");del.setAttribute("aria-label",`Delete conversation: ${title}`);
-    row.append(open,del);list.append(row);
+    const arch=button(chat.archived?"↺":"⌄",()=>archiveChat(chat,!chat.archived),"chat-archive");
+    arch.setAttribute("aria-label",`${chat.archived?"Unarchive":"Archive"} conversation: ${title}`);arch.title=chat.archived?"Unarchive":"Archive";
+    if(pendingTurn(chat))arch.disabled=true;
+    const del=button("×",()=>deleteChat(chat),"chat-delete");del.setAttribute("aria-label",`Delete conversation: ${title}`);del.title="Delete permanently";
+    item.append(open,arch,del);return item;
+  };
+  if(!active.length)list.append(el("p","empty",state.chats.some(c=>!c.archived)?"No conversation matches.":"No conversations yet."));
+  for(const chat of active)list.append(row(chat));
+  if(state.chats.some(c=>c.archived)){
+    const toggle=button(`${state.showArchived?"▾":"▸"} Archived (${state.chats.filter(c=>c.archived).length})`,()=>{state.showArchived=!state.showArchived;drawChatList()},"archived-toggle");
+    toggle.setAttribute("aria-expanded",String(!!state.showArchived));list.append(toggle);
+    if(state.showArchived)for(const chat of archived)list.append(row(chat));
   }
 }
 // Scroll follow (WP-01): new output is followed only while the reader is at the bottom. Scrolling up stops following
@@ -879,7 +933,7 @@ function startRename(){
     if(closed)return true;
     const value=input.value.replace(/\s+/g," ").trim();
     if([...value].length>TITLE_MAX){help.textContent=`A title can be at most ${TITLE_MAX} characters (this one has ${[...value].length}).`;help.classList.add("bad");input.setAttribute("aria-invalid","true");return false}
-    if(value!==initial)chat.customTitle=value||null;   // unchanged: nothing is stored
+    if(value!==initial){chat.customTitle=value||null;saveTitle(chat)}   // unchanged: nothing is stored
     close();
     if(inPlace){   // blur: update text without rebuilding, so the click that caused the blur still lands
       $("chat-title").textContent=chatTitle(chat);
@@ -957,10 +1011,11 @@ async function init(){
   if(trusted)clearAllConversations("restore");
   invalidateReviews("Your vault changed since this preview. Review the updated context before sending.");
   const skipped=r.records_skipped?` ${r.records_skipped} records were skipped because they would replace, resurrect or re-support existing evidence.`:"";
-  const done=(trusted?`Restored ${r.imported} records and ${r.claims_restored} claims (${r.approved_claims_restored} approved). Every conversation in this tab was cleared.`:`Imported ${r.imported} records; ${r.claims_imported_as_proposed} claims arrived as unverified proposals.`)+skipped;
+  const done=(trusted?`Restored ${r.imported} records and ${r.claims_restored} claims (${r.approved_claims_restored} approved). Every saved conversation was cleared.`:`Imported ${r.imported} records; ${r.claims_imported_as_proposed} claims arrived as unverified proposals.`)+skipped;
   try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
   setStatus(done)};
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));
+ try{await loadConversations()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
  drawChatList();drawChat();autosize();
  await refresh();
 }

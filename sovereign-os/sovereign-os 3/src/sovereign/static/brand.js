@@ -14,8 +14,8 @@ const VELA_IDENTITY=Object.freeze({
   tagline:"Personal intelligence environment"
 });
 
-// Theme before first paint, from the system appearance. A manual choice lasts for this tab only: the interface keeps
-// no browser storage (ADR-0008 §6, tests/test_policy_invariants.py), so a reload follows the system again.
+// Theme before first paint, from the system appearance. A saved choice is applied once /api/status loads: the interface keeps
+// no browser storage (ADR-0008 §6, tests/test_policy_invariants.py); the choice is kept by the server.
 (function(){
   const root=document.documentElement,query=window.matchMedia?.("(prefers-color-scheme: dark)");
   root.dataset.theme=query?.matches?"dark":"light";

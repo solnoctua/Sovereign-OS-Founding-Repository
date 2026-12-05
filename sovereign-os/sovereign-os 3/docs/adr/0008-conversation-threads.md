@@ -183,6 +183,8 @@ A forged or hostile earlier reply can mislead the model, as any text the person 
 
 ### 6. This slice persists nothing
 
+> **Amended by [ADR-0014](0014-saved-conversations.md) (PROPOSED, 2026-12-05):** completed turns are now saved in the vault (schema 6, T3). The tab rules below still govern what the open tab shows and sends. Forget reaches saved turns through storage triggers in its own transaction.
+
 **Conversations live only in the open browser tab's memory.**
 
 - The server stores no conversation, message, reply, bundle or token.
@@ -315,6 +317,8 @@ The tab is not a managed store, and none of this is a deletion guarantee.
 There is no path from a conversation to memory in this slice. A dropped completion therefore cannot become a memory candidate, and PR E's contribution workflow must keep that property.
 
 ### 7. Persistent conversation storage: direction chosen, not decided here
+
+> **Decided by [ADR-0014](0014-saved-conversations.md) (PROPOSED, 2026-12-05):** T3, with the answers to every point below.
 
 Remembering conversations across reloads and years is a new class of personal state: the person's own messages plus model output. ADR-0005 §3 has no row for it, so it needs its own approved storage contract.
 

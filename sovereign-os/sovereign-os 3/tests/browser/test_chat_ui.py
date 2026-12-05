@@ -565,9 +565,51 @@ def test_conversations_list_search_and_nothing_in_browser_storage(page, server):
     stored = page.evaluate("async () => [localStorage.length, sessionStorage.length,"
                            " (await indexedDB.databases()).length, document.cookie]")
     assert stored == [0, 0, 0, ""]
+    page.reload()                                                        # saved by the server, not the browser (ADR-0014)
+    expect(page.locator(".empty-state")).to_be_visible()
+    expect(page.locator(".chat-item")).to_have_count(2)
+    page.locator(".chat-open", has_text="Harbor sync interval").click()
+    expect(page.locator(".msg.user")).to_contain_text("Harbor sync interval")
+    expect(page.locator(".msg.local")).to_contain_text("Harbor syncs every 5 minutes.")   # items read from the vault
+    assert page.evaluate("async () => [localStorage.length, sessionStorage.length,"
+                         " (await indexedDB.databases()).length, document.cookie]") == [0, 0, 0, ""]
+
+
+def test_vela_saved_conversations_archive_reopen_delete_and_follow_forget(page, server):
+    say(page, "Where does Lantern store readings?", "local")
+    expect(page.locator(".msg.local")).to_be_visible()
+    page.keyboard.press("F2")
+    page.get_by_label("Conversation title").fill("Lantern notes")
+    page.get_by_label("Conversation title").press("Enter")
+    page.click("#new-chat")
+    say(page, "Harbor sync interval", "local")
+    expect(page.locator(".msg.local")).to_contain_text("Harbor syncs every 5 minutes.")
+    page.reload()                                                        # yesterday's chats are still there
+    expect(page.locator(".chat-item")).to_have_count(2)
+    expect(page.locator(".chat-list")).to_contain_text("Lantern notes")     # the manual title was saved too
+    page.get_by_role("button", name="Archive conversation: Harbor sync interval").click()
+    expect(page.locator(".chat-item")).to_have_count(1)
+    expect(page.get_by_role("button", name="Archived (1)")).to_be_visible()
+    page.reload()                                                        # archiving is saved
+    expect(page.locator(".chat-item")).to_have_count(1)
+    page.get_by_role("button", name="Archived (1)").click()
+    page.locator(".chat-open", has_text="Harbor sync interval").click()     # an archived conversation reopens
+    expect(page.locator(".msg.local")).to_contain_text("Harbor syncs every 5 minutes.")
+    page.get_by_role("button", name="Unarchive conversation: Harbor sync interval").click()
+    expect(page.get_by_role("button", name="Archived (1)")).to_have_count(0)
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Delete conversation: Harbor sync interval").click()
+    page.reload()                                                        # deleting is permanent
+    expect(page.locator(".chat-item")).to_have_count(1)
+    expect(page.locator(".chat-list")).not_to_contain_text("Harbor")
+    # Forget reaches a saved conversation: the turn that used the record goes, with the manual title.
+    server["app"].state.vault.delete(server["storage"]["id"])
     page.reload()
-    expect(page.locator(".empty-state")).to_be_visible()                 # conversations lived only in the tab
-    expect(page.locator(".chat-list")).to_contain_text("No conversations yet.")
+    page.locator(".chat-open").first.click()
+    expect(page.locator(".chat-list")).not_to_contain_text("Lantern notes")
+    expect(page.locator(".msg.local")).to_have_count(0)
+    expect(page.locator("#messages")).to_contain_text("cleared")
+    assert server["calls"] == []
 
 
 def test_phone_width_has_a_drawer_and_no_horizontal_scroll(browser, server):
@@ -1412,7 +1454,7 @@ def test_vela_identity_and_themes_follow_the_system_and_keep_text_contrast(brows
     try:
         assert page.title() == "VELA"
         expect(page.locator("#brand-name")).to_have_text("VELA")
-        expect(page.locator(".continuity")).to_contain_text("This tab only")
+        expect(page.locator(".continuity")).to_contain_text("Saved on this computer")
         theme = "light" if scheme == "light" else "dark"
         assert page.locator("html").get_attribute("data-theme") == theme   # follows the system before any choice
         other = "dark" if scheme == "light" else "light"                    # the system switches (e.g. macOS Auto)
