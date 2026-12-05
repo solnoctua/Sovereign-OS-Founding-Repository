@@ -170,7 +170,7 @@ def test_a_schema_4_vault_with_nul_only_in_a_legacy_record_migrates_and_keeps_it
     db.close()
     vault = Vault(path)
     db = sqlite3.connect(path)
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert db.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION
     assert db.execute("SELECT * FROM records WHERE id='legacy/nul'").fetchone() == before
     db.close()
     assert next(r for r in vault.export()["records"] if r["id"] == "legacy/nul")["content"] == "Legacy\x00note"

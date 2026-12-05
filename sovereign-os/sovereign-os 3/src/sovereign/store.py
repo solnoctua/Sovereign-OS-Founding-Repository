@@ -29,8 +29,9 @@ from . import claims as rules
 # PRAGMA user_version. 0 = records-only vaults (ADR-0002). 1, 2, 3 = unreleased drafts (c847f9d, 708e9de, 36c9bbc).
 # 4 = ADR-0003 schema. 5 = the same tables, triggers and rules with the canonical tables below rebuilt
 # WITHOUT ROWID (ADR-0006, Issue #6), plus write-once evidence-set commitments (D-A) and the storage rejection
-# of embedded NUL in current canonical text and identifiers (D-C): SCHEMA5_ADDITIONS.
-SCHEMA_VERSION = 5
+# of embedded NUL in current canonical text and identifiers (D-C): SCHEMA5_ADDITIONS. 6 = schema 5 plus saved
+# conversations (ADR-0014, PROPOSED; founder decision 2026-12-05): SCHEMA6_ADDITIONS, purely additive.
+SCHEMA_VERSION = 6
 # A hidden rowid let INSERT OR REPLACE / REPLACE naming an existing rowid, and UPDATE OR REPLACE ... SET rowid,
 # delete a row without firing its DELETE trigger whenever recursive_triggers is off (SQLite's default). Without a
 # rowid the only uniqueness constraint left is each table's primary key, which the BEFORE triggers guard.
@@ -330,6 +331,68 @@ SCHEMA5_ADDITIONS = f"""
 """
 
 
+# Saved conversations (ADR-0014). Transcript content, never memory, authority or a retrieval source, and never part of
+# a backup. `conversation_turn_refs` names the vault items a turn's reply was compiled with (`included` only). The
+# triggers make every tombstone, from Forget, claim deletion or a trusted restore, remove in the same transaction the
+# earliest turn of each conversation that used the forgotten item and every later turn (ADR-0008 §6.2's suffix rule),
+# clear that conversation's manual title and count what was cleared, so nothing derived from it survives Forget.
+MAX_MESSAGE, MAX_REPLY, MAX_TITLE = 16_000, 400_000, 120
+
+
+def _purge_conversations(kind: str, table: str) -> str:
+    affected = f"""SELECT t.conversation_id, min(t.seq) AS first FROM conversation_turns t
+                   JOIN conversation_turn_refs r ON r.turn_id = t.id
+                   WHERE r.item_kind = '{kind}' AND r.item_id = NEW.id GROUP BY t.conversation_id"""
+    return f"""
+    CREATE TRIGGER conversations_forget_{kind} AFTER INSERT ON {table} BEGIN
+        UPDATE conversations SET custom_title = NULL,
+            cleared = cleared + (SELECT count(*) FROM conversation_turns c, ({affected}) a
+                                 WHERE a.conversation_id = conversations.id AND c.conversation_id = a.conversation_id
+                                 AND c.seq >= a.first)
+        WHERE id IN (SELECT conversation_id FROM ({affected}));
+        DELETE FROM conversation_turns WHERE EXISTS (
+            SELECT 1 FROM ({affected}) a WHERE a.conversation_id = conversation_turns.conversation_id
+            AND conversation_turns.seq >= a.first);
+    END;"""
+
+
+SCHEMA6_ADDITIONS = f"""
+    CREATE TABLE conversations (
+        id TEXT PRIMARY KEY CHECK(typeof(id) = 'text' AND length(id) BETWEEN 1 AND 64),
+        custom_title TEXT CHECK(custom_title IS NULL OR (typeof(custom_title) = 'text'
+                                AND length(custom_title) BETWEEN 1 AND {MAX_TITLE})),
+        cleared INTEGER NOT NULL DEFAULT 0 CHECK(typeof(cleared) = 'integer' AND cleared >= 0),
+        created_at TEXT NOT NULL CHECK(typeof(created_at) = 'text'),
+        updated_at TEXT NOT NULL CHECK(typeof(updated_at) = 'text'),
+        archived_at TEXT CHECK(archived_at IS NULL OR typeof(archived_at) = 'text')
+    ) WITHOUT ROWID;
+    CREATE TABLE conversation_turns (
+        id TEXT PRIMARY KEY CHECK(typeof(id) = 'text' AND length(id) BETWEEN 1 AND 64),
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL CHECK(typeof(seq) = 'integer' AND seq >= 1),
+        kind TEXT NOT NULL CHECK(kind IN ('cloud', 'local')),
+        message TEXT NOT NULL CHECK(typeof(message) = 'text' AND length(message) BETWEEN 1 AND {MAX_MESSAGE}),
+        reply TEXT NOT NULL CHECK(typeof(reply) = 'text' AND length(reply) <= {MAX_REPLY}),
+        provider TEXT NOT NULL CHECK(typeof(provider) = 'text' AND length(provider) BETWEEN 1 AND 40),
+        model TEXT CHECK(model IS NULL OR (typeof(model) = 'text' AND length(model) <= 200)),
+        reported_model TEXT CHECK(reported_model IS NULL OR (typeof(reported_model) = 'text' AND length(reported_model) <= 200)),
+        usage TEXT CHECK(usage IS NULL OR (typeof(usage) = 'text' AND length(usage) <= 2000)),
+        items TEXT NOT NULL CHECK(typeof(items) = 'text' AND length(items) <= 20000),
+        created_at TEXT NOT NULL CHECK(typeof(created_at) = 'text'),
+        UNIQUE(conversation_id, seq)
+    ) WITHOUT ROWID;
+    CREATE TABLE conversation_turn_refs (
+        turn_id TEXT NOT NULL REFERENCES conversation_turns(id) ON DELETE CASCADE,
+        item_kind TEXT NOT NULL CHECK(item_kind IN ('record', 'claim')),
+        item_id TEXT NOT NULL CHECK(typeof(item_id) = 'text' AND length(item_id) BETWEEN 1 AND 200),
+        PRIMARY KEY (turn_id, item_kind, item_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX conversation_turn_refs_item ON conversation_turn_refs(item_kind, item_id);
+    {_purge_conversations('record', 'tombstones')}
+    {_purge_conversations('claim', 'claim_tombstones')}
+"""
+
+
 class ForgetImpactChanged(Exception):
     """The effect of a Forget changed between its preview and its execution."""
 
@@ -481,9 +544,15 @@ class Vault:
             if version > SCHEMA_VERSION:
                 raise RuntimeError(f"Vault schema {version} is newer than this software supports ({SCHEMA_VERSION}).")
             if version == SCHEMA_VERSION:
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_turn_refs'").fetchone():
+                    raise RuntimeError("Vault reports schema 6 but lacks its conversation tables; refusing rather than guessing.")
+                db.execute("COMMIT")
+                return
+            if version == 5:
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='claim_evidence_sets'").fetchone():
                     # Only a pre-release draft of schema 5 (before D-A) lacks it; refuse rather than guess.
                     raise RuntimeError("Vault was created by a pre-release schema 5 draft; export records and restore into a new vault.")
+                self._migrate_to_6(db)                                                          # 5 -> 6
                 db.execute("COMMIT")
                 return
             has_claims = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='claims'").fetchone()
@@ -505,7 +574,7 @@ class Vault:
             for statement in _statements(SCHEMA5_ADDITIONS):
                 db.execute(statement)
             # One transaction: either the vault is fully at the new version or unchanged.
-            db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            self._migrate_to_6(db)                                                              # 5 -> 6
             db.execute("COMMIT")
         except Exception:
             if db.in_transaction:
@@ -513,6 +582,17 @@ class Vault:
             raise
         finally:
             db.close()
+
+    @staticmethod
+    def _migrate_to_6(db: sqlite3.Connection) -> None:
+        """Schema 5 -> 6 (ADR-0014): add the conversation tables and their Forget triggers. Purely additive: no
+        existing table, trigger or row changes, so it runs inside the caller's transaction and a failure leaves the
+        vault at its previous version."""
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name LIKE 'conversation%'").fetchone():
+            raise RuntimeError("Vault reports an older schema but already holds conversation tables; refusing rather than guessing.")
+        for statement in _statements(SCHEMA6_ADDITIONS):
+            db.execute(statement)
+        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     @contextmanager
     def connection(self, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -965,6 +1045,109 @@ class Vault:
             db.execute("INSERT INTO claim_tombstones(id,deleted_at) VALUES (?,?)", (claim_id, stamp()))
             return True
 
+    # --- Saved conversations (ADR-0014) --------------------------------------------
+    # Only the server records a turn, from the bundle it actually compiled (`items` = what the reply was compiled with),
+    # so a client cannot omit a dependency that Forget must later reach. Nothing pending, under review or interrupted
+    # is stored. Conversation text never becomes memory, authority or a retrieval source.
+
+    @staticmethod
+    def _item_gone(db, item: Mapping) -> bool:
+        table = "claims" if item["type"] == "claim" else "records"
+        return not Vault._exists(db, f"SELECT 1 FROM {table} WHERE id=?", item["id"])
+
+    def record_turn(self, conversation_id: str, turn_id: str, *, kind: str, message: str, reply: str, provider: str,
+                    model: str | None, reported_model: str | None, usage: dict | None, items: list[dict],
+                    replaces: str | None = None) -> dict:
+        """Store one completed turn. Refused, storing nothing, when an item it was compiled with no longer exists
+        (forgotten while the reply was being written): the same fence the tab applies (ADR-0008 §6.2)."""
+        refs = sorted({("claim" if i["type"] == "claim" else "record", i["id"]) for i in items})
+        kept = [{k: i.get(k) for k in ("id", "type", "role", "label", "pinned")} for i in items]
+        at = stamp()
+        with self.connection(write=True) as db:
+            if any(self._item_gone(db, i) for i in items):
+                return {"stored": False, "reason": "forgotten"}
+            if self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", turn_id):
+                return {"stored": False, "reason": "duplicate"}
+            if not self._exists(db, "SELECT 1 FROM conversations WHERE id=?", conversation_id):
+                db.execute("INSERT INTO conversations(id, created_at, updated_at) VALUES (?,?,?)", (conversation_id, at, at))
+            if replaces:
+                db.execute("DELETE FROM conversation_turns WHERE id=? AND conversation_id=?", (replaces, conversation_id))
+            seq = db.execute("SELECT coalesce(max(seq), 0) + 1 FROM conversation_turns WHERE conversation_id=?",
+                             (conversation_id,)).fetchone()[0]
+            db.execute("""INSERT INTO conversation_turns(id, conversation_id, seq, kind, message, reply, provider, model,
+                          reported_model, usage, items, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       (turn_id, conversation_id, seq, kind, message, reply, provider, model, reported_model,
+                        json.dumps(usage) if usage else None, json.dumps(kept), at))
+            db.executemany("INSERT INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
+                           [(turn_id, k, i) for k, i in refs])
+            db.execute("UPDATE conversations SET updated_at=? WHERE id=?", (at, conversation_id))
+        return {"stored": True, "seq": seq}
+
+    def list_conversations(self) -> list[dict]:
+        with self.connection() as db:
+            rows = db.execute("""SELECT c.*, (SELECT count(*) FROM conversation_turns t WHERE t.conversation_id = c.id) AS turns,
+                                 (SELECT substr(t.message, 1, 200) FROM conversation_turns t WHERE t.conversation_id = c.id
+                                  ORDER BY t.seq LIMIT 1) AS first_message
+                                 FROM conversations c ORDER BY c.updated_at DESC, c.id""").fetchall()
+        return [dict(r) for r in rows]
+
+    def _hydrate(self, db, item: dict) -> dict | None:
+        """An item as the interface shows it, read from the vault now (never from a stored copy of its text)."""
+        if item["type"] == "claim":
+            row = db.execute("SELECT * FROM claims WHERE id=?", (item["id"],)).fetchone()
+            if row is None:
+                return None
+            claim = self._claim(db, row)
+            out = {"id": claim["id"], "type": "claim", "content": claim["text"], "created_at": claim["created_at"],
+                   "status": claim["status"], "sensitivity": claim.get("sensitivity", "private"),
+                   "source_ids": claim["source_ids"], "origin": claim["origin"], "support": claim.get("support")}
+        else:
+            row = db.execute("SELECT * FROM records WHERE id=?", (item["id"],)).fetchone()
+            if row is None:
+                return None
+            out = {"id": row["id"], "type": "record", "content": row["content"], "created_at": row["created_at"],
+                   "status": row["status"], "sensitivity": row["sensitivity"]}
+        return {**out, "role": item.get("role"), "label": item.get("label"),
+                "relevance": {"score": None, "matched_terms": [], "pinned": bool(item.get("pinned")), "via": None}}
+
+    def get_conversation(self, conversation_id: str) -> dict | None:
+        with self.connection() as db:
+            conv = db.execute("SELECT * FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+            if conv is None:
+                return None
+            turns = []
+            for t in db.execute("SELECT * FROM conversation_turns WHERE conversation_id=? ORDER BY seq", (conversation_id,)):
+                items = [h for h in (self._hydrate(db, i) for i in json.loads(t["items"])) if h is not None]
+                turns.append({k: t[k] for k in ("id", "seq", "kind", "message", "reply", "provider", "model",
+                                                 "reported_model", "created_at")}
+                             | {"usage": json.loads(t["usage"]) if t["usage"] else None, "included": items})
+        return {**dict(conv), "turns": turns}
+
+    def set_conversation(self, conversation_id: str, *, title: str | None = ..., archived: bool | None = None) -> bool:
+        with self.connection(write=True) as db:
+            if not self._exists(db, "SELECT 1 FROM conversations WHERE id=?", conversation_id):
+                return False
+            if title is not ...:
+                db.execute("UPDATE conversations SET custom_title=? WHERE id=?", (title, conversation_id))
+            if archived is not None:
+                db.execute("UPDATE conversations SET archived_at=? WHERE id=?",
+                           (stamp() if archived else None, conversation_id))
+            return True
+
+    def delete_conversation(self, conversation_id: str) -> bool:
+        """Delete a conversation and every turn of it (secure_delete is on for every operation connection)."""
+        with self.connection(write=True) as db:
+            return db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,)).rowcount == 1
+
+    def delete_turn(self, conversation_id: str, turn_id: str) -> bool:
+        """Remove one exchange. A manual title can repeat it, so the title goes too (founder decision 2026-12-04)."""
+        with self.connection(write=True) as db:
+            gone = db.execute("DELETE FROM conversation_turns WHERE id=? AND conversation_id=?",
+                              (turn_id, conversation_id)).rowcount == 1
+            if gone:
+                db.execute("UPDATE conversations SET custom_title=NULL WHERE id=?", (conversation_id,))
+            return gone
+
     # --- Portability ----------------------------------------------------------
 
     def export(self) -> dict:
@@ -1281,6 +1464,9 @@ class Vault:
         records, tombs, claims, claim_tombs = self._parse(payload, trusted=True)
         restored = approved = existing = conflicts = 0
         with self.connection(write=True) as db:
+            # A trusted restore clears every saved conversation (founder decision 2026-11-29, ADR-0014): what it
+            # forgets or reintroduces cannot be traced through conversation text. Backups never contain conversations.
+            conversations_cleared = db.execute("DELETE FROM conversations").rowcount
             live_before = db.execute("SELECT count(*) FROM claims").fetchone()[0]
             db.executemany("INSERT INTO tombstones(id,deleted_at) VALUES (?,?)", [(t["id"], t["deleted_at"]) for t in tombs])
             db.executemany("INSERT INTO claim_tombstones(id,deleted_at) VALUES (?,?)", [(t["id"], t["deleted_at"]) for t in claim_tombs])
@@ -1309,7 +1495,8 @@ class Vault:
                 approved += claim["status"] == "approved"
         return {"imported": imported, "records_skipped": skipped_records, "claims_restored": restored,
                 "approved_claims_restored": approved, "claims_skipped_existing": existing,
-                "claims_skipped_conflict": conflicts, "claims_forgotten": forgotten}
+                "claims_skipped_conflict": conflicts, "claims_forgotten": forgotten,
+                "conversations_cleared": conversations_cleared}
 
 
 def _rebuild_without_rowid(db: sqlite3.Connection) -> None:

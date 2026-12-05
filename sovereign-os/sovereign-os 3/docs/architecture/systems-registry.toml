@@ -19,10 +19,10 @@
 # out a pull request's merge commit, so a PR that leaves this registry stale fails on the merged result.
 
 schema_version = 1
-updated = 2026-12-01
+updated = 2026-12-05
 
 [code_facts]
-schema_user_version = 5                       # store.SCHEMA_VERSION (ADR-0006)
+schema_user_version = 6                       # store.SCHEMA_VERSION (ADR-0006; 6 = saved conversations, ADR-0014)
 known_gaps = []                            # only GAP_PROBES integrity checks; not a security-gap inventory
 
 [code_facts.limits]                           # "module.NAME" or "module.OBJECT.field" under src/sovereign
@@ -42,6 +42,11 @@ known_gaps = []                            # only GAP_PROBES integrity checks; n
 "context.CONVERSATION.max_message_chars" = 16000
 "context.CONVERSATION.max_history_messages" = 40
 "context.CONVERSATION.max_history_chars" = 32000
+"store.MAX_MESSAGE" = 16000                   # saved message (ADR-0014), equal to context.CONVERSATION.max_message_chars
+"store.MAX_REPLY" = 400000
+"store.MAX_TITLE" = 120
+"context.POLICY.max_question_chars" = 16000    # ADR-0004 Amendment A1
+"context.POLICY.retrieval_question_chars" = 2000   # first and last 1,000 of a longer message (A1)
 "store.EXPORT_SCHEMA" = "sovereign.v0.records.3"   # backup format 3: per-claim evidence-set commitments (ADR-0006, D-A)
 "provenance.MAX_HOPS" = 2                     # SB-2a (ADR-0005 §8.1; PR #21, the replacement for #11)
 "provenance.MAX_NODES" = 60
@@ -96,7 +101,7 @@ canonical_write = false
 personal_data = "content"
 credentials = "none"
 egress = "none (rendering only; egress is the provider adapter)"
-persistent_state = "none (bundles, receipts, tokens and conversation turns are never persisted)"
+persistent_state = "none (bundles, receipts, tokens and retrieval terms are never persisted; completed turns are saved by saved-conversations)"
 upstream = "native: src/sovereign/context.py"
 code = ["src/sovereign/context.py"]
 version_or_commit = "policy_version sovereign.context.v0; conversation contract sovereign.conversation.v0 (ADR-0008, revision 4 ACCEPTED)"
@@ -104,6 +109,24 @@ license = "project"
 boundary = "Token recomputed at execution; resists stale or forged tokens and relevant-universe changes. Does not resist in-process code opening sockets or unauthenticated local clients. D15 lineage sensitivity not implemented (direction approved 2026-11-05; ADR-0007 PROPOSED)."
 exit_test = "remove context.py and the compile endpoint; ADR-0003 /api/ask behaviour returns (ADR-0004 reversal)"
 documentation = "docs/adr/0004-governed-retrieval-context-compiler.md; docs/adr/0008-conversation-threads.md"
+
+[[system]]
+id = "saved-conversations"
+role = "Completed conversation turns saved by the server from the compiled bundle; archive, Remove and Delete; Forget purges dependent suffixes in its own transaction"
+status = "implemented"
+trust_class = "authority-core"
+canonical_write = false
+personal_data = "content (the person's messages and model replies; never memory or authority)"
+credentials = "none"
+egress = "none"
+persistent_state = "same vault file: tables conversations, conversation_turns, conversation_turn_refs (schema 6; never in backups; a trusted restore clears them)"
+upstream = "native: src/sovereign/store.py, src/sovereign/app.py"
+code = ["src/sovereign/store.py"]
+version_or_commit = "schema 6 (ADR-0014, PROPOSED; local branch, not merged)"
+license = "project"
+boundary = "Only the server writes turns, from the bundle it compiled. Triggers on tombstones and claim_tombstones remove the earliest dependent turn and its suffix, and the manual title. Not encrypted at rest; unauthenticated local clients can read and delete it, as with the vault."
+exit_test = "drop the three tables and triggers and set user_version 5; records and claims are untouched (ADR-0014 rollback)"
+documentation = "docs/adr/0014-saved-conversations.md; docs/adr/0008-conversation-threads.md"
 
 [[system]]
 id = "model-provider-adapter"
@@ -125,14 +148,14 @@ documentation = "docs/adr/0004-governed-retrieval-context-compiler.md; README.md
 
 [[system]]
 id = "browser-ui"
-role = "Local browser interface: exact disclosure review, tab-only conversations, study starters, streaming/Stop, Markdown/math/code, text upload previews, memory and provenance"
+role = "Local browser interface: exact disclosure review, saved and archived conversations, study starters, streaming/Stop, Markdown/math/code, text upload previews, memory and provenance"
 status = "implemented"
 trust_class = "trusted-service"
 canonical_write = false
-personal_data = "content (display; the open tab holds its conversations in memory)"
+personal_data = "content (display; the open tab holds the conversations it shows in memory)"
 credentials = "none"
 egress = "none (same-origin requests to the loopback server)"
-persistent_state = "none (conversations live only in the open tab's memory and end on reload; no browser storage, checked by tests/test_policy_invariants.py; ADR-0008)"
+persistent_state = "none in the browser (no browser storage, checked by tests/test_policy_invariants.py); the server keeps saved conversations (saved-conversations) and the theme choice in ui-preferences.json beside the vault"
 upstream = "native: src/sovereign/static/*"
 code = ["src/sovereign/static/index.html", "src/sovereign/static/app.js"]
 version_or_commit = "operational candidate d59c1c8 (not remote main)"

@@ -134,10 +134,24 @@ class CompileIn(BaseModel):
     conversation: ConversationIn | None = None
 
 
+ConversationId = Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{1,64}$")]
+
+
 class AskIn(CompileIn):
     approve_cloud_disclosure: bool = False
     # The token of the previewed bundle. Required for cloud; checked when given for local.
     context_token: str | None = Field(default=None, max_length=128)
+    # Saving (ADR-0014): where a completed turn is kept. Storage metadata only: never sent to a provider and not
+    # part of the disclosure plan. Absent, nothing is saved.
+    conversation_id: ConversationId | None = None
+    turn_id: ConversationId | None = None
+    replaces: ConversationId | None = None
+
+
+class ConversationPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: Text | None = Field(default=None, min_length=1, max_length=store.MAX_TITLE)
+    archived: bool | None = None
 
 
 def create_app(db_path: str | None = None) -> FastAPI:
@@ -427,6 +441,55 @@ def create_app(db_path: str | None = None) -> FastAPI:
         # Read-only preview of exactly what a request would use and, for cloud, transmit (ADR-0004).
         return compiled(body).describe()
 
+    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage) -> dict:
+        """Record a completed turn from the bundle the server compiled (ADR-0014). Never raises into the reply."""
+        if not (question.conversation_id and question.turn_id):
+            return {"stored": False, "reason": "not_requested"}
+        items = [{"id": i.candidate.id, "type": i.candidate.type, "role": i.role, "label": i.label,
+                  "pinned": i.candidate.pinned} for i in bundle.included]
+        try:
+            return vault.record_turn(question.conversation_id, question.turn_id, kind=kind, message=question.question,
+                                     reply=reply[:store.MAX_REPLY], provider=provider, model=model,
+                                     reported_model=reported_model if isinstance(reported_model, str) else None,
+                                     usage=usage if isinstance(usage, dict) else None, items=items,
+                                     replaces=question.replaces)
+        except (sqlite3.Error, ValueError, TypeError):
+            return {"stored": False, "reason": "storage_error"}
+
+    @app.get("/api/conversations")
+    def conversations():
+        return {"conversations": vault.list_conversations()}
+
+    @app.get("/api/conversations/{conversation_id}")
+    def conversation(conversation_id: ConversationId):
+        found = vault.get_conversation(conversation_id)
+        if found is None:
+            raise HTTPException(404, "Conversation not found.")
+        return found
+
+    @app.patch("/api/conversations/{conversation_id}")
+    def update_conversation(conversation_id: ConversationId, body: ConversationPatch):
+        changes = {}
+        if "title" in body.model_fields_set:
+            changes["title"] = body.title
+        if body.archived is not None:
+            changes["archived"] = body.archived
+        if not vault.set_conversation(conversation_id, **changes):
+            raise HTTPException(404, "Conversation not found.")
+        return vault.get_conversation(conversation_id)
+
+    @app.delete("/api/conversations/{conversation_id}")
+    def delete_conversation(conversation_id: ConversationId):
+        if not vault.delete_conversation(conversation_id):
+            raise HTTPException(404, "Conversation not found.")
+        return {"deleted": True}
+
+    @app.delete("/api/conversations/{conversation_id}/turns/{turn_id}")
+    def delete_turn(conversation_id: ConversationId, turn_id: ConversationId):
+        if not vault.delete_turn(conversation_id, turn_id):
+            raise HTTPException(404, "Message not found.")
+        return {"deleted": True}
+
     @app.post("/api/ask")
     def ask(question: AskIn):
         # Every model-bound byte comes from a bundle compiled now, in one read snapshot, by the same
@@ -442,8 +505,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
                       if bundle.included else
                       "No approved memory or source record in your vault matched this question. Rephrase it, or "
                       "select records in your library to pin them.")
+            saved = save_turn(question, bundle, kind="local", reply=answer, provider="local", model=None,
+                              reported_model=None, usage=None)
             return {"answer": answer, "provider": "local", "sources": evidence, "cloud_disclosure": False,
-                    "context": bundle.describe(), "receipt": bundle.receipt(transmitted=False).describe()}
+                    "context": bundle.describe(), "receipt": bundle.receipt(transmitted=False).describe(), "saved": saved}
 
         # Crucially, cloud approval is checked by the server, not only the UI, and it approves one exact plan.
         if not question.approve_cloud_disclosure:
@@ -481,6 +546,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                     yield json.dumps({"type": "start", **common, "receipt": bundle.receipt(transmitted=False).describe(),
                                       "disclosure_status": "approved_not_confirmed"}) + "\n"
                     completed = None
+                    reply = []
                     async for event in result:
                         if completed is not None:
                             raise providers.ProviderError("protocol")
@@ -488,9 +554,16 @@ def create_app(db_path: str | None = None) -> FastAPI:
                             completed = {**event, "receipt": bundle.receipt(transmitted=True).describe(),
                                          "disclosure_status": "transmitted"}
                         else:
+                            if event["type"] == "delta":
+                                reply.append(event.get("text", ""))
                             yield json.dumps(event) + "\n"
                     if completed is None:
                         raise providers.ProviderError("incomplete")
+                    # Saved only once the reply is complete; an interrupted or failed reply is never stored.
+                    completed["saved"] = save_turn(question, bundle, kind="cloud", reply="".join(reply),
+                                                   provider=question.provider, model=bundle.provider_profile["model"],
+                                                   reported_model=completed.get("reported_model"),
+                                                   usage=completed.get("usage"))
                     # Only publish completion after upstream iteration and resource cleanup succeeded.
                     yield json.dumps(completed) + "\n"
                 except asyncio.CancelledError:
@@ -505,7 +578,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
         # Legacy non-stream callers keep their JSON response. Test doubles may return a plain string.
         answer = result.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
         metadata = getattr(result, "metadata", {})
-        return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}}
+        saved = save_turn(question, bundle, kind="cloud", reply=answer, provider=question.provider,
+                          model=bundle.provider_profile["model"], reported_model=metadata.get("reported_model"),
+                          usage=metadata.get("usage"))
+        return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}, "saved": saved}
 
     return app
 

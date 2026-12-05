@@ -25,7 +25,9 @@ NETWORK_IMPORTS = re.compile(r"^\s*(?:import|from)\s+(openai|httpx|requests|urll
 # change (ADR-0003 migration section or a new ADR) and an independent review of the trigger text.
 # 44 = the 36 of schema 4 + 8 of schema 5 (ADR-0006: three claim_evidence_sets_* write-once triggers and five
 # *_no_nul triggers; claim_tombstones_forget is replaced, not added).
-EXPECTED_TRIGGER_COUNT = 44
+# 46 = 44 + 2 of schema 6 (ADR-0014): conversations_forget_record and conversations_forget_claim, which remove saved
+# conversation turns that depend on a forgotten record or claim in the Forget transaction itself.
+EXPECTED_TRIGGER_COUNT = 46
 
 
 def test_only_the_provider_adapter_imports_network_clients():
