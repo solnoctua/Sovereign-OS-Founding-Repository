@@ -20,7 +20,12 @@ The founder decisions of 2026-12-04 (§6) widen that audit beyond the UI. It now
 - `model-selector.js` and `playground.html`;
 - ADR-0004 itself.
 
-None of this has had a second review yet.
+The decisions of 2026-12-05 add:
+- `store.py` schema 6 (saved conversations, ADR-0014: a Tier 2 storage and deletion change);
+- `identity.py` v2 (ADR-0013 revision).
+
+Saved conversations had one independent review by a fresh model session; its findings are recorded in ADR-0014.
+That review does not replace the pending audit.
 
 ## 1. Identity
 
@@ -119,19 +124,21 @@ loads, so a page can briefly show the system theme first.
 | Streaming tail not shown during a pause | The redraw was throttled without a trailing call | A trailing redraw at 110ms |
 | Raw visual JSON shown while streaming | The partial ` ```sovereign-ui ` block rendered as code | Hidden until the fence closes; Wave names what is arriving |
 
-**Persistence:** conversations, and therefore titles, live only in the open tab (ADR-0008). The sidebar's continuity
-panel states this, together with what does persist (approved claims) and what is never automatic (memory admission).
+**Persistence (ADR-0014, 2026-12-05):** completed conversations, their manual titles and archive state are saved in the
+vault on this computer and survive closing the tab. The sidebar's continuity panel says so. Memory admission is still
+never automatic, and a saved conversation is never memory.
 
 ## 6. Founder decisions (2026-12-04)
 
 | # | Question | Decision | Implementation |
 | --- | --- | --- | --- |
-| 1 | Messages above 2,000 characters | **Raise the limit** | 16,000 code points per message (ADR-0004 Amendment A1), equal to the bound on an earlier message. Memory search reads only the first 2,000, so a long paste cannot widen what is retrieved or disclosed. The review card says so. The context policy stays `v0` because shorter inputs are byte-identical; `v1` stays reserved for D15 |
-| 2 | Model-facing identity (`identity.py` still says "You are Sovereign") | **Not changed.** The founder asked whether it matters | It matters only when a model talks about itself: asked its name, it says Sovereign while the window says VELA. Changing it is a small, reversible `identity.v2` (Tier 2, independent review) and awaits an explicit yes |
+| 1 | Messages above 2,000 characters | **Raise the limit** (2026-12-04); **search start and end** (2026-12-05) | 16,000 code points per message (ADR-0004 Amendment A1), equal to the bound on an earlier message. Memory search reads a message of up to 2,000 whole; a longer one by its first 1,000 and last 1,000, so a question typed after a pasted document is searched while a long paste still cannot widen what is retrieved or disclosed. The review card says so. The context policy stays `v0` because shorter inputs are byte-identical; `v1` stays reserved for D15 |
+| 2 | Model-facing identity | **VELA, with Sovereign as the backend codename** (2026-12-05) | `sovereign.application-identity.v2` (ADR-0013 revision): "You are VELA…"; Sovereign named as the engineering codename behind the backend and the `SOVEREIGN CONTEXT` block |
 | 3 | Theme persistence | **Accepted** | Server-side preference file, §2 |
-| 4 | Builder | **Approved: read-only ledger view** | `GET /api/builder` and the Builder page. Below this table |
+| 4 | Builder | **Approved: read-only ledger view** (2026-12-04); **load the real VELA backlog** (2026-12-05) | `GET /api/builder` and the Builder page, below this table. The backlog is six open tasks the founder enters with the Builder tool (`~/Sovereign/vela-builder/`); four carry founder holds |
 | 5 | Manual titles and Forget | **Keep clearing.** Clearing any message, by Forget or by Remove, clears a manual title; you can rename again | Unchanged rule, also applied to Remove |
 | — | Deleting a single message | "Should probably be able to delete a message, but not the whole conversation" (low priority) | Each finished exchange has **Remove**, with a confirmation; the rest of the conversation stays |
+| 6 | Delete, or keep in the backend | **Archive, reopenable; and see yesterday's chats after closing the tab** (2026-12-05) | Saved conversations (ADR-0014, schema 6): completed turns are saved by the server; **Archive** hides a conversation and **Archived** reopens it; **×** deletes it permanently. Forget removes saved turns that depended on what was forgotten, with the manual title |
 
 **Builder view.**
 - The server reads the ledger named by `SOVEREIGN_BUILDER_LEDGER`. The launcher sets this to
@@ -159,6 +166,9 @@ panel states this, together with what does persist (approved claims) and what is
 | `cd4d8c7` | WP-05, decision 4 | read-only Builder ledger view |
 | `4ef21be` | decision 3 | theme remembered by the local server |
 | `eb4c690` | — | Remove one exchange |
+| `cce029f` | decision 1 | memory search reads the first and last 1,000 characters |
+| `2935dcb`, `8abd5f8` | decision 6 | saved conversations: schema 6 and the interface (ADR-0014) |
+| `8bd9a95` | decision 2 | identity v2 |
 | `34fb0ed`, then the recheck commit | review | second-review fixes and recheck fixes, listed below |
 
 ### Second review (same model, fresh session; **not** the independent audit DEVELOPMENT.md requires for Tier 2)
