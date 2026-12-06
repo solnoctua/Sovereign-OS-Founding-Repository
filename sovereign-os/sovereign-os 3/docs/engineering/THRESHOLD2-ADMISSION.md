@@ -26,6 +26,11 @@ non-sensitive project knowledge, not private-data permission.
 2. It defaults to `--port 8765`, the founder's main instance (older `d59c1c8`, its own state), not the separate
    project vault the review checked. It does not check that the target vault is empty.
 
+The founder approval packet of 2026-12-02 (private `PROJECT-ADMISSION.md` with `PROJECT-ADMISSION-PLAN.json`, hash
+`dc766ba…`, kept outside Git) was found on 2026-12-05 and **agrees with the frozen plan, not with this importer**: it
+uses the trailing-newline footer fix, targets the review instance on 8767 at `3d9a27d`, and states "Any later move to
+port 8765 or different source is separately reviewed and authorized." No later packet was found.
+
 Recommendation: do not run it. Use `scripts/threshold2_admit.py`, which implements the frozen plan exactly. If the
 founder prefers the 2026-12-03 importer's format, that is a change to the reviewed plan and needs a short re-review.
 
@@ -71,13 +76,17 @@ After signing, record the decision in `docs/FOUNDER-DECISIONS.md` and in the Thr
 
 ## 5. Runbook (after §3 and §4 are signed)
 
-1. **Pick the runtime.** The plan was reviewed against `3d9a27d`. Run that commit (a detached worktree) for
-   admission. Do **not** point the VELA branch at the project vault until its independent audit passes: VELA's
-   schema 6 would migrate the vault, and that migration is unaudited.
-2. **Start a separate instance** on 127.0.0.1:8767 against the designated project vault (the exact path is in the
-   private original plan, not in Git). Never stop or reuse the 8765 instance.
-3. **Dry run:**
-   `python3 -I scripts/threshold2_admit.py --plan <plan.json> --zip ~/Downloads/sovereign-onboarding-v1.zip --port 8767`
+1. **Runtime.** Admission runs on the reviewed review instance at `3d9a27d`. Do **not** point the VELA branch at the
+   project vault until its independent audit passes: VELA's schema 6 would migrate the vault, and that migration is
+   unaudited.
+2. **Use the existing review instance on 127.0.0.1:8767.** On 2026-12-05 it was still listening. It was started by
+   the reviewed bootstrap `serve.py` (sha256 `c5a6794e…`, `bound-runtime-plan-verification.json`), which records the
+   actual vault path. Before applying, confirm the listener's process command still matches that bootstrap. If the
+   instance has stopped, restart it only with that same bootstrap, not with an ambient `SOVEREIGN_DB_PATH`.
+   Never stop or reuse the 8765 instance.
+3. **Dry run** (use the private original plan, which binds the exact vault):
+   `python3 -I scripts/threshold2_admit.py --plan <PROJECT-ADMISSION-PLAN.json> --zip ~/Downloads/sovereign-onboarding-v1.zip --port 8767`
+   (verified offline on 2026-12-05: the private plan yields 10/10 exact bodies)
    Expect: 10/10 verified, Present 0, To import 10.
 4. **Apply:** the same command plus `--apply --founder-approval <date from §4>`. Expect "Stored-body verification:
    10/10 exact". The receipt lands in `~/Sovereign/receipts/` (outside Git).

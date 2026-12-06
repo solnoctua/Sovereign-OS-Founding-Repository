@@ -66,6 +66,9 @@ Labels in the last column: a slice from ROADMAP §H, a Security Gate threshold, 
 Labels (several can apply; a Tier 2 item is never labelled (a) alone):
 
 - **(a)** buildable now without touching `store.py`, `context.py`, `claims.py` or `app.py`;
+  *Correction 2026-12-05:* `static/app.js`, `index.html` and `style.css` are also changed by the VELA branch and by
+  its uncommitted in-flight edits, so any (a) item that edits those files must wait for that work to land, like
+  `app.py`. Only (a) items confined to `providers.py` or new files are independent today;
 - **(b)** needs those files, so it waits until the VELA branch lands;
 - **(c)** needs a Tier 2 contract or ADR, or a founder decision;
 - **(d)** blocked by the Security Gate.
