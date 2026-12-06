@@ -91,6 +91,61 @@ The original fixed unrelated-write control may collide with external IDs/content
 
 Acceptance checks: default artifacts byte-identical; mixed/all-no-source/zero-included metrics; invalid oracle rejection; input snapshot/hash and supplied-query report binding; empty alias map; unrelated-control collisions; no-overwrite/output-symlink/Git checks; read-only `--check`; no provider call. Focused command: `pytest -q tests/test_retrieval_evaluation.py tests/test_retrieval_external.py`, plus `python -m evaluation.retrieval --check`, compileall and `git diff --check`. Existing policy/authority tests continue to apply. No production ranking candidate is adopted, no onboarding package is ingested and no held-out evaluation result is claimed here.
 
+## D0 evaluation slice (2026-12-05 candidate; oracle PENDING INDEPENDENT ORACLE REVIEW)
+
+ROADMAP §H slice **D0**: corpus groups for cross-project, framework, revision, contradiction, stale fact, jargon, no-answer and archive episodes. **Evaluation only.** No production retrieval, Context Compiler, policy, `policy_version`, storage or disclosure change; nothing under `src/` changes. Motivation: the WP-4 first-use trial (draft PR #12) recalled 9/9 for the owner's own vocabulary and 1/6 for paraphrases, and PR #27/#28 asked for these groups before any candidate run.
+
+**Placement.** D0 is a second set of frozen inputs **in the existing format, run by this harness**, not a second benchmark: `evaluation/retrieval/d0/corpus.json` and `evaluation/retrieval/d0/queries.json`, with the bundled `aliases.json` unchanged (authoring D0 aliases would be tuning). They are kept out of the bundled 56-query files so the reviewed ground truth, committed `results.json`/`report.md` and default `--check` stay byte-identical, and an unreviewed oracle is not mixed into reviewed results. Run through the external-input path, to a new directory outside Git (on macOS use `/private/tmp`, since `/tmp` is a symlink the CLI refuses):
+
+```sh
+python -m evaluation.retrieval --corpus evaluation/retrieval/d0/corpus.json \
+  --queries evaluation/retrieval/d0/queries.json --aliases evaluation/retrieval/aliases.json \
+  --output-dir /private/tmp/new-d0-run
+```
+
+D0 results are therefore not committed; `tests/test_retrieval_d0.py` checks the fixture instead (oracle marker, one group and one wording tag per query, `paraphrase` sharing no production term with any expected item, no contact details, no ID collision with the bundled corpus, and every expected outcome agreeing with production policy).
+
+**Corpus.** Synthetic and non-personal: three invented projects (Kestrel, an offline field-notes app with codenames *sync spine*, *K-tide*, *Project Ember*; Marigold, a seed-library catalogue site whose staging server is *the glasshouse*; Driftwood, a home-built kayak), a non-financial *dependency rubric* framework with a correction and a counterexample, and vocabulary-sharing distractors (a bird called a kestrel, an allotment shed, marigold flowers). No health, finance or relationship data. 39 hand-written records (3 corrections), 3 generated distractor families (90 records: Kestrel stand-ups, kayak workshop logs, birding walks) and 8 claims (one superseded by a successor, one contested, one approved claim that turns `stale` because its evidence was corrected). The canonical schema has no conversation type, so **archive episodes** are ordinary dated records written as archived chat excerpts. All records are `private`, so cloud results equal local ones: D0 measures no `sensitive_cloud` behaviour.
+
+**Groups.** Each query has exactly one group tag and, if answerable, one wording tag: `owner_vocabulary` (the records' own words and codenames), `paraphrase` (no production term shared with any expected item; test-enforced) or `synonym` (partial overlap). Owner-vocabulary and paraphrase questions are mostly paired over the same expected items (not `d0-xp1`–`d0-xp3`).
+
+| Group | Queries | Owner vocabulary / paraphrase / synonym | What it probes |
+|---|---|---|---|
+| `cross_project` | 4 | 3 / 1 / 0 | An idea trail from Kestrel to Marigold; a vocabulary-sharing unrelated item (kestrel the bird) |
+| `framework` | 5 | 2 / 2 / 1 | Completeness of a four-criterion rubric (records, approved claim, superseded criterion); its counterexample |
+| `revision` | 4 | 2 / 2 / 0 | A corrected criterion: current rule admitted, the old record and claim excluded as `superseded` |
+| `contradiction` | 4 | 2 / 2 / 0 | An approved claim contradicted by a later record; a contested claim whose evidence was corrected |
+| `stale_fact` | 6 | 3 / 3 / 0 | Dated figures: a corrected measurement with a `stale` claim; newer re-measured figures |
+| `jargon` | 8 | 4 / 4 / 0 | Codenames against plain-language questions |
+| `archive_episode` | 7 | 3 / 3 / 1 | Decisions recorded in archived chat excerpts, among newer workshop distractors |
+| `no_answer` | 7 | — | `no_relevant_source`: four with incidental word overlap, three with none |
+| **Total** | **45** | 19 / 17 / 2 | 90 expected items: 68 eligible, 22 expected to be excluded by policy |
+
+**Baseline (merged V0, `sovereign.context.v0`), inputs `1205464e2546`.** These numbers are a self-authored baseline, not evidence for or against any candidate. The other retrievers were run by the same command, but are not compared here: no candidate run counts before the oracle review.
+
+| Slice | Queries | Governed recall, local items | R@10 | MRR |
+|---|---|---|---|---|
+| All answerable | 38 | 36/68 (mean 52.1%) | 51.4% | 0.482 |
+| `owner_vocabulary` | 19 | 31/33 | 93.0% | 0.860 |
+| `paraphrase` | 17 | **0/29** | 0.0% | 0.000 |
+| `synonym` | 2 | 5/6 | 92.9% | 1.000 |
+| `cross_project` | 4 | 6/10 | 62.5% | 0.750 |
+| `framework` | 5 | 10/17 | 57.1% | 0.600 |
+| `revision` | 4 | 4/8 | 50.0% | 0.375 |
+| `contradiction` | 4 | 4/8 | 41.7% | 0.500 |
+| `stale_fact` | 6 | 3/6 | 50.0% | 0.500 |
+| `jargon` | 8 | 4/10 | 43.8% | 0.229 |
+| `archive_episode` | 7 | 5/9 | 57.1% | 0.571 |
+
+- **Paraphrase recall is zero by construction:** a `paraphrase` question shares no production term with any expected item (test-enforced, as the bundled "paraphrase, no shared words" category), and the baseline admits only term-sharing items, so its 0/29 is definitional, not a new finding. The first-use trial's probes were not overlap-free (1/6). What these queries measure is what lexical retrieval admits instead (noise) and what a future, independently reviewed candidate recovers. Owner-vocabulary questions recall 31/33.
+- **Each group's shortfall is almost entirely its paraphrase half.** The three other misses: `d0-xp1` (`d0-x02` outranked), `d0-jg5` (Project Ember's approved claim surfaced only as a provenance link) and `d0-fw3` (synonym; the corrected criterion `d0-f05` has no shared term).
+- **Outcomes (local = cloud):** 36 recalled, 12 policy-excluded as expected, 40 `no_match`, 1 `provenance_only` (Project Ember's approved claim), 1 outranked, 0 policy violations or mismatches. Noise 231 of 298 included items; precision 22.5%.
+- **`no_answer`:** 4 of 7 questions admit something (false-admission rate 57.1%, empty-context rate 42.9%): 19 false-admission items, 1,468 raw content characters, local and cloud. This is the baseline any later D6 candidate must not exceed.
+- **Cross-project false links:** the bird question (`d0-xp3`) recalls its two items but also admits 10 noise items, all Kestrel-project records, stand-ups and claims sharing the word.
+- **Token stability:** 0/45 tokens changed by an unrelated write; 45/45 identical on an unchanged vault.
+
+**Oracle status: PENDING INDEPENDENT ORACLE REVIEW.** One builder wrote the corpus, questions, expected/acceptable sets and wording labels, and has now seen baseline results, so these questions are no longer blind for that builder. Before any candidate run, an independent evaluator reviews the oracle (and may replace or extend it); per the blind protocol above, a later blind claim needs newly authored held-out questions. Nothing is tuned against this oracle. Self-authored threats apply in full: paraphrase and jargon are over-represented by design, the wording labels are mechanical term-overlap checks, and with 68 eligible items one item is about 1.5 points.
+
 ## Task
 
 Build a small, deterministic synthetic corpus and a harness that evaluate Context Compiler retrieval:
@@ -112,6 +167,7 @@ Run it with `python -m evaluation.retrieval` from the project directory, which w
 | `evaluation/retrieval/results.json` | Machine-readable results, per retriever and per query. |
 | `evaluation/retrieval/report.md` | Generated tables, including per-query outcomes. |
 | `tests/test_retrieval_evaluation.py` | Harness tests (see *Tests*). |
+| `evaluation/retrieval/d0/` | D0 frozen inputs (corpus and queries; oracle pending independent review), run through the external-input path. Checked by `tests/test_retrieval_d0.py`. |
 
 ## Method
 
@@ -506,6 +562,8 @@ These remain open (ADR-0005 §12.2 lists the same four):
 - **Harness logic:** every branch of the outcome taxonomy, the ranking tie-break and the alias rewriting are tested.
 
 The module is skipped where SQLite lacks FTS5.
+
+`tests/test_retrieval_d0.py` checks the D0 fixture's structure, labels and policy consistency (see *D0 evaluation slice*); it pins no D0 result.
 
 ## NOT MEASURED
 
