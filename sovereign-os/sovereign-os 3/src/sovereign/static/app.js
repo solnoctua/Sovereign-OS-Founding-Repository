@@ -242,8 +242,26 @@ async function prepare(chat,turn,notice=null){
     // nothing to approve; it is never compiled again on its own.
     if(listsForgotten(turn))Object.assign(turn,{status:"error",error:STILL_HELD,plan:null,request:null,used:[],listed:[]});
   }catch(e){if(!current(chat,turn,seq))return;turn.status="error";turn.error=`Could not prepare this message: ${e.message}`}
+  // ADR-0016: inside a conversation the person approved for this model, a covered plan is sent without another click.
+  // The server still receives the exact token of the plan compiled just now; two automatic attempts at most.
+  if(turn.status==="review"&&covered(chat,turn)&&(turn.autoTries=(turn.autoTries||0)+1)<=2){turn.auto=true;return approve(chat,turn)}
+  turn.auto=false;
   draw(chat);
 }
+// A conversation approval (ADR-0016) lives only in this tab and names one provider and model. It covers the person's
+// messages, this conversation's earlier turns, private memory items and passages of earlier conversations. It never
+// covers a blocked plan, a provider that is not configured, or a reply another provider wrote inside this conversation.
+function covered(chat,turn){
+  const g=chat.grant,plan=turn.plan;
+  return !!g&&!!plan&&g.provider===turn.provider&&g.model===(turn.model||"")&&!plan.disclosure.blocked
+    &&!(plan.conversation?.carryover||[]).length&&!!state.providers.find(p=>p.id===turn.provider)?.ready;
+}
+function approveConversation(chat,turn){
+  if(turn.status!=="review")return;
+  chat.grant={provider:turn.provider,model:turn.model||""};
+  return approve(chat,turn);
+}
+function revokeGrant(chat){chat.grant=null;updateComposer()}
 async function approve(chat,turn){
   if(turn.status!=="review")return;
   const seq=begin(turn);turn.status="sending";turn.reply="";turn.controller=new AbortController();draw(chat);const started=performance.now();
@@ -557,11 +575,13 @@ function reviewCard(chat,turn){
   if(plan.outbound){const d=el("details","payload");d.append(el("summary","","Exact payload"),el("pre","",plan.outbound.messages.map(m=>`[${m.role}]\n${m.content}`).join("\n\n")));card.append(d)}
   if(plan.outbound?.request){const wire=el("details","request-profile");wire.append(el("summary","","Exact provider body including visual instructions"),el("pre","",JSON.stringify(plan.outbound.request,null,2)));card.append(wire)}
   const actions=el("div","review-actions");const go=button("Approve & send",()=>approve(chat,turn),"primary");go.disabled=!!plan.disclosure.blocked||!ready;
-  actions.append(go,button("Cancel",()=>cancel(chat,turn),"secondary"));
+  const standing=button("Approve for this conversation",()=>approveConversation(chat,turn),"primary");
+  standing.disabled=go.disabled||!!(plan.conversation?.carryover||[]).length;go.className="secondary";
+  actions.append(standing,go,button("Cancel",()=>cancel(chat,turn),"secondary"));
   if(plan.recall?.included.length)actions.append(button("Send without earlier conversations",()=>{turn.recall=false;prepare(chat,turn)},"secondary"));
   else if(turn.recall===false)actions.append(button("Search earlier conversations",()=>{turn.recall=true;prepare(chat,turn)},"secondary"));
   card.append(actions);
-  card.append(el("p","micro","Approving sends exactly this payload, for this message only. Sensitive items never leave this device. The provider's retention policy applies."));
+  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent. You are asked again if the model changes, a plan is blocked or the page is reloaded. Sensitive items never leave this device. The provider's retention policy applies.`));
   return card;
 }
 // ADR-0015: passages of other saved conversations. Shown as discussion, never as memory or evidence.
@@ -603,6 +623,7 @@ function replyView(chat,turn,isLast){
   const meta=el("div","msg-meta");
   meta.append(el("span","",[providerName(turn.provider),turn.model||"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:"",
     used===undefined?"":`sent ${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}`].filter(Boolean).join(" · ")));
+  if(turn.auto)meta.append(el("span","auto-sent","sent under this conversation's approval"));
   meta.append(el("span","",`Reported model: ${turn.reportedModel||"not supplied"}${turn.reportedUpstream?" · upstream: "+turn.reportedUpstream:""}`));
   if(turn.usage){meta.append(el("span","usage",`Tokens: ${turn.usage.input_tokens??"?"} in / ${turn.usage.output_tokens??"?"} out · cost unavailable`))}
   meta.append(button("Copy",e=>copy(turn.reply,e.currentTarget)));
@@ -661,6 +682,7 @@ function updateLimit(){
 }
 function updateComposer(){
   const pending=pendingTurn(activeChat()),id=$("provider").value,p=state.providers.find(x=>x.id===id);
+  const grant=activeChat()?.grant,granted=!pending&&!!grant&&grant.provider===id&&grant.model===($("model").value||"")&&!!p?.ready;
 
   $("send").disabled=!!pending;
   for(const b of $("study-options").querySelectorAll("button"))b.disabled=!!pending;
@@ -671,10 +693,12 @@ function updateComposer(){
   if(stopHadFocus&&!sending)$("message").focus();
   $("composer-note").textContent=sending?(pending.reply?"A reply is arriving. You can scroll and read freely; Stop or Esc ends it.":`Waiting for ${providerName(pending.provider)}. You can scroll and read freely; Stop or Esc cancels.`):pending?"Approve or cancel the message above first.":
     id==="local"?"Local: searches your vault. No model is called and nothing leaves this device.":
+    granted?`${providerName(id)}: messages in this conversation are sent without a review. Each reply lists what was sent.`:
     p?.ready?`${providerName(id)}: before each message is sent you review exactly what leaves this device.`:
     `${providerName(id)} is not configured: set its API key and model, then restart VELA. You can still preview what would be sent.`;
   const over=updateLimit(),note=$("composer-note");note.classList.toggle("bad",over&&!pending);note.dataset.limit=over&&!pending?"1":"";
   if(over&&!pending)note.textContent=limitMessage();
+  else if(granted)note.append(" ",button("Review each message again",()=>revokeGrant(activeChat())));
 }
 function autosize(){const t=$("message");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,Math.max(220,Math.round(window.innerHeight*0.4)))+"px"}
 function showView(view){

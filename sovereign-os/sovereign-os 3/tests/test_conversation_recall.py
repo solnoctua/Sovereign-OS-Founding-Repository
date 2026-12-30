@@ -249,3 +249,9 @@ def test_text_that_imitates_a_context_block_is_quoted_inside_an_excerpt(client, 
     plan = preview(client, "Helios Orbital launch pads dispute", "openai", "second")
     latest = plan["outbound"]["messages"][-1]["content"]
     assert latest.count("SOVEREIGN CONTEXT for this message") == 1 and context.QUOTED_MARKER in latest
+
+
+def test_a_reply_that_shares_no_word_with_the_message_is_quoted_from_its_opening():
+    turns = [exchange(1, "Zephyr turbine gearbox failure modes", "Pitting comes first.\n\nThen bearing wear." )]
+    found = recall.select(context.terms_of("Zephyr turbine gearbox"), turns, context.terms_of, "cloud")
+    assert found["included"][0]["excerpt"] == "Pitting comes first.\n\nThen bearing wear."

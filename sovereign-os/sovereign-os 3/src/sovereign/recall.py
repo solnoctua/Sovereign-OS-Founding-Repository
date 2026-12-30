@@ -79,6 +79,10 @@ def _excerpt(reply: str, weight: Callable[[str], float], policy: RecallPolicy) -
         text = clip(parts[n], room)
         chosen.append((n, text))
         used += len(text) + len(ELLIPSIS)
+    if not chosen and parts:
+        # The person's earlier message matched and no passage of the reply shares its words: the opening of the reply
+        # is still the answer to a relevant question, and an empty quotation would say nothing.
+        return clip(parts[0], min(policy.passage_chars, policy.max_excerpt_chars))
     chosen.sort()
     out = ""
     for position, (n, text) in enumerate(chosen):

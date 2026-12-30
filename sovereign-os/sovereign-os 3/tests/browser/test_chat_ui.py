@@ -1607,3 +1607,69 @@ def test_vela_memory_boxes_never_cut_a_paste(page, server):
     assert page.evaluate("document.getElementById('note').value.length") == len(text)
     assert page.locator("#library").inner_text() == before                # nothing was saved
     assert page.locator("#edit-text").get_attribute("maxlength") is None
+
+
+# --- ADR-0015 (conversation recall) and ADR-0016 (approval per conversation), both PROPOSED -----------------------
+
+def test_a_conversation_approval_sends_later_messages_without_a_review_until_it_is_withdrawn(page, server):
+    say(page, "How does Lantern store readings?", "openai")
+    card = page.locator(".msg.review")
+    expect(card.get_by_role("button", name="Approve & send")).to_be_visible()      # the single-message path remains
+    card.get_by_role("button", name="Approve for this conversation").click()
+    expect(page.locator(".msg.assistant")).to_have_count(1)
+    say(page, "And how long does the Lantern battery last?", "openai")              # no review card this time
+    expect(page.locator(".msg.assistant")).to_have_count(2)
+    expect(page.locator(".msg.review")).to_have_count(0)
+    expect(page.locator(".msg.assistant").nth(1)).to_contain_text("sent under this conversation's approval")
+    expect(page.locator(".msg.assistant").nth(1).locator("details.items summary").last).to_contain_text("Memory used")
+    assert len(server["calls"]) == 2
+    # Another provider is not covered: its reply would also carry the first provider's replies.
+    say(page, "Compare the two.", "kimi")
+    expect(page.locator(".msg.review")).to_have_count(1)
+    assert len(server["calls"]) == 2
+    page.locator(".msg.review").get_by_role("button", name="Cancel").click()
+    # Withdrawing the approval brings the review back for the approved provider too.
+    page.select_option("#provider", "openai")
+    page.locator("#composer-note").get_by_role("button", name="Review each message again").click()
+    say(page, "What syncs every 5 minutes?", "openai")
+    expect(page.locator(".msg.review")).to_have_count(1)
+    assert len(server["calls"]) == 2
+
+
+def test_an_approval_belongs_to_one_conversation_and_does_not_survive_a_reload(page, server):
+    say(page, "How does Lantern store readings?", "openai")
+    page.locator(".msg.review").get_by_role("button", name="Approve for this conversation").click()
+    expect(page.locator(".msg.assistant")).to_have_count(1)
+    page.locator("#new-chat").click()
+    say(page, "How long does the Lantern battery last?", "openai")
+    expect(page.locator(".msg.review")).to_have_count(1)                             # a new conversation asks again
+    page.locator(".msg.review").get_by_role("button", name="Cancel").click()
+    page.reload()
+    page.locator(".chat-item").last.click()
+    expect(page.locator(".msg.assistant")).to_have_count(1)
+    say(page, "And the battery?", "openai")
+    expect(page.locator(".msg.review")).to_have_count(1)                             # the approval lived in the tab only
+    assert len(server["calls"]) == 1
+
+
+def test_a_new_conversation_shows_and_cites_the_earlier_conversation_it_quotes(page, server):
+    say(page, "Explain the Zephyr turbine gearbox failure modes.", "kimi")
+    page.locator(".msg.review").get_by_role("button", name="Approve & send").click()
+    expect(page.locator(".msg.assistant")).to_have_count(1)
+    page.locator("#new-chat").click()
+    say(page, "Which Zephyr turbine gearbox failure modes matter most?", "openai")
+    card = page.locator(".msg.review")
+    expect(card.locator(".review-summary")).to_contain_text("passages from 1 earlier exchange")
+    expect(card.locator(".warn")).to_contain_text("replies written by Kimi: approving sends them to OpenAI")
+    expect(card.locator(".context-item.recalled")).to_contain_text("Reply 1 from kimi.")
+    card.get_by_role("button", name="Send without earlier conversations").click()
+    expect(card.locator(".context-item.recalled")).to_have_count(0)
+    card.get_by_role("button", name="Search earlier conversations").click()
+    expect(card.locator(".context-item.recalled")).to_have_count(1)
+    card.get_by_role("button", name="Approve & send").click()
+    reply = page.locator(".msg.assistant")
+    expect(reply.locator(".msg-meta")).to_contain_text("quoted 1 earlier exchange")
+    assert "EARLIER CONVERSATIONS" in server["calls"][-1]["messages"][-1]["content"]
+    reply.locator("details.items summary").first.click()
+    reply.get_by_role("button", name="Open conversation").click()
+    expect(page.locator("#chat-title")).to_contain_text("Explain the Zephyr turbine gearbox")
