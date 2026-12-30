@@ -12,6 +12,7 @@ import json
 import os
 import time
 from . import registry
+from . import subscription
 import re
 from typing import AsyncIterator
 
@@ -46,6 +47,12 @@ PROVIDERS.update({
  "openrouter":{"name":"OpenRouter","api_key":"OPENROUTER_API_KEY","model":"OPENROUTER_MODEL","models":"OPENROUTER_MODELS","transport":"chat_completions","endpoint":"https://openrouter.ai/api/v1/chat/completions"},
  "ollama":{"name":"Ollama (local inference)","api_key":"SOVEREIGN_OLLAMA_ENABLED","model":"OLLAMA_MODEL","models":"OLLAMA_MODELS","transport":"chat_completions","endpoint":"http://127.0.0.1:11434/v1/chat/completions"}
 })
+# ADR-0017 (PROPOSED): Claude through the person's own subscription, in Anthropic's own runtime. Enabled by a flag, not
+# a key: Sovereign holds no credential for it. No catalog; the runtime resolves the model names.
+PROVIDERS["claude-subscription"] = {"name": "Claude (your subscription)", "api_key": "SOVEREIGN_CLAUDE_SUBSCRIPTION",
+    "model": "CLAUDE_SUBSCRIPTION_MODEL", "models": "CLAUDE_SUBSCRIPTION_MODELS", "transport": subscription.TRANSPORT,
+    "endpoint": subscription.ENDPOINT, "defaults": ("opus", "sonnet", "haiku")}
+FLAG_ENABLED = frozenset({"ollama", "claude-subscription"})       # enabled with "1"; there is no API key to hold
 CATALOG_URLS={"openai":"https://api.openai.com/v1/models", "anthropic":"https://api.anthropic.com/v1/models", "kimi":"https://api.moonshot.ai/v1/models", "openrouter":"https://openrouter.ai/api/v1/models", "ollama":"http://127.0.0.1:11434/api/tags"}
 CATALOGS={}
 CATALOG_ERRORS={}
@@ -59,7 +66,7 @@ def cached(provider):
 
 async def discover(provider):
     """Explicit metadata-only refresh, no context or question; atomic cache replacement."""
-    if provider not in PROVIDERS: raise ValueError("Unknown provider")
+    if provider not in CATALOG_URLS: raise ValueError("Unknown provider" if provider not in PROVIDERS else "This connection has no model catalog")
     key=os.getenv(PROVIDERS[provider]["api_key"],"")
     if not key or (provider=="ollama" and key!="1"): raise ValueError("Connection is not configured")
     fingerprint=credential_fingerprint(provider)
@@ -131,6 +138,8 @@ def _configuration(provider: str):
     config = PROVIDERS[provider]
     default = os.getenv(config["model"], "").strip()
     models = list(dict.fromkeys([s.strip() for s in os.getenv(config["models"], "").split(",") if s.strip()]))
+    if not default and not models:
+        models = list(config.get("defaults", ()))
     if default and default not in models:
         models.insert(0, default)
     if not default and models:
@@ -175,12 +184,15 @@ def available() -> list[dict]:
         except ValueError as exc:
             default, models, error = None, [], str(exc)
         # Presence only. This never verifies an account or makes a billable request.
-        has_key = (os.getenv(config["api_key"]) == "1") if provider=="ollama" else bool(os.getenv(config["api_key"]))
+        has_key = (os.getenv(config["api_key"]) == "1") if provider in FLAG_ENABLED else bool(os.getenv(config["api_key"]))
+        if provider == "claude-subscription" and has_key and not subscription.available():
+            error = "The Claude Agent SDK is not installed (pip install 'sovereign-os[subscriptions]')."
         ready = bool(has_key and models and not error)
         options.append({"id": provider, "name": config["name"], "cloud": True, "ready": ready,
                         "configured": ready, "verified": False, "default_model": default,
                         "status": "invalid_configuration" if error else "configured_unverified" if ready else "awaiting_credentials",
                         "error": error or CATALOG_ERRORS.get(provider), "local_inference":provider=="ollama",
+                        "billing": "subscription" if provider == "claude-subscription" else "local" if provider == "ollama" else "api",
                         "discovery": {"fetched_at":cached(provider).get("fetched_at"),"generation_verified":False},
                         "models": [{**cached(provider).get("models",{}).get(m,registry.model(provider,m)), "ready":ready} for m in models]})
     return options
@@ -192,6 +204,8 @@ def payload(profile: dict, messages: list[dict]) -> dict:
         from .visuals import PROMPT
         messages=[dict(m) for m in messages]
         messages[0]={**messages[0],"content":messages[0]["content"]+"\n\n"+PROMPT}
+    if profile["transport"] == subscription.TRANSPORT:
+        return subscription.payload(profile, messages)
     settings=profile.get("options",{})
     common = {"model": profile["model"], "stream": profile["stream"]}
     if profile["provider"] == "openai":
@@ -394,6 +408,20 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
         raise ProviderError("configuration_changed") from None
     if current != profile:
         raise ProviderError("configuration_changed")
+    if profile["transport"] == subscription.TRANSPORT:
+        if os.getenv(PROVIDERS[provider]["api_key"]) != "1" or not profile["model"]:
+            raise ProviderError("configuration")
+        try:
+            async with asyncio.timeout(profile["timeout_seconds"]):
+                async for event in subscription.execute(profile, payload(profile, messages), ProviderError, _delta):
+                    yield event if event["type"] == "delta" else {
+                        **event, "provider": provider, "model": profile["model"], "request_id": None,
+                        "configuration": profile.get("options", {}), "transport": profile["transport"]}
+        except TimeoutError:
+            raise ProviderError("timeout") from None
+        except (ValueError, TypeError, KeyError, AttributeError, UnicodeError):
+            raise ProviderError("protocol") from None
+        return
     key = os.getenv(PROVIDERS[provider]["api_key"])
     if not key or not profile["model"]:
         raise ProviderError("configuration")
