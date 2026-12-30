@@ -18,9 +18,19 @@ from typing import AsyncIterator
 import httpx
 
 VERSION = "sovereign.provider.v1"
-MAX_OUTPUT_TOKENS = 2048
-MAX_OUTPUT_CHARS = 16000
-TIMEOUT_SECONDS = 60
+# Raised on 2026-12-30 (founder directive: frontier-quality answers). The earlier 2,048 tokens and 60 seconds cut long
+# answers short and, on models whose reasoning counts against the output limit, could leave no room for a reply at
+# all. Every value below is part of the previewed, token-bound profile, so a change always needs a new approval.
+# SOVEREIGN_MAX_OUTPUT_TOKENS lowers or raises the token limit for a model that accepts less or more.
+def _output_tokens() -> int:
+    raw = os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS", "")
+    return int(raw) if raw.isascii() and raw.isdigit() and 256 <= int(raw) <= 128_000 else 16_000
+
+
+MAX_OUTPUT_TOKENS = _output_tokens()
+MAX_OUTPUT_CHARS = 120_000
+TIMEOUT_SECONDS = 600        # one whole generation
+READ_TIMEOUT_SECONDS = 120   # silence between two chunks (a model may think before its first word)
 MAX_STREAM_BYTES = 4 * 1024 * 1024
 MAX_EVENT_BYTES = 256 * 1024
 MAX_EVENTS = 8192
@@ -396,7 +406,7 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
     chars = 0
     try:
         async with asyncio.timeout(profile["timeout_seconds"]):
-            async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=10.0), follow_redirects=False, trust_env=False) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT_SECONDS, connect=10.0), follow_redirects=False, trust_env=False) as client:
                 async with client.stream("POST", profile["endpoint"], headers=headers, json=body) as response:
                     if response.status_code != 200:
                         code = ("authentication" if response.status_code in {401, 403} else "rate_limit" if response.status_code == 429
