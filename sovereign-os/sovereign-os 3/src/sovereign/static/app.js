@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id);
 const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers:[],editId:null,
   chats:[],activeId:null,query:"",forgotten:new Set(),
   conversation:{max_message_chars:16000,max_request_messages:64,max_question_chars:16000,retrieval_question_chars:2000}};
-const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference","claude-subscription":"Claude · your subscription"};
+const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference","claude-subscription":"Claude · your subscription","chatgpt-subscription":"ChatGPT · your subscription"};
 const providerName=id=>PROVIDER_NAME[id]||id;
 const s=n=>n===1?"":"s";
 function setStatus(message, bad=false){const p=$("capture-status");p.textContent=message;p.style.color=bad?"#e6a9a2":"#9ebda7"}
@@ -1088,6 +1088,14 @@ function updateModels(preferred){
   if(preferred && ![...select.options].some(o=>o.value===preferred)){const missing=el("option","",preferred+" (unavailable — refresh or explicitly choose another)");missing.value=preferred;select.append(missing)}
   select.value=[...select.options].some(o=>o.value===before)?before:provider?.default_model||select.options[0].value;
   select.disabled=!provider?.cloud||!!modelPicker?.pinned;
+  updateEffort();
+}
+// Reasoning effort for the selected model, where its route documents levels. The empty choice sends none.
+function updateEffort(preferred=$("effort").value){   // a redraw keeps the chosen level while the model still offers it
+  const select=$("effort"),levels=selectedModel()?.capabilities?.reasoning_efforts||[];
+  select.replaceChildren();const none=el("option","","Default effort");none.value="";select.append(none);
+  for(const level of levels){const option=el("option","",`Effort · ${level}`);option.value=level;select.append(option)}
+  select.value=levels.includes(preferred)?preferred:"";select.hidden=!levels.length;
 }
 function showConnections(){
   const box=$("connections-body");box.replaceChildren();
@@ -1128,12 +1136,15 @@ async function loadTextAttachment(){
 
 // Shared registry controls; all preferences are transient and never grant egress.
 let modelPicker=null,chosenOptions={},chosenKey="";
-function modelSettings(){return chosenKey===$("provider").value+"/"+$("model").value?{...chosenOptions}:{};}
+function modelSettings(){
+  const {reasoning_effort,...rest}=chosenKey===$("provider").value+"/"+$("model").value?chosenOptions:{};
+  return $("effort").value?{...rest,reasoning_effort:$("effort").value}:rest;
+}
 function initModelRegistry(){
  const toolbar=el('div','model-toolbar');const pick=button('Browse models',()=>modelPicker.open()),compare=button('Compare models',()=>{if(overLimit($('message').value.trim())){updateComposer();$('message').focus();return;}const chat=activeChat(),turn={id:'comparison-end'};const history=chat?historyBefore(chat,turn).history:[];modelPicker.compare({question:$('message').value,conversation:{history},source_ids:selectedRecords().map(r=>r.id),visuals:true});});
  toolbar.append(pick,compare);document.querySelector('.chat-header').append(toolbar);
- modelPicker=SovereignModels.create({getSelection:()=>$("provider").value!=="local"&&$("model").value?{provider:$("provider").value,model:$("model").value,options:modelSettings()}:null,onPin:pin=>{$("provider").disabled=pin;$("model").disabled=pin||$("provider").value==="local";},onCatalog:providers=>{state.providers=providers;const selected=$('provider').value;const before=$('model').value;$('provider').replaceChildren(...providers.map(p=>{const o=el('option','',providerName(p.id));o.value=p.id;return o;}));$('provider').value=selected;updateModels(before);},onSelect:value=>{chosenOptions=value.options;chosenKey=value.provider+"/"+value.model;$('provider').value=value.provider;updateModels(value.model);const chat=activeChat();if(chat){chat.provider=value.provider;chat.model=value.model;}updateComposer();$('provider').disabled=modelPicker.pinned;}});
- $('provider').addEventListener('change',()=>{chosenOptions={};});$('model').addEventListener('change',()=>{chosenOptions={};});
+ modelPicker=SovereignModels.create({getSelection:()=>$("provider").value!=="local"&&$("model").value?{provider:$("provider").value,model:$("model").value,options:modelSettings()}:null,onPin:pin=>{$("provider").disabled=pin;$("model").disabled=pin||$("provider").value==="local";},onCatalog:providers=>{state.providers=providers;const selected=$('provider').value;const before=$('model').value;$('provider').replaceChildren(...providers.map(p=>{const o=el('option','',providerName(p.id));o.value=p.id;return o;}));$('provider').value=selected;updateModels(before);},onSelect:value=>{chosenOptions=value.options;chosenKey=value.provider+"/"+value.model;$('provider').value=value.provider;updateModels(value.model);updateEffort(value.options?.reasoning_effort);const chat=activeChat();if(chat){chat.provider=value.provider;chat.model=value.model;}updateComposer();$('provider').disabled=modelPicker.pinned;}});
+ $('provider').addEventListener('change',()=>{chosenOptions={};});$('model').addEventListener('change',()=>{chosenOptions={};updateEffort();});
 }
 window.addEventListener('DOMContentLoaded',initModelRegistry);
 

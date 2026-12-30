@@ -30,15 +30,36 @@ NETWORK_IMPORTS = re.compile(r"^\s*(?:import|from)\s+(openai|httpx|requests|urll
 EXPECTED_TRIGGER_COUNT = 46
 
 
+# Modules besides providers.py that may hold a network-capable import, each for one stated purpose, and each reachable
+# only through providers.py (checked below), so `providers.generate` stays the single place content can leave from.
+#   chatgpt.py       ADR-0018: OAuth sign-in, token refresh and the account's model list. It is never given a message.
+#   subscription.py  ADR-0017: hands one approved request to Anthropic's runtime (claude_agent_sdk), called by providers.
+NETWORK_HELPERS = {"chatgpt.py": "chatgpt", "subscription.py": "subscription"}
+VENDOR_RUNTIME = re.compile(r"^\s*(?:import|from)\s+(claude_agent_sdk|jwt)\b", re.M)
+
+
 def test_only_the_provider_adapter_imports_network_clients():
     offenders = {}
     for path in SRC.rglob("*.py"):
-        if path.name == "providers.py":
+        if path.name == "providers.py" or path.name in NETWORK_HELPERS:
             continue
-        found = NETWORK_IMPORTS.findall(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        found = NETWORK_IMPORTS.findall(text) + VENDOR_RUNTIME.findall(text)
         if found:
             offenders[path.name] = found
     assert not offenders, f"personal content may leave the process only through providers.py: {offenders}"
+
+
+def test_network_helpers_are_reached_only_through_the_provider_adapter():
+    for path in SRC.rglob("*.py"):
+        if path.name == "providers.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        for helper, module in NETWORK_HELPERS.items():
+            if path.name != helper:
+                assert not re.search(rf"^\s*(?:from \S+ )?import .*\b{module}\b", text, re.M), (path.name, module)
+    # The sign-in module takes no conversation content: nothing in it accepts messages or a prompt.
+    assert not re.search(r"\b(messages|prompt|question)\b", (SRC / "chatgpt.py").read_text(encoding="utf-8"))
 
 
 def test_app_calls_the_provider_at_exactly_one_site():

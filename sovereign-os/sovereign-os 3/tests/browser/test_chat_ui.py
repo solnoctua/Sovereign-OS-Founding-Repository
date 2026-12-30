@@ -1430,7 +1430,8 @@ def test_vela_model_selection_sits_in_the_composer_next_to_send(page, server):
     expect(composer.locator("#provider")).to_be_visible()
     expect(composer.locator("#model")).to_be_attached()
     right = page.locator(".composer-right > *")
-    assert right.evaluate_all("nodes => nodes.map(n => n.querySelector('select')?.id || n.id)") == ["provider", "model", "send", "stop"]
+    assert right.evaluate_all("nodes => nodes.map(n => n.querySelector('select')?.id || n.id)") == ["provider", "model", "effort", "send", "stop"]
+    expect(page.locator("#effort")).to_be_hidden()                        # shown only for a model with effort levels
     expect(page.locator("#stop")).to_be_hidden()                          # Stop replaces Send only while a reply is due
     page.select_option("#provider", "local")
     expect(page.locator("#composer-note")).to_contain_text("No model is called")

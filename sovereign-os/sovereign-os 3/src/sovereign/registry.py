@@ -39,6 +39,14 @@ def model(provider, identifier, raw=None, source="configured"):
                      if isinstance(effort.get(level),dict) and effort[level].get("supported") is True]
             capability_source="https://platform.claude.com/docs/en/api/models/list"
 
+    # Subscription routes (ADR-0017, ADR-0018): the effort levels their runtimes accept. Not verified per model: a
+    # level a model does not support is refused by the provider with a fixed message.
+    if provider=="claude-subscription":
+        efforts=["low","medium","high","xhigh","max"]; capability_source="claude-agent-sdk EffortLevel"
+    if provider=="chatgpt-subscription":
+        efforts=DOCUMENTED["openai"].get(identifier,{}).get("reasoning_efforts") or ["low","medium","high"]
+        capability_source="https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference"
+
     return {"id":identifier,"name":str(raw.get("display_name") or raw.get("name") or identifier)[:200],
       "registry_version":VERSION,"discovery_source":source,"verified":False,
       "capabilities":{"text":None,"streaming":True,"history":provider!="kimi", "tools":False,"attachments":False,

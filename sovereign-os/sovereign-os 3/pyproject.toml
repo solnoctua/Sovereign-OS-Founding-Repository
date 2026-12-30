@@ -12,7 +12,8 @@ dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "openai>=1.90,<3", "htt
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "httpx>=0.27,<1"]
 browser = ["playwright==1.65.2"]
-subscriptions = ["claude-agent-sdk>=0.2.205,<0.3"]   # ADR-0017: Claude through the person's own subscription
+# ADR-0017: Claude through the person's own subscription. ADR-0018: ID-token validation for Sign in with ChatGPT.
+subscriptions = ["claude-agent-sdk>=0.2.205,<0.3", "pyjwt[crypto]>=2.8,<3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

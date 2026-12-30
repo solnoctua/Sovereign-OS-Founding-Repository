@@ -12,6 +12,7 @@ import json
 import os
 import time
 from . import registry
+from . import chatgpt
 from . import subscription
 import re
 from typing import AsyncIterator
@@ -51,14 +52,24 @@ PROVIDERS.update({
 # a key: Sovereign holds no credential for it. No catalog; the runtime resolves the model names.
 PROVIDERS["claude-subscription"] = {"name": "Claude (your subscription)", "api_key": "SOVEREIGN_CLAUDE_SUBSCRIPTION",
     "model": "CLAUDE_SUBSCRIPTION_MODEL", "models": "CLAUDE_SUBSCRIPTION_MODELS", "transport": subscription.TRANSPORT,
-    "endpoint": subscription.ENDPOINT, "defaults": ("opus", "sonnet", "haiku")}
-FLAG_ENABLED = frozenset({"ollama", "claude-subscription"})       # enabled with "1"; there is no API key to hold
+    "endpoint": subscription.ENDPOINT, "defaults": ("opus", "fable", "sonnet", "haiku")}
+# ADR-0018 (PROPOSED): ChatGPT plan usage through Sign in with ChatGPT, OpenAI's documented flow for locally run apps.
+# The sign-in lives in a protected file (chatgpt.py), never in the environment; its model list comes from the account.
+CHATGPT_TRANSPORT = "responses_chatgpt"
+PROVIDERS["chatgpt-subscription"] = {"name": "ChatGPT (your subscription)", "api_key": "SOVEREIGN_CHATGPT_SUBSCRIPTION",
+    "model": "CHATGPT_SUBSCRIPTION_MODEL", "models": "CHATGPT_SUBSCRIPTION_MODELS", "transport": CHATGPT_TRANSPORT,
+    "endpoint": chatgpt.RESPONSES}
+SUBSCRIPTIONS = frozenset({"claude-subscription", "chatgpt-subscription"})
+FLAG_ENABLED = frozenset({"ollama"}) | SUBSCRIPTIONS              # enabled with "1"; there is no API key to hold
 CATALOG_URLS={"openai":"https://api.openai.com/v1/models", "anthropic":"https://api.anthropic.com/v1/models", "kimi":"https://api.moonshot.ai/v1/models", "openrouter":"https://openrouter.ai/api/v1/models", "ollama":"http://127.0.0.1:11434/api/tags"}
 CATALOGS={}
 CATALOG_ERRORS={}
 
 def credential_fingerprint(provider):
-    return hashlib.sha256(os.getenv(PROVIDERS[provider]["api_key"], "").encode()).hexdigest()
+    # For ChatGPT the approval is also bound to which sign-in would be used (an opaque value, never a token).
+    signed = provider == "chatgpt-subscription" and os.getenv(PROVIDERS[provider]["api_key"]) == "1"
+    extra = "\n" + chatgpt.identity() if signed else ""
+    return hashlib.sha256((os.getenv(PROVIDERS[provider]["api_key"], "") + extra).encode()).hexdigest()
 
 def cached(provider):
     c=CATALOGS.get(provider,{})
@@ -111,7 +122,7 @@ MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 MESSAGES = {
     "configuration": "Provider configuration is missing or invalid. Review the local setup guide.",
     "configuration_changed": "Provider configuration changed. Preview and approve the request again.",
-    "authentication": "Provider rejected the API credential. Check the configured account and key.",
+    "authentication": "Provider rejected the credential. Check the configured key, or sign in again for a subscription route.",
     "rate_limit": "Provider rate or account limit reached. Review the provider console before retrying.",
     "unavailable": "Provider is unavailable. Retry deliberately; no other provider was called.",
     "invalid_request": "Provider rejected this model or request. Review configuration and account access.",
@@ -139,7 +150,10 @@ def _configuration(provider: str):
     default = os.getenv(config["model"], "").strip()
     models = list(dict.fromkeys([s.strip() for s in os.getenv(config["models"], "").split(",") if s.strip()]))
     if not default and not models:
-        models = list(config.get("defaults", ()))
+        if provider == "chatgpt-subscription":      # the account's own list, read only when the route is on
+            models = chatgpt.models() if os.getenv(config["api_key"]) == "1" else []
+        else:
+            models = list(config.get("defaults", ()))
     if default and default not in models:
         models.insert(0, default)
     if not default and models:
@@ -187,12 +201,14 @@ def available() -> list[dict]:
         has_key = (os.getenv(config["api_key"]) == "1") if provider in FLAG_ENABLED else bool(os.getenv(config["api_key"]))
         if provider == "claude-subscription" and has_key and not subscription.available():
             error = "The Claude Agent SDK is not installed (pip install 'sovereign-os[subscriptions]')."
+        if provider == "chatgpt-subscription" and has_key and not error and not chatgpt.identity():
+            error = "Not signed in with ChatGPT. Run: python -m sovereign.chatgpt login"
         ready = bool(has_key and models and not error)
         options.append({"id": provider, "name": config["name"], "cloud": True, "ready": ready,
                         "configured": ready, "verified": False, "default_model": default,
                         "status": "invalid_configuration" if error else "configured_unverified" if ready else "awaiting_credentials",
                         "error": error or CATALOG_ERRORS.get(provider), "local_inference":provider=="ollama",
-                        "billing": "subscription" if provider == "claude-subscription" else "local" if provider == "ollama" else "api",
+                        "billing": "subscription" if provider in SUBSCRIPTIONS else "local" if provider == "ollama" else "api",
                         "discovery": {"fetched_at":cached(provider).get("fetched_at"),"generation_verified":False},
                         "models": [{**cached(provider).get("models",{}).get(m,registry.model(provider,m)), "ready":ready} for m in models]})
     return options
@@ -207,6 +223,16 @@ def payload(profile: dict, messages: list[dict]) -> dict:
     if profile["transport"] == subscription.TRANSPORT:
         return subscription.payload(profile, messages)
     settings=profile.get("options",{})
+    if profile["transport"] == CHATGPT_TRANSPORT:
+        # OpenAI's plan-usage rules: `store: false` and `stream: true` always; instructions instead of a system
+        # message; no `max_output_tokens` and none of the other fields that route rejects.
+        if not profile["stream"]:
+            raise ValueError("ChatGPT plan usage requires a streamed reply.")
+        if not messages or messages[0]["role"] != "system":
+            raise ValueError("ChatGPT plan usage requires the compiler's system message.")
+        return {"model": profile["model"], "instructions": messages[0]["content"],
+                "input": [{"role": m["role"], "content": m["content"]} for m in messages[1:]], "store": False,
+                "stream": True, **({"reasoning": {"effort": settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
     common = {"model": profile["model"], "stream": profile["stream"]}
     if profile["provider"] == "openai":
         return {**common, "input": messages, "max_output_tokens": profile["max_output_tokens"], "store": False, **({"reasoning":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
@@ -425,6 +451,15 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
     key = os.getenv(PROVIDERS[provider]["api_key"])
     if not key or not profile["model"]:
         raise ProviderError("configuration")
+    parser = provider
+    if profile["transport"] == CHATGPT_TRANSPORT:
+        if key != "1":
+            raise ProviderError("configuration")
+        try:
+            key = chatgpt.access_token()        # renewed first when about to expire; never an API key
+        except chatgpt.SignInError:
+            raise ProviderError("authentication") from None
+        parser = "openai"                       # the same Responses stream
     body = payload(profile, messages)
     headers = {"content-type": "application/json"}
     if provider == "anthropic":
@@ -442,7 +477,7 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
                         raise ProviderError(code)
                     request_id = _identifier(response.headers.get("x-request-id") or response.headers.get("request-id"))
                     if profile["stream"]:
-                        async for event in _stream_events(response, provider):
+                        async for event in _stream_events(response, parser):
                             if event["type"] == "delta":
                                 chars += len(event["text"])
                                 if chars > profile["max_output_chars"]:

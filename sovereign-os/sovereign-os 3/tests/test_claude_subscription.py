@@ -141,3 +141,23 @@ def test_the_real_runtime_reports_no_tools_and_no_api_key_before_it_fails_unsign
     else:
         pytest.skip("this machine is signed in to Claude; the unsigned path cannot be shown here")
     assert reported["tools"] == [] and reported["mcp_servers"] == [] and reported["apiKeySource"] == "none"
+
+
+def test_effort_levels_and_models_are_offered_and_the_chosen_effort_reaches_the_runtime(monkeypatch, enabled):
+    route = next(p for p in providers.available() if p["id"] == "claude-subscription")
+    assert [m["id"] for m in route["models"]] == ["opus", "fable", "sonnet", "haiku"]
+    assert route["models"][0]["capabilities"]["reasoning_efforts"] == ["low", "medium", "high", "xhigh", "max"]
+    monkeypatch.setenv("CLAUDE_SUBSCRIPTION_MODELS", "opus,claude-custom-id")          # the person's own list wins
+    assert [m["id"] for m in next(p for p in providers.available() if p["id"] == "claude-subscription")["models"]] == [
+        "opus", "claude-custom-id"]
+    seen = {}
+    scripted(monkeypatch, [init(), text("ok"), result()], seen)
+    profile = providers.resolve_profile("claude-subscription", "opus", True, {"reasoning_effort": "high"}, False)
+    assert providers.payload(profile, MESSAGES)["effort"] == "high"
+
+    async def collect():
+        return [e async for e in providers.generate("claude-subscription", MESSAGES, profile=profile, stream=True)]
+    asyncio.run(collect())
+    assert seen["options"].effort == "high" and seen["options"].model == "opus"
+    with pytest.raises(ValueError):
+        providers.resolve_profile("claude-subscription", "opus", True, {"reasoning_effort": "extreme"}, False)
