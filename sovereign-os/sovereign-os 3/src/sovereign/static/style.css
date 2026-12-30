@@ -575,3 +575,8 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 .archived-toggle{display:block;width:100%;text-align:left;background:transparent;border:0;margin-top:var(--space-3);padding:var(--space-1) var(--space-2);font:500 11px var(--font-mono);letter-spacing:.04em;text-transform:uppercase;color:var(--text-secondary);cursor:pointer;border-radius:var(--radius-sm)}
 .archived-toggle:hover{color:var(--text-primary);background:var(--surface-hover)}
 @media (hover:none){.chat-item .chat-archive{opacity:1}}
+
+/* ADR-0015: earlier conversations quoted for a message */
+.context-item.recalled .recalled-title{display:block;margin:4px 0 2px;font-weight:600}
+.context-item.recalled p{margin:4px 0 0;white-space:pre-wrap;line-height:1.5}
+.context-item.recalled .recalled-asked{color:var(--text-secondary)}

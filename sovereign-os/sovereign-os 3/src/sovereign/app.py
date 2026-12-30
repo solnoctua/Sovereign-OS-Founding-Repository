@@ -119,6 +119,9 @@ def read_preferences(vault_path: str) -> dict:
     return {"theme": theme if theme in ("system", "light", "dark") else "system"}
 
 
+ConversationId = Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{1,64}$")]
+
+
 class CompileIn(BaseModel):
     # extra="forbid": a client cannot smuggle context, roles, authority or messages into a request.
     model_config = ConfigDict(extra="forbid")
@@ -132,18 +135,18 @@ class CompileIn(BaseModel):
     source_ids: list[Text] = Field(default_factory=list, max_length=8)
     # Present only for a conversation turn (ADR-0008). Absent, the request is ADR-0004's single question, unchanged.
     conversation: ConversationIn | None = None
-
-
-ConversationId = Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{1,64}$")]
+    # ADR-0015: a conversation turn may quote earlier saved conversations. `conversation_id` names the one being
+    # written, so its own turns (already sent as history) are not quoted twice; `recall: false` sends none.
+    conversation_id: ConversationId | None = None
+    recall: bool = True
 
 
 class AskIn(CompileIn):
     approve_cloud_disclosure: bool = False
     # The token of the previewed bundle. Required for cloud; checked when given for local.
     context_token: str | None = Field(default=None, max_length=128)
-    # Saving (ADR-0014): where a completed turn is kept. Storage metadata only: never sent to a provider and not
-    # part of the disclosure plan. Absent, nothing is saved.
-    conversation_id: ConversationId | None = None
+    # Saving (ADR-0014): where a completed turn is kept (`conversation_id` above and these). Storage metadata only:
+    # never sent to a provider. Absent, nothing is saved.
     turn_id: ConversationId | None = None
     replaces: ConversationId | None = None
 
@@ -424,7 +427,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
         history = None if body.conversation is None else [m.model_dump() for m in body.conversation.history]
         try:
             profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals)
-            bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history)
+            bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history,
+                                             recall=body.recall, conversation_id=body.conversation_id)
             wire = providers.payload(profile, [dict(m) for m in bundle.messages]) if profile else None
             return context.bind_provider(bundle, profile, wire)
         except context.PinnedSourceForgotten as exc:
@@ -452,7 +456,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                      reply=reply[:store.MAX_REPLY], provider=provider, model=model,
                                      reported_model=reported_model if isinstance(reported_model, str) else None,
                                      usage=usage if isinstance(usage, dict) else None, items=items,
-                                     replaces=question.replaces)
+                                     replaces=question.replaces,
+                                     recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None)
         except (sqlite3.Error, ValueError, TypeError):
             return {"stored": False, "reason": "storage_error"}
 
@@ -527,6 +532,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
                      "items": [{"id": i.candidate.id, "type": i.candidate.type, "role": i.role} for i in bundle.included]}
         if bundle.conversation is not None:
             disclosed["earlier_messages"] = bundle.conversation["sent_messages"]
+        if bundle.recall and bundle.recall["included"]:
+            disclosed["earlier_conversations"] = [{"turn_id": r["turn_id"], "conversation_id": r["conversation_id"]}
+                                                  for r in bundle.recall["included"]]
         common = {"provider": question.provider, "model": bundle.provider_profile["model"], "sources": evidence,
                   "cloud_disclosure": True, "context": bundle.describe(),
                   "receipt": bundle.receipt(transmitted=True).describe(), "disclosed": disclosed}

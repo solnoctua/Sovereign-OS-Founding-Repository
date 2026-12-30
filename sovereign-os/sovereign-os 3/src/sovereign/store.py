@@ -331,7 +331,8 @@ SCHEMA5_ADDITIONS = f"""
 """
 
 
-# Saved conversations (ADR-0014). Transcript content, never memory, authority or a retrieval source, and never part of
+# Saved conversations (ADR-0014). Transcript content, never memory or authority (ADR-0015, PROPOSED, lets another
+# conversation quote an exchange as labelled earlier discussion, nothing more), and never part of
 # a backup. `conversation_turn_refs` names the vault items a turn's reply was compiled with (`included` only). The
 # triggers make every tombstone, from Forget, claim deletion or a trusted restore, remove in the same transaction the
 # earliest turn of each conversation that used the forgotten item and every later turn (ADR-0008 §6.2's suffix rule),
@@ -1048,7 +1049,7 @@ class Vault:
     # --- Saved conversations (ADR-0014) --------------------------------------------
     # Only the server records a turn, from the bundle it actually compiled (`items` = what the reply was compiled with),
     # so a client cannot omit a dependency that Forget must later reach. Nothing pending, under review or interrupted
-    # is stored. Conversation text never becomes memory, authority or a retrieval source.
+    # is stored. Conversation text never becomes memory or authority; ADR-0015 only lets it be quoted, labelled as such.
 
     @staticmethod
     def _item_gone(db, item: Mapping) -> bool:
@@ -1057,15 +1058,27 @@ class Vault:
 
     def record_turn(self, conversation_id: str, turn_id: str, *, kind: str, message: str, reply: str, provider: str,
                     model: str | None, reported_model: str | None, usage: dict | None, items: list[dict],
-                    replaces: str | None = None) -> dict:
+                    replaces: str | None = None, recalled: list[dict] | None = None) -> dict:
         """Store one completed turn. Refused, storing nothing, when an item it was compiled with no longer exists
-        (forgotten while the reply was being written): the same fence the tab applies (ADR-0008 §6.2)."""
-        refs = sorted({("claim" if i["type"] == "claim" else "record", i["id"]) for i in items})
+        (forgotten while the reply was being written): the same fence the tab applies (ADR-0008 §6.2).
+
+        `recalled` (ADR-0015) names the earlier exchanges this reply quoted. The same fence applies to them, and the
+        turn inherits every vault reference they hold, so a later Forget of an item an earlier exchange used also
+        removes this turn: what was derived through recall does not outlive what it was derived from."""
+        recalled = recalled or []
+        refs = {("claim" if i["type"] == "claim" else "record", i["id"]) for i in items}
         kept = [{k: i.get(k) for k in ("id", "type", "role", "label", "pinned")} for i in items]
+        kept += [{"id": r["turn_id"], "type": "recall", "label": r["label"]} for r in recalled]
         at = stamp()
         with self.connection(write=True) as db:
             if any(self._item_gone(db, i) for i in items):
                 return {"stored": False, "reason": "forgotten"}
+            for r in recalled:
+                if not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", r["turn_id"]):
+                    return {"stored": False, "reason": "forgotten"}
+                refs.update((k, i) for k, i in db.execute(
+                    "SELECT item_kind, item_id FROM conversation_turn_refs WHERE turn_id=?", (r["turn_id"],)))
+            refs = sorted(refs)
             if self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", turn_id):
                 return {"stored": False, "reason": "duplicate"}
             if not self._exists(db, "SELECT 1 FROM conversations WHERE id=?", conversation_id):
@@ -1110,6 +1123,46 @@ class Vault:
         return {**out, "role": item.get("role"), "label": item.get("label"),
                 "relevance": {"score": None, "matched_terms": [], "pinned": bool(item.get("pinned")), "via": None}}
 
+    _TITLE = """coalesce(c.custom_title, (SELECT substr(f.message, 1, 80) FROM conversation_turns f
+                WHERE f.conversation_id = c.id ORDER BY f.seq LIMIT 1))"""
+
+    @staticmethod
+    def _turn_refs(db, turn_id: str) -> list[str]:
+        return [f"{kind}:{item}" for kind, item in db.execute(
+            "SELECT item_kind, item_id FROM conversation_turn_refs WHERE turn_id=? ORDER BY item_kind, item_id", (turn_id,))]
+
+    def _recalled(self, db, item: dict) -> dict | None:
+        """An earlier exchange a saved reply quoted, as it exists now (never a stored copy of its text)."""
+        row = db.execute(f"""SELECT t.id AS turn_id, t.conversation_id, t.created_at, t.provider, t.model,
+                             substr(t.message, 1, 300) AS message, {self._TITLE} AS title
+                             FROM conversation_turns t JOIN conversations c ON c.id = t.conversation_id
+                             WHERE t.id=?""", (item["id"],)).fetchone()
+        return None if row is None else {**dict(row), "label": item.get("label"), "refs": self._turn_refs(db, item["id"])}
+
+    def recall_turns(self, exclude_conversation: str | None, limit: int) -> list[dict]:
+        """Saved exchanges another conversation may quote (ADR-0015), newest first, in ONE read snapshot.
+
+        Only replies a model wrote (`kind = 'cloud'`), from conversations that are not archived and are not the one
+        being written. `restricted` is positive validation: an exchange may leave the device only if every vault
+        item its reply was compiled with still exists and is private (for a claim: it has evidence, and every source
+        exists and is private). `refs` are the kind-qualified items it depends on. Read-only; facts only."""
+        blocked = """EXISTS (SELECT 1 FROM conversation_turn_refs r WHERE r.turn_id = t.id AND (
+            (r.item_kind = 'record' AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = r.item_id AND x.sensitivity = 'private'))
+            OR (r.item_kind = 'claim' AND (
+                NOT EXISTS (SELECT 1 FROM claims k WHERE k.id = r.item_id)
+                OR NOT EXISTS (SELECT 1 FROM claim_sources s WHERE s.claim_id = r.item_id)
+                OR EXISTS (SELECT 1 FROM claim_sources s LEFT JOIN records x ON x.id = s.record_id
+                           WHERE s.claim_id = r.item_id AND (x.id IS NULL OR x.sensitivity != 'private'))))))"""
+        with self.connection() as db:
+            rows = db.execute(f"""SELECT t.id, t.conversation_id, t.message, t.reply, t.provider, t.model, t.created_at,
+                                  {self._TITLE} AS title, {blocked} AS restricted
+                                  FROM conversation_turns t JOIN conversations c ON c.id = t.conversation_id
+                                  WHERE t.kind = 'cloud' AND c.archived_at IS NULL AND t.conversation_id != ?
+                                  ORDER BY t.created_at DESC, t.id LIMIT ?""",
+                              (exclude_conversation or "", limit)).fetchall()
+            return [{**dict(row), "restricted": bool(row["restricted"]), "refs": self._turn_refs(db, row["id"])}
+                    for row in rows]
+
     def get_conversation(self, conversation_id: str) -> dict | None:
         with self.connection() as db:
             conv = db.execute("SELECT * FROM conversations WHERE id=?", (conversation_id,)).fetchone()
@@ -1117,10 +1170,13 @@ class Vault:
                 return None
             turns = []
             for t in db.execute("SELECT * FROM conversation_turns WHERE conversation_id=? ORDER BY seq", (conversation_id,)):
-                items = [h for h in (self._hydrate(db, i) for i in json.loads(t["items"])) if h is not None]
+                stored = json.loads(t["items"])
+                items = [h for h in (self._hydrate(db, i) for i in stored if i["type"] != "recall") if h is not None]
+                recalled = [h for h in (self._recalled(db, i) for i in stored if i["type"] == "recall") if h is not None]
                 turns.append({k: t[k] for k in ("id", "seq", "kind", "message", "reply", "provider", "model",
                                                  "reported_model", "created_at")}
-                             | {"usage": json.loads(t["usage"]) if t["usage"] else None, "included": items})
+                             | {"usage": json.loads(t["usage"]) if t["usage"] else None, "included": items,
+                                "recalled": recalled})
         return {**dict(conv), "turns": turns}
 
     def set_conversation(self, conversation_id: str, *, title: str | None = ..., archived: bool | None = None) -> bool:

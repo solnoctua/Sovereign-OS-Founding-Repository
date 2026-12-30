@@ -57,7 +57,7 @@ function afterSave(chat,saved){
 }
 function storedTurn(t){
   const turn={id:t.id,message:t.message,reply:t.reply,provider:t.provider,model:t.model,reportedModel:t.reported_model,usage:t.usage,
-    status:t.kind==="local"?"local":"done",context:{included:t.included,excluded:[]},pins:[],visuals:true,options:{},seq:0,stored:true};
+    status:t.kind==="local"?"local":"done",context:{included:t.included,excluded:[],recall:{included:t.recalled||[],excluded:[]}},pins:[],visuals:true,options:{},seq:0,stored:true};
   remember(turn);return turn;
 }
 async function loadConversations(){
@@ -146,14 +146,16 @@ function historyBefore(chat,turn){
 }
 function cloudRequest(chat,turn){
   const {history,trimmed,clipped}=historyBefore(chat,turn);
-  return {request:{question:turn.message,provider:turn.provider,...(turn.model?{model:turn.model}:{}),stream:!!turn.stream,options:turn.options||{},visuals:!!turn.visuals,source_ids:turn.pins,conversation:{history}},trimmed,clipped};
+  return {request:{question:turn.message,provider:turn.provider,...(turn.model?{model:turn.model}:{}),stream:!!turn.stream,options:turn.options||{},visuals:!!turn.visuals,source_ids:turn.pins,conversation:{history},conversation_id:chat.id,...(turn.recall===false?{recall:false}:{})},trimmed,clipped};
 }
 // Which vault items a turn used (included) and listed (included or excluded), as kind-qualified keys kept apart
 // from its displayed context: a record and a claim can share an id, and an earlier Forget may drop the display.
 const itemKey=x=>`${x.type==="claim"?"claim":"record"}:${x.id}`;
 function remember(turn){
   const ctx=turn.context||turn.plan;
-  turn.used=(ctx?.included||[]).map(itemKey);turn.listed=[...turn.used,...(ctx?.excluded||[]).map(itemKey)];
+  // An earlier conversation this turn quotes (ADR-0015) brings the vault items it depended on: Forget reaches both.
+  const quoted=(ctx?.recall?.included||[]).flatMap(r=>r.refs||[]);
+  turn.used=[...(ctx?.included||[]).map(itemKey),...quoted];turn.listed=[...turn.used,...(ctx?.excluded||[]).map(itemKey)];
 }
 const usesForgotten=turn=>(turn.used||[]).some(k=>state.forgotten.has(k));
 const listsForgotten=turn=>(turn.listed||[]).some(k=>state.forgotten.has(k));
@@ -530,7 +532,10 @@ function reviewCard(chat,turn){
     const parts=["your message"];
     if(conv.sent_messages)parts.push(`${conv.sent_messages} earlier message${s(conv.sent_messages)} of this conversation`);
     parts.push(plan.included.length?`${plan.included.length} item${s(plan.included.length)} from your memory (${memory} approved memory, ${evidence} evidence; all ${plan.disclosure.outbound_sensitivities.join(", ")})`:"no item from your memory for this message");
+    const quoted=plan.recall?.included||[],writers=[...new Set(quoted.map(r=>r.provider).filter(p=>p!==turn.provider))];
+    if(quoted.length)parts.push(`passages from ${quoted.length} earlier exchange${s(quoted.length)} in your other conversations`);
     card.append(el("p","review-summary",`Leaves this device: ${listJoin(parts)}.`));
+    if(writers.length)card.append(el("p","warn",`The earlier passages include replies written by ${listJoin(writers.map(providerName))}: approving sends them to ${provider}.`));
     if(searchedPart(turn.message))card.append(el("p","micro search-scope",searchedPart(turn.message)));
     // Admission is not redisclosure: earlier messages can repeat what memory said in an earlier turn (ADR-0008 §6.4).
     if(conv.sent_messages)card.append(el("p","micro","Earlier messages are sent as written and can repeat what your memory said in an earlier turn; the exact payload below shows them."));
@@ -545,12 +550,37 @@ function reviewCard(chat,turn){
   }
   card.append(itemsDetails(`Memory and evidence to send (${plan.included.length})`,plan.included,plan.included.length>0&&plan.included.length<=3));
   if(plan.excluded.length)card.append(itemsDetails(`Considered but not used (${plan.excluded.length})`,plan.excluded,false));
+  if(plan.recall?.matched){
+    card.append(recallDetails(`Earlier conversations to send (${plan.recall.included.length})`,plan.recall.included,plan.recall.included.length>0&&plan.recall.included.length<=3));
+    if(plan.recall.excluded.length)card.append(recallDetails(`Earlier conversations found but not sent (${plan.recall.excluded.length})`,plan.recall.excluded,false));
+  }
   if(plan.outbound){const d=el("details","payload");d.append(el("summary","","Exact payload"),el("pre","",plan.outbound.messages.map(m=>`[${m.role}]\n${m.content}`).join("\n\n")));card.append(d)}
   if(plan.outbound?.request){const wire=el("details","request-profile");wire.append(el("summary","","Exact provider body including visual instructions"),el("pre","",JSON.stringify(plan.outbound.request,null,2)));card.append(wire)}
   const actions=el("div","review-actions");const go=button("Approve & send",()=>approve(chat,turn),"primary");go.disabled=!!plan.disclosure.blocked||!ready;
-  actions.append(go,button("Cancel",()=>cancel(chat,turn),"secondary"));card.append(actions);
+  actions.append(go,button("Cancel",()=>cancel(chat,turn),"secondary"));
+  if(plan.recall?.included.length)actions.append(button("Send without earlier conversations",()=>{turn.recall=false;prepare(chat,turn)},"secondary"));
+  else if(turn.recall===false)actions.append(button("Search earlier conversations",()=>{turn.recall=true;prepare(chat,turn)},"secondary"));
+  card.append(actions);
   card.append(el("p","micro","Approving sends exactly this payload, for this message only. Sensitive items never leave this device. The provider's retention policy applies."));
   return card;
+}
+// ADR-0015: passages of other saved conversations. Shown as discussion, never as memory or evidence.
+function openConversation(id){const chat=state.chats.find(c=>c.id===id);if(chat)openChat(chat)}
+function recallNode(r){
+  const node=el("div","context-item recalled"+(r.reason?" excluded":""));
+  const kind=r.reason?`✕ ${RECALL_REASON[r.reason]||r.reason}`:`❝ earlier conversation${r.label?` [${r.label}]`:""}`;
+  node.append(el("small","",[kind,storedDate(r.created_at)||"date not available",[providerName(r.provider),r.model].filter(Boolean).join(" / ")].join(" · ")));
+  node.append(el("strong","recalled-title",r.title?titleOf(r.title):"Untitled conversation"));
+  if(r.excerpt!==undefined){node.append(el("p","recalled-asked",`You asked: ${r.message}`),el("p","recalled-excerpt",r.excerpt))}
+  else if(r.message)node.append(el("p","recalled-asked",`You asked: ${r.message}`));
+  if(state.chats.some(c=>c.id===r.conversation_id))node.append(button("Open conversation ↗",()=>openConversation(r.conversation_id)));
+  return node;
+}
+const RECALL_REASON={sensitive_cloud:"used memory that may not leave this device",budget_exceeded:"left out by the size limit"};
+function recallDetails(title,items,open){
+  const d=el("details","items");d.open=open;d.append(el("summary","",title));
+  for(const r of items)d.append(recallNode(r));
+  return d;
 }
 function itemsDetails(title,items,open){
   const d=el("details","items");d.open=open;d.append(el("summary","",title));
@@ -560,7 +590,10 @@ function itemsDetails(title,items,open){
 }
 function replyView(chat,turn,isLast){
   const wrap=el("div","msg assistant");const labels=new Map((turn.context?.included||[]).map(x=>[x.label,x]));
+  const quoted=turn.context?.recall?.included||[],earlierLabels=new Map(quoted.map(r=>[r.label,r]));
   const cite=label=>{
+    const r=earlierLabels.get(label);
+    if(r){const chip=button(label,()=>openConversation(r.conversation_id),"cite");chip.title=`Earlier conversation: ${r.title||"Untitled"}`;return chip}
     const x=labels.get(label);if(!x)return el("span","cite unknown",`[${label}]`);
     const chip=button(label,()=>openProvenance(x.type==="claim"?"claim":"record",x.id),"cite");
     chip.title=`${x.role==="approved_memory"?"Approved memory":"Evidence"}: ${x.content.length>200?x.content.slice(0,200)+"…":x.content}`;return chip;
@@ -569,13 +602,14 @@ function replyView(chat,turn,isLast){
   const used=turn.context?.included.length,earlier=turn.receipt?.conversation?.sent_messages||0;
   const meta=el("div","msg-meta");
   meta.append(el("span","",[providerName(turn.provider),turn.model||"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:"",
-    used===undefined?"":`sent ${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}`].filter(Boolean).join(" · ")));
+    used===undefined?"":`sent ${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}`].filter(Boolean).join(" · ")));
   meta.append(el("span","",`Reported model: ${turn.reportedModel||"not supplied"}${turn.reportedUpstream?" · upstream: "+turn.reportedUpstream:""}`));
   if(turn.usage){meta.append(el("span","usage",`Tokens: ${turn.usage.input_tokens??"?"} in / ${turn.usage.output_tokens??"?"} out · cost unavailable`))}
   meta.append(button("Copy",e=>copy(turn.reply,e.currentTarget)));
   if(isLast){const target=$("provider").value;meta.append(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)))}
   meta.append(removeButton(chat,turn));
   wrap.append(meta);
+  if(quoted.length)wrap.append(recallDetails(`Earlier conversations used (${quoted.length})`,quoted,false));
   if(turn.context){wrap.append(itemsDetails(`Memory used (${turn.context.included.length})`,turn.context.included,false));const removed=removedNote(turn.context);if(removed)wrap.append(removed)}
   else wrap.append(el("p","micro","Memory details for this reply were removed from this tab after a Forget."));
   return wrap;
