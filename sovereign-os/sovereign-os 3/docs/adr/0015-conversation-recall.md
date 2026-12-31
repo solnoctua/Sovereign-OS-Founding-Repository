@@ -65,7 +65,7 @@ budgets, marker quoting). Rollback: remove `recall.py` and its call sites; store
 `recall` entry in a turn's `items` is ignored by older readers only after that removal is paired with the one-line
 filter in `Vault.get_conversation`.
 
-## Addendum 2026-12-31: three repairs from review of PR 35
+## Addendum 2026-12-31: four repairs from review of PR 35
 
 Each was reported by automated review, reproduced by a failing test, and repaired without a schema or policy-value change.
 
@@ -80,3 +80,7 @@ Each was reported by automated review, reproduced by a failing test, and repaire
 3. **A plan describes at most 30 left-out exchanges** and counts the rest (`excluded_omitted`), so a large history
    cannot make a plan larger than the reply stream carries. The fingerprint still covers every match.
    Test: `test_a_large_history_cannot_make_a_plan_too_big_to_deliver_and_the_approval_still_binds_every_match`.
+4. **A quoted conversation is named by its first message, never by its manual title.** A manual title can repeat a
+   later exchange and is cleared with it by Forget; a copy on another conversation's recall card would not be. The
+   title is display only and was never sent to a model.
+   Test: `test_a_quoted_conversation_is_named_by_its_first_message_never_by_a_title_that_can_repeat_later_memory`.
