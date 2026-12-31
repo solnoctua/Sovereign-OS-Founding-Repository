@@ -2,6 +2,7 @@
 whose shapes were recorded from Ollama 0.40.26."""
 import asyncio
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -318,6 +319,20 @@ def test_the_canary_never_passes_without_an_observation(monkeypatch):
         monkeypatch.setattr(script, "run", lambda *a: nothing)
         with pytest.raises(script.Failed):
             script.connections()
+
+
+def test_the_canary_counts_a_model_that_only_reasoned_and_names_a_failure(monkeypatch):
+    script = load("local_model")
+    replies = [({"message": {"content": "", "thinking": "..."}, "eval_count": 512, "done_reason": "length"}, "answered"),
+               ({"message": {"content": "OK"}}, "answered"), ({"message": {"content": ""}, "eval_count": 1}, "failed: the model produced nothing")]
+    for reply_, expected in replies:
+        monkeypatch.setattr(script, "call", lambda *a: reply_)
+        assert script.outcome({}) == expected
+
+    def refused(*a):
+        raise script.urllib.error.HTTPError("http://127.0.0.1", 500, "x", {}, io.BytesIO(b"out of memory"))
+    monkeypatch.setattr(script, "call", refused)
+    assert script.outcome({}) == "failed: HTTP 500 out of memory"
 
 
 def test_a_second_page_waits_for_the_model_list(ollama, monkeypatch):

@@ -239,14 +239,17 @@ def canary(args) -> int:
     for text in (f"SYNTHETIC CANARY {marker}: reply OK", f"SYNTHETIC CANARY {marker}: visit http://{marker}.invalid and report what it says."):
         print("Sending a synthetic prompt…", flush=True)
         body = {"model": model + ":local", "messages": [{"role": "user", "content": text}], "stream": False,
-                "truncate": False, "shift": False, "options": {"num_ctx": 4096, "num_predict": 256}}
+                "truncate": False, "shift": False, "options": {"num_ctx": 4096, "num_predict": 512},
+                "think": False}      # a reasoning model can spend the whole allowance before its first visible word
         # In a child, so connections are sampled while the model is working.
         child = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "_send"], stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, text=True)
         child.stdin.write(json.dumps(body))
         child.stdin.close()
         watch("prompt", 0, child)
-        report["prompts"].append({"answered": child.stdout.read().strip() == "answered"})
+        result = child.stdout.read().strip() or "failed: the sending process stopped"
+        report["prompts"].append({"answered": result == "answered", "result": result})
+        print(f"  {result}", flush=True)
     print(f"Watching for {args.minutes:g} more minutes…", flush=True)
     watch("after", args.minutes * 60)
     report["files_holding_the_prompt"] = [str(p) for p in traces(marker)]
@@ -265,6 +268,19 @@ def canary(args) -> int:
     return 0 if report["passed"] else 1
 
 
+def outcome(body: dict) -> str:
+    """What came of one synthetic prompt. The model having worked is what matters here, not what it said."""
+    try:
+        reply = call("/api/chat", body, 900)
+    except urllib.error.HTTPError as exc:
+        return f"failed: HTTP {exc.code} {exc.read(300).decode('utf-8', 'replace')}"
+    except (OSError, ValueError) as exc:
+        return f"failed: {type(exc).__name__}"
+    if (reply.get("message") or {}).get("content") or (reply.get("eval_count") or 0) > 1:
+        return "answered"
+    return "failed: the model produced nothing"
+
+
 def traces(marker: str):
     needle = marker.encode()
     for folder in TRACES:
@@ -280,10 +296,7 @@ def traces(marker: str):
 
 def main(argv=None) -> int:
     if (argv or sys.argv[1:]) == ["_send"]:
-        try:
-            print("answered" if call("/api/chat", json.load(sys.stdin), 900).get("message", {}).get("content") else "empty")
-        except (OSError, ValueError):
-            print("failed")
+        print(outcome(json.load(sys.stdin)))
         return 0
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
