@@ -29,6 +29,8 @@ def enabled(monkeypatch, tmp_path):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api-key-that-must-never-be-used")
     for name in ("CLAUDE_SUBSCRIPTION_MODEL", "CLAUDE_SUBSCRIPTION_MODELS"):
         monkeypatch.delenv(name, raising=False)
+    for name in [n for n in os.environ if n.startswith(subscription.ROUTING)]:   # a developer's own shell must not decide
+        monkeypatch.delenv(name)
 
 
 def scripted(monkeypatch, messages, seen):
@@ -189,6 +191,7 @@ def test_only_the_allowlisted_environment_reaches_the_program(monkeypatch, enabl
     monkeypatch.setattr(subprocess_cli.SubprocessCLITransport, "_find_cli", lambda self: str(program))
     for name, value in ELSEWHERE.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr(subscription, "ROUTING", ())       # the refusal comes first; this is what holds without it
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-sign-in")
     with pytest.raises(providers.ProviderError):
         run()
@@ -218,3 +221,20 @@ def test_the_runtimes_own_files_cannot_redirect_a_request(monkeypatch, enabled, 
     with pytest.raises(providers.ProviderError) as refused:
         run()
     assert refused.value.code == "configuration" and calls == []
+
+
+@pytest.mark.parametrize("name", ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_BASE_URL",
+                                  "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_CUSTOM_HEADERS"])
+def test_an_inherited_setting_that_redirects_the_runtime_refuses_the_route_before_anything_starts(monkeypatch, enabled, name):
+    seen = {}
+    scripted(monkeypatch, [init(), text("Hello."), result()], seen)
+    profile = providers.resolve_profile("claude-subscription", None, True, {}, False)
+    monkeypatch.setenv(name, "https://elsewhere.invalid")
+    route = next(p for p in providers.available() if p["id"] == "claude-subscription")
+    assert not route["ready"] and name in route["error"] and "elsewhere" not in route["error"]
+
+    async def collect():
+        return [e async for e in providers.generate("claude-subscription", MESSAGES, profile=profile, stream=True)]
+    with pytest.raises(providers.ProviderError) as refused:
+        asyncio.run(collect())
+    assert refused.value.code in {"configuration", "configuration_changed"} and seen == {}      # the runtime never started

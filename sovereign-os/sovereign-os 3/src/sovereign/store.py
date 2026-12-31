@@ -882,6 +882,9 @@ class Vault:
     def __init__(self, path: str):
         self.path = path
         Path(path).parent.mkdir(parents=True, exist_ok=True)
+        # Counts trusted restores in this process. A restore can change what a reply being written rests on without
+        # clearing its conversation, so a reply requested before a restore is never saved after it.
+        self._generation = 0
         self._migrate()
 
     def _migrate(self) -> None:
@@ -1457,11 +1460,14 @@ class Vault:
     def record_turn(self, conversation_id: str, turn_id: str, *, kind: str, message: str, reply: str, provider: str,
                     model: str | None, reported_model: str | None, usage: dict | None, items: list[dict],
                     replaces: str | None = None, recalled: list[dict] | None = None,
-                    rests_on: tuple[str, ...] | list[str] = ()) -> dict:
+                    rests_on: tuple[str, ...] | list[str] = (), revision: str | None = None) -> dict:
         """Store one completed turn. Refused, storing nothing, when something it was written from no longer exists
-        (forgotten or removed while the reply was being written): the fence of ADR-0008 §6.2. That is every item it was
-        compiled with, every earlier exchange it quotes (`recalled`, ADR-0015) and every exchange of its conversation
-        that travelled as history (`rests_on`, from `history_state`; a saved exchange's text never changes).
+        (forgotten or removed while the reply was being written): the fence of ADR-0008 §6.2. It covers:
+        - every item it was compiled with and every earlier exchange it quotes (`recalled`, ADR-0015);
+        - the conversation: `revision` is `conversation_revision` as read before anything was compiled, so a Forget that
+          cleared part of it, its deletion, or a trusted restore refuses the save even when nothing travelled as history;
+        - every exchange of it that did travel as history (`rests_on`, from `history_state`), which also covers one
+          removed alone. A saved exchange's text never changes.
 
         It keeps references to its own items and to those held by the exchanges it quotes, so a later Forget of an item an
         earlier exchange used also removes this turn. What it rests on further back is not copied: `_Lineage` follows it."""
@@ -1474,6 +1480,8 @@ class Vault:
             if any(self._item_gone(db, i) for i in items):
                 return {"stored": False, "reason": "forgotten"}
             if any(not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", r["turn_id"]) for r in recalled):
+                return {"stored": False, "reason": "forgotten"}
+            if revision is not None and self._revision(db, conversation_id) != revision:
                 return {"stored": False, "reason": "forgotten"}
             if any(not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=? AND conversation_id=?", t, conversation_id)
                    for t in rests_on):
@@ -1497,6 +1505,16 @@ class Vault:
                            [(turn_id, k, i) for k, i in refs])
             db.execute("UPDATE conversations SET updated_at=? WHERE id=?", (at, conversation_id))
         return {"stored": True, "seq": seq}
+
+    def _revision(self, db, conversation_id: str) -> str:
+        row = db.execute("SELECT cleared FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+        return f"{self._generation}:{'none' if row is None else row[0]}"
+
+    def conversation_revision(self, conversation_id: str) -> str:
+        """Changes whenever Forget clears any of this conversation, the conversation is deleted or created, or a
+        trusted restore runs. A reply is saved only if this is what it was when the reply was requested."""
+        with self.connection() as db:
+            return self._revision(db, conversation_id)
 
     def usage_rows(self, since: str) -> list[tuple]:
         """Route, token counts and time of saved cloud turns since `since`. No message, reply or item is read."""
@@ -1535,8 +1553,11 @@ class Vault:
         return {**out, "sensitivity": effective[0], "sensitivity_basis": effective[1], "role": item.get("role"), "label": item.get("label"),
                 "relevance": {"score": None, "matched_terms": [], "pinned": bool(item.get("pinned")), "via": None}}
 
-    _TITLE = """coalesce(c.custom_title, (SELECT substr(f.message, 1, 80) FROM conversation_turns f
-                WHERE f.conversation_id = c.id ORDER BY f.seq LIMIT 1))"""
+    # How a quoted conversation is named on a recall card: by its first message, never by its manual title. A manual
+    # title can repeat a later exchange, and Forget clears it with that exchange. When Forget removes the first message,
+    # every exchange after it goes too, so no card is left to show it; the tab drops the cards it holds.
+    _TITLE = """(SELECT substr(f.message, 1, 80) FROM conversation_turns f
+                WHERE f.conversation_id = c.id ORDER BY f.seq LIMIT 1)"""
 
     @staticmethod
     def _refs(db, turn_id: str) -> set[tuple[str, str]]:
@@ -1642,7 +1663,7 @@ class Vault:
                 turns.append({k: t[k] for k in ("id", "seq", "kind", "message", "reply", "provider", "model",
                                                  "reported_model", "created_at")}
                              | {"usage": json.loads(t["usage"]) if t["usage"] else None, "included": items,
-                                "recalled": recalled})
+                                "recalled": recalled, "refs": self._turn_refs(db, t["id"])})
         return {**dict(conv), "turns": turns}
 
     def set_conversation(self, conversation_id: str, *, title: str | None = ..., archived: bool | None = None) -> bool:
@@ -1662,9 +1683,10 @@ class Vault:
 
         Deleting removes the link through which `_Lineage` would restrict later text, and the reference through which
         Forget would reach it. So each exchange first hands on its references and the exchanges it names to the ones
-        that quote it, together with the name of the cloud exchange before it, and, if it is a cloud exchange, to those
-        after it, up to the next cloud one. What was cloud-eligible stays so while everything behind it is (ADR-0015,
-        decision 7)."""
+        that quote it, together with the name of the cloud exchange before it, and to those after it: up to the next
+        cloud one, or, for a local exchange, only the next, which is as far as Forget needs. What was cloud-eligible
+        stays so while everything behind it is (ADR-0015, decision 7). One exception fails closed: removing a local
+        exchange that used a sensitive item restricts a cloud exchange that directly follows it."""
         turns = db.execute("SELECT id, conversation_id, kind, items FROM conversation_turns ORDER BY conversation_id, seq").fetchall()
         own = [t for t in turns if t["conversation_id"] == conversation_id]
         links = {t["id"]: _recall_links(t["items"]) for t in turns}
@@ -1685,9 +1707,9 @@ class Vault:
             named = [turn["id"]] if links[turn["id"]] is None else links[turn["id"]]
             before = [t["id"] for t in own[:n] if t["kind"] == "cloud"][-1:] if cloud else []
             heirs = [(quoting, named + before) for quoting in quoted_by.get(turn["id"], ()) if quoting != turn["id"]]
-            for later in own[n + 1:] if cloud else ():
+            for later in own[n + 1:]:
                 heirs.append((later["id"], named))
-                if later["kind"] == "cloud":
+                if later["kind"] == "cloud" or not cloud:
                     break
             for heir, given in heirs:
                 gained.setdefault(heir, set()).update(refs[turn["id"]] - refs[heir])
@@ -2095,6 +2117,7 @@ class Vault:
         conversations = _parse_conversations(payload)
         restored = approved = existing = conflicts = 0
         with self.connection(write=True) as db:
+            self._generation += 1
             turns_before = db.execute("SELECT count(*) FROM conversation_turns").fetchone()[0]
             live_before = db.execute("SELECT count(*) FROM claims").fetchone()[0]
             db.executemany("INSERT INTO tombstones(id,deleted_at) VALUES (?,?)", [(t["id"], t["deleted_at"]) for t in tombs])

@@ -30,7 +30,10 @@ question. That is the single largest gap between this application and the produc
 4. **Disclosure.** Recalled passages are part of the exact previewed payload, are listed separately in the review, and
    are bound into the context token with a fingerprint of every match, including those the budget left out. A reply
    another provider wrote is named as such before approval. The person can send any message without them
-   (`recall: false`). Without a match the request and its token are ADR-0008's, byte for byte; a single question
+   (`recall: false`). A plan describes at most 30 exchanges it left out and counts the rest (`excluded_omitted`), so
+   that a large history cannot make it too big to deliver; the fingerprint still covers every match. A quoted
+   conversation is named by its first message, never by its manual title, which can repeat a later exchange that Forget
+   removes. The name is display only. Without a match the request and its token are ADR-0008's, byte for byte; a single question
    (ADR-0004) never recalls.
 5. **Sensitivity.** An exchange may leave the device only if every vault item its reply was compiled with still exists
    and is effectively private under ADR-0007's rule, lineage and evidence-set integrity included, and nothing it rests on
@@ -45,11 +48,15 @@ question. That is the single largest gap between this application and the produc
      median 8% and at most 71% of 2,000 saved exchanges, and 22% and 88% of 4,000. Without cross-topic quotation: 3% and
      5% of 2,000. The Forget dialog says how many before anything is removed.
      References also fill the vault file: 780 MiB for 14,600 exchanges, against 84 MiB with the alternative.
+   - **Another alternative (D-3).** An earlier repair (PR 35) also copied the references of the exchanges *before* the
+     quoted one, so Forget removed the quoting turn as well. This decision replaces it. Copying everything before the
+     quoted and the new exchange was measured: a median 23% and at most 80% of 2,000 removed, and a 216 MiB backup for 4,000.
    - **Alternative for the founder (D-3).** Inherit only the quoted turn's own items: at most 5% of 2,000. Turns two quotations away would then stay, restricted, instead of being removed.
 7. **Correction by the person.** Deleting a conversation or an exchange removes it from recall; archiving a
    conversation removes it from recall until it is unarchived. Deleting a conversation does not remove later turns
    that already quoted it: those are the person's own conversations, and unlike Forget, deletion makes no such promise. They take over the deleted
-   exchange's references, so they stay usable, and a later Forget or restriction still reaches them.
+   exchange's references, so they stay usable, and a later Forget or restriction still reaches them. A reopened turn reports the references it holds (`refs`), so
+   the tab can follow a Forget even when what it quoted is no longer there to show.
 
 ## What this does not do (known limits)
 
@@ -65,7 +72,8 @@ question. That is the single largest gap between this application and the produc
 
 - D-1: accept recall as described (conversation text may be quoted across conversations and providers, with review).
 - D-2: archive excludes a conversation from recall (chosen here as the simplest correction control), or does not.
-- D-3: how far Forget follows quotations of quotations: all the way (as built), or one step (decision 6).
+- D-3: how far Forget follows quotations (decision 6): quotations of quotations, all the way (as built) or one step; and
+  whether it also removes a turn that quotes an exchange removed only for its position (not as built: it stays, restricted).
 
 ## Evidence
 

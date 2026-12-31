@@ -99,7 +99,7 @@ function afterSave(chat,saved,turn){
 }
 function storedTurn(t){
   const turn={id:t.id,message:t.message,reply:t.reply,provider:t.provider,model:t.model,reportedModel:t.reported_model,usage:t.usage,
-    status:t.kind==="local"?"local":"done",context:{included:t.included,excluded:[],recall:{included:t.recalled||[],excluded:[]}},pins:[],visuals:true,options:{},seq:0,stored:true};
+    status:t.kind==="local"?"local":"done",context:{included:t.included,excluded:[],recall:{included:t.recalled||[],excluded:[]}},pins:[],visuals:true,options:{},seq:0,stored:true,refs:t.refs||[]};
   remember(turn);return turn;
 }
 async function loadConversations(){
@@ -197,7 +197,9 @@ function remember(turn){
   const ctx=turn.context||turn.plan;
   // An earlier conversation this turn quotes (ADR-0015) brings the vault items it depended on: Forget reaches both.
   const quoted=(ctx?.recall?.included||[]).flatMap(r=>r.refs||[]);
-  turn.used=[...(ctx?.included||[]).map(itemKey),...quoted];turn.listed=[...turn.used,...(ctx?.excluded||[]).map(itemKey)];
+  // `refs`: a reopened turn's durable dependencies as the server holds them. They stand even when an item or a quoted
+  // conversation can no longer be shown, so a later Forget still clears this turn in the tab as it does on the server.
+  turn.used=[...new Set([...(ctx?.included||[]).map(itemKey),...quoted,...(turn.refs||[])])];turn.listed=[...turn.used,...(ctx?.excluded||[]).map(itemKey)];
 }
 const usesForgotten=turn=>(turn.used||[]).some(k=>state.forgotten.has(k));
 const listsForgotten=turn=>(turn.listed||[]).some(k=>state.forgotten.has(k));
@@ -236,7 +238,7 @@ function finish(chat,turn){
   if(usesForgotten(turn))return invalidateFrom(chat,chat.turns.indexOf(turn),"forget");  // a Forget committed meanwhile
   scrub(turn);                                   // and an item it only listed that was forgotten meanwhile is not kept
   if(turn.status==="done"&&turn.model){const provider=state.providers.find(p=>p.id===turn.provider);if(provider){provider.completedModels??={};provider.completedModels[turn.model]=new Date().toISOString()}}
-  if(turn.replaces){chat.turns=chat.turns.filter(t=>t.id!==turn.replaces);turn.replaces=null}
+  if(turn.replaces){const old=chat.turns.find(t=>t.id===turn.replaces);if(old)handDown(chat,old);chat.turns=chat.turns.filter(t=>t.id!==turn.replaces);turn.replaces=null}
   touch(chat);
 }
 function overLimit(text){return [...text].length>state.conversation.max_question_chars}
@@ -398,10 +400,31 @@ function removeButton(chat,turn){
   if(pendingTurn(chat)){b.disabled=true;b.title="Available once the current reply finishes or is stopped."}
   return b;
 }
+// Before one exchange leaves the tab, the exchange after it takes over what it depended on, as the server does
+// (ADR-0014 addendum): later replies were written with it as history, so a later Forget must still clear them.
+function handDown(chat,turn){
+  const next=chat.turns[chat.turns.indexOf(turn)+1];
+  if(!next||next.status==="cleared"||next===turn)return;
+  const join=(a,b)=>[...new Set([...(a||[]),...(b||[])])];
+  next.refs=join(next.refs,turn.used);next.used=join(next.used,turn.used);next.listed=join(next.listed,turn.used);
+}
+// A saved conversation that is not open holds only its title and first message. Forget can clear either on the
+// server, so both are dropped here at once and read again; if that fails they stay blank rather than stale.
+function refreshUnopened(){
+  const closed=state.chats.filter(c=>c.saved&&!c.loaded);if(!closed.length)return;
+  for(const c of closed){c.first="";c.customTitle=null}
+  drawChatList();
+  api("/api/conversations").then(data=>{
+    const now=new Map(data.conversations.map(c=>[c.id,c]));
+    for(const c of closed){const m=now.get(c.id);if(m&&!c.loaded)Object.assign(c,{first:m.first_message||"",customTitle:m.custom_title,cleared:m.cleared})}
+    drawChatList();
+  }).catch(()=>{});
+}
 function removeExchange(chat,turn){
   if(pendingTurn(chat))return;
   if(!confirm("Remove this message and its reply from the conversation? The rest stays. Later replies that quoted it are kept and can still be sent as earlier messages. Copies already sent to a provider are outside VELA's control."))return;
   SovereignModels.clearTransient();
+  handDown(chat,turn);
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);chat.customTitle=null;
   sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"});
   draw(chat);
@@ -423,9 +446,16 @@ function purgeForgotten(keys,reason="forget"){
   for(const chat of state.chats){
     const index=chat.turns.findIndex(t=>t.status!=="cleared"&&usesForgotten(t));
     if(index>=0)invalidateFrom(chat,index,reason);
-    for(const turn of chat.turns)scrub(turn);
+    for(const turn of chat.turns){
+      scrub(turn);
+      // A card about an earlier conversation shows text Forget may just have removed there (ADR-0015, decision 6). The tab
+      // cannot tell, so it drops them all and keeps what they depended on; opening the conversation anew reads the vault.
+      const recall=turn.context?.recall;
+      if(recall?.included?.length){turn.refs=[...(turn.used||[])];turn.context={...turn.context,recall:{...recall,included:[]}}}
+    }
   }
   invalidateReviews("Your memory changed since this preview. Review the updated context before sending.");
+  refreshUnopened();
 }
 function clearAllConversations(reason){
   SovereignModels.clearTransient();
@@ -634,7 +664,7 @@ function reviewCard(chat,turn){
   if(plan.excluded.length)card.append(itemsDetails(`Considered but not used (${plan.excluded.length})`,plan.excluded,false));
   if(plan.recall?.matched){
     card.append(recallDetails(`Earlier conversations to send (${plan.recall.included.length})`,plan.recall.included,plan.recall.included.length>0&&plan.recall.included.length<=3));
-    if(plan.recall.excluded.length)card.append(recallDetails(`Earlier conversations found but not sent (${plan.recall.excluded.length})`,plan.recall.excluded,false));
+    if(plan.recall.excluded.length){const more=plan.recall.excluded_omitted||0;card.append(recallDetails(`Earlier conversations found but not sent (${plan.recall.excluded.length+more})`+(more?` · first ${plan.recall.excluded.length} listed`:""),plan.recall.excluded,false))}
   }
   if(plan.outbound){const d=el("details","payload");d.append(el("summary","","Exact payload"),el("pre","",plan.outbound.messages.map(m=>`[${m.role}]\n${m.content}`).join("\n\n")));card.append(d)}
   if(plan.outbound?.request){const wire=el("details","request-profile");wire.append(el("summary","","Exact provider body including visual instructions"),el("pre","",JSON.stringify(plan.outbound.request,null,2)));card.append(wire)}

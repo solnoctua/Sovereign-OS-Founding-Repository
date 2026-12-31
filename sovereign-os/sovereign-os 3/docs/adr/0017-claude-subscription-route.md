@@ -18,8 +18,12 @@
 3. **No silent spill to paid API, and no other destination.** The runtime gets an allowlisted environment: home, path,
    user, language, time zone, and Claude's own sign-in variables. Everything else is blanked, so an API key, another
    base address, Bedrock or Vertex, a proxy or telemetry set for this process does not reach it. The route is off,
-   with the reason shown, when Claude Code's own global file (`~/.claude.json` or `~/.claude/.config.json`) has an
-   `env` block, or when an administrator's managed settings are installed: the runtime applies both even with
+   with the reason shown and before anything starts, in three cases (`subscription.redirected`). First, the shell holds a
+   setting that chooses another destination or model for Claude (`subscription.ROUTING`, for example
+   `CLAUDE_CODE_USE_BEDROCK` or `ANTHROPIC_BASE_URL`): the message names it, never its value. The allowlist would keep it out
+   anyway, but the person would not get what they set. A setting missing from that list is still not passed on. Second,
+   when Claude Code's own global file (`~/.claude.json` or `~/.claude/.config.json`) has an
+   `env` block. Third, when an administrator's managed settings are installed: the runtime applies both even with
    `setting_sources = []`. Requests from Sovereign's own HTTP clients already ignore proxy variables. A plan limit, sign-in failure or error ends the request with a fixed message; no other route is
    tried.
 4. It is a cloud route and its own disclosure destination: the review shows the exact runtime request (system prompt,

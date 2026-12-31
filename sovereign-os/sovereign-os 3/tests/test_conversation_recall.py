@@ -279,3 +279,73 @@ def test_a_backup_of_turns_saved_by_the_application_restores_and_keeps_recall_an
         assert c.delete(f"/api/memories/{source['id']}").status_code == 200
     assert read(other) == read(client)
     assert other.get("/api/conversations/used").json()["turns"] == []
+
+
+TURN = dict(kind="cloud", provider="anthropic", model="m", reported_model=None, usage=None)
+
+
+def test_a_quoted_exchange_is_judged_on_the_history_it_was_written_from(client):
+    # A1 retrieves a record. A2 follows it and repeats it from history without retrieving anything. B1 quotes only
+    # A2. Forgetting the record deletes A2 for its position; B1 stays on the device and never leaves it again, and the
+    # preview says so (ADR-0015, decision 6; how far Forget follows is founder decision D-3).
+    record = note(client, "Helios Orbital leases its launch pads from the port authority.")
+    vault = client.app.state.vault
+    item = [{"id": record, "type": "record", "role": "evidence", "label": "E1"}]
+    vault.record_turn("a", "a1", message="Who owns the Helios launch pads?", reply="The port authority.", items=item, **TURN)
+    vault.record_turn("a", "a2", message="Helios launch pads again?", reply="Helios leases its launch pads.", items=[], **TURN)
+    (quoted,) = [t for t in vault.recall_turns("b", 10) if t["id"] == "a2"]
+    assert quoted["restricted"] is False
+    assert vault.record_turn("b", "b1", message="Compare.", reply="Helios leases them.", items=[],
+                             recalled=[{"turn_id": "a2", "label": "C1"}], **TURN)["stored"]
+    plan = vault.forget_preview(record)
+    assert (plan["exchanges_forgotten"], plan["exchanges_restricted"]) == (2, 1)
+    vault.delete(record)
+    assert client.get("/api/conversations/a").json()["turns"] == []
+    assert {t["id"]: t["restricted"] for t in vault.recall_turns("c", 10)} == {"b1": True}
+
+
+def test_an_exchange_after_one_that_used_non_private_memory_never_leaves_the_device(client):
+    record = note(client, "Helios Orbital leases its launch pads from the port authority.", "sensitive")
+    vault = client.app.state.vault
+    item = [{"id": record, "type": "record", "role": "evidence", "label": "E1"}]
+    vault.record_turn("a", "a1", message="Who owns the pads?", reply="The port authority.", items=item, **TURN)
+    vault.record_turn("a", "a2", message="Again?", reply="Helios leases its launch pads.", items=[], **TURN)
+    assert {t["id"]: t["restricted"] for t in vault.recall_turns("b", 10)} == {"a1": True, "a2": True}
+
+
+def test_a_reopened_turn_reports_its_dependencies_even_when_what_it_quoted_is_gone(client):
+    record = note(client, "Helios Orbital leases its launch pads from the port authority.")
+    vault = client.app.state.vault
+    item = [{"id": record, "type": "record", "role": "evidence", "label": "E1"}]
+    vault.record_turn("a", "a1", message="Who owns the pads?", reply="The port authority.", items=item, **TURN)
+    vault.record_turn("b", "b1", message="Compare.", reply="Helios leases them.", items=[],
+                      recalled=[{"turn_id": "a1", "label": "C1"}], **TURN)
+    assert client.delete("/api/conversations/a").status_code == 200
+    (turn,) = client.get("/api/conversations/b").json()["turns"]
+    assert turn["included"] == [] and turn["recalled"] == []          # nothing left to show
+    assert turn["refs"] == [f"record:{record}"]                       # but the tab still learns what Forget must reach
+
+
+def test_a_large_history_cannot_make_a_plan_too_big_to_deliver_and_the_approval_still_binds_every_match():
+    turns = [exchange(n, f"Question {n} about infrastructure", "Infrastructure question note.") for n in range(2000)]
+    plan = recall.select(context.terms_of("question infrastructure"), turns, context.terms_of, "cloud")
+    assert plan["matched"] == 2000 and len(plan["excluded"]) == recall.LISTED_EXCLUSIONS
+    assert plan["excluded_omitted"] == 2000 - len(plan["included"]) - recall.LISTED_EXCLUSIONS
+    assert len(json.dumps(plan)) < 60_000                              # the browser reads a stream event of 262,144 at most
+    turns[1999]["restricted"] = True                                   # a change in an exchange that is not listed
+    assert recall.select(context.terms_of("question infrastructure"), turns, context.terms_of, "cloud")["fingerprint"] != plan["fingerprint"]
+
+
+def test_a_quoted_conversation_is_named_by_its_first_message_never_by_a_title_that_can_repeat_later_memory(client):
+    # A1 depends on nothing; A2 uses a record; the manual title repeats it. Quoting A1 must not carry the title into
+    # another conversation's display, where a Forget of the record (which clears A2 and the title) would not reach.
+    record = note(client, "Helios Orbital leases its launch pads from the port authority.")
+    vault = client.app.state.vault
+    vault.record_turn("a", "a1", message="Tell me about Helios Orbital.", reply="Helios Orbital is a launch company.", items=[], **TURN)
+    vault.record_turn("a", "a2", message="Who owns the pads?", reply="The port authority.",
+                      items=[{"id": record, "type": "record", "role": "evidence", "label": "E1"}], **TURN)
+    assert client.patch("/api/conversations/a", json={"title": "Helios leases pads from the port authority"}).status_code == 200
+    (quoted,) = [t for t in vault.recall_turns("b", 10) if t["id"] == "a1"]
+    assert quoted["title"] == "Tell me about Helios Orbital." and vault.exchange_refs(["a1"]) == {"a1": []}
+    vault.record_turn("b", "b1", message="Compare.", reply="A launch company.", items=[], recalled=[{"turn_id": "a1", "label": "C1"}], **TURN)
+    assert client.get("/api/conversations/b").json()["turns"][0]["recalled"][0]["title"] == "Tell me about Helios Orbital."

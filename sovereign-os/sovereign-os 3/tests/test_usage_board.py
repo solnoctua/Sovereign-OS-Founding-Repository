@@ -6,6 +6,7 @@ what Sovereign itself counted on saved turns. Where a vendor reports nothing, th
 import asyncio
 from datetime import datetime, timedelta, timezone
 import json
+import os
 
 from fastapi.testclient import TestClient
 import pytest
@@ -74,6 +75,9 @@ def test_only_the_documented_shape_of_a_vendor_report_is_kept():
 def test_the_claude_runtime_report_reaches_the_board(monkeypatch):
     sdk = pytest.importorskip("claude_agent_sdk")
     monkeypatch.setenv("SOVEREIGN_CLAUDE_SUBSCRIPTION", "1")
+    from sovereign import subscription
+    for name in [n for n in os.environ if n.startswith(subscription.ROUTING)]:   # a developer's own shell must not decide
+        monkeypatch.delenv(name)
     info = sdk.RateLimitInfo(status="allowed_warning", resets_at=1798722000, rate_limit_type="five_hour", utilization=0.9)
 
     async def query(*, prompt, options):

@@ -97,7 +97,7 @@ def test_arbitrary_mock_response_uses_default_visual_contract(stream_page,stream
     slider=page.get_by_role('slider',name='Input value',exact=True);slider.focus();slider.press('ArrowRight')
     expect(page.locator('.v-value')).to_have_text('51')
     assert len(streamed['calls'])==1
-    assert 'mock-snapshot' in page.locator('#messages').inner_text()
+    expect(page.locator('#messages')).to_contain_text('mock-snapshot')    # shown when the stream completes: wait for it
     assert '"value": 2' in page.evaluate('activeChat().turns[0].reply')
     page.evaluate('purgeForgotten(["record:mock-source"])')
     # Purge unrelated memory must not invent a dependency or mutate outbound representation.

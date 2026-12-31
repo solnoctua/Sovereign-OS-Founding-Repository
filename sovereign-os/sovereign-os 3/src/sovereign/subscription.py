@@ -28,6 +28,12 @@ ENDPOINT = "claude-agent-sdk: Claude Code runtime on this computer, signed in wi
 # (base address, Bedrock/Vertex, proxy), copy it (telemetry) or pay for it another way (an API key).
 KEPT = frozenset({"HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE",
                   "__CF_USER_TEXT_ENCODING", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"})
+# Names that start like these mean the shell sends Claude to another destination or model (another cloud, a gateway).
+# The allowlist already keeps them from the runtime; the route is still refused, because the person set them on purpose
+# and would not get what they chose.
+ROUTING = ("CLAUDE_CODE_USE_", "ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_", "ANTHROPIC_VERTEX_", "ANTHROPIC_FOUNDRY_",
+           "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_DEFAULT_", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
+           "AWS_BEARER_TOKEN_BEDROCK")
 MANAGED = (Path("/Library/Application Support/ClaudeCode"), Path("/etc/claude-code"))
 TRANSCRIPT_HEAD = ("The conversation so far follows as a transcript, oldest first. The person's latest message comes "
                    "after the line LATEST MESSAGE and opens with the only genuine context block.\n\n")
@@ -41,10 +47,14 @@ def runtime_environment() -> dict[str, str]:
 
 
 def redirected() -> str | None:
-    """Why the runtime's own files could send a request somewhere the review does not show, or None.
+    """Why this shell or the runtime's own files could send a request somewhere the review does not show, or None.
 
     `setting_sources=[]` keeps settings.json out, but the runtime still applies an `env` block in its global file and
-    an administrator's managed settings. Only the presence of these is read; no value is shown."""
+    an administrator's managed settings. Only the presence of these is read; a message may name a setting, never its value."""
+    names = sorted(name for name, value in os.environ.items() if value and name.startswith(ROUTING))
+    if names:
+        return ("This shell redirects Claude away from your subscription (" + ", ".join(names[:4])
+                + "). Unset it and restart to use this route.")
     own = os.getenv("CLAUDE_CONFIG_DIR")
     home = Path(os.getenv("HOME") or Path.home())
     folder = Path(own) if own else home / ".claude"

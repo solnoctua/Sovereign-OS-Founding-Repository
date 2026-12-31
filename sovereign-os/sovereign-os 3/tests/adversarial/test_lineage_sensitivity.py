@@ -880,7 +880,7 @@ def test_deleting_exchanges_neither_frees_nor_restricts_what_rested_on_them(vaul
     for n in range(16):
         t, conversation, cloud = f"t{n}", f"c{rng.randrange(4)}", rng.random() < .8
         quoted = [q for q in turns if cloud and turns[q][0] != conversation and turns[q][1] and rng.random() < .15]
-        uses = rng.random() < .15
+        uses = cloud and rng.random() < .2
         turn(vault, conversation, t, [("source", "item" if uses else "fine")], kind="cloud" if cloud else "local",
              recalled=[{"turn_id": q, "label": "C1"} for q in quoted])
         turns[t] = (conversation, cloud, quoted)
@@ -897,6 +897,16 @@ def test_deleting_exchanges_neither_frees_nor_restricts_what_rested_on_them(vaul
     assert restricted(vault) == {t: r for t, r in rests_on(turns, bad).items() if t in survivors}
     shown = [q["turn_id"] for c in vault.list_conversations() for t in vault.get_conversation(c["id"])["turns"] for q in t["recalled"]]
     assert set(shown) <= {q for _, _, quoted in turns.values() for q in quoted}       # what was handed on is not shown as quoted
+
+
+def test_removing_a_local_exchange_keeps_what_follows_within_forgets_reach_and_fails_closed(vault):
+    restore(vault, [rec("secret", "sensitive")])
+    turn(vault, "one", "t1", [("source", "secret")], kind="local")
+    turn(vault, "one", "t2")
+    assert restricted(vault) == {"t2": False}             # a local answer never travels, so it restricts nothing
+    vault.delete_turn("one", "t1")
+    assert restricted(vault) == {"t2": True}              # t2 now holds the reference for Forget, and that restricts it
+    assert vault.forget_preview("secret")["exchanges_forgotten"] == 1
 
 
 def test_restriction_follows_quotations_across_conversations_and_blocks_their_history(client, vault, calls):
@@ -1004,7 +1014,7 @@ def test_nothing_is_saved_when_the_history_a_reply_was_written_from_is_gone(clie
            "delete": lambda: vault.delete_conversation("chat"), "restore": lambda: vault.restore_trusted(vault_backup)}[change]
     slow["act"] = act
     saved, _ = converse(client, "t2", first, stream=stream, question="And then?")
-    assert saved == {"stored": False, "reason": "history_changed"}
+    assert saved == {"stored": False, "reason": "history_changed" if change == "remove" else "forgotten"}
     assert restricted(vault) == {}
     slow["act"] = lambda: None
     assert converse(client, "t3", first, stream=stream)[0] == "unsaved_history"            # the old text does not travel either

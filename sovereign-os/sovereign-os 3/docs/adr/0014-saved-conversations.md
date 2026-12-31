@@ -30,12 +30,12 @@ conversation tables, one index and two triggers. The migration is additive and r
 | Who writes a turn | **Only the server**, inside `/api/ask`, after a reply completes, from the bundle it compiled. A client cannot submit a turn or its dependencies, so it cannot leave out a dependency that Forget must reach. Nothing pending, under review, interrupted or failed is stored. A streamed reply is stored after the provider's `done` event, before the browser receives it |
 | Atomic deletion of known dependencies | `conversation_turn_refs` names every record and claim a stored reply was compiled with (`included` only). The triggers `conversations_forget_record` (on `tombstones`) and `conversations_forget_claim` (on `claim_tombstones`) run in the same transaction as Forget, claim deletion and any tombstone written by restore |
 | Indirectly derived content (§6.2 suffix rule) | It carries over. The earliest turn of each conversation that used a forgotten item, and **every later turn**, is deleted. The conversation's manual title is cleared and `cleared` counts the removed turns, so the interface can say what happened. Turns that only *listed* a forgotten item were never stored with it, because item text is not stored |
-| Fence for a Forget during a call | Before storing, the server checks that every item the reply was compiled with still exists. If one was forgotten while the reply was being written, nothing is stored (`saved: {stored: false, reason: "forgotten"}`) |
+| Fence for a change during a call | Before storing, in the write transaction, the server checks everything the reply was written from (*Repairs*, 2). If any of it is gone, nothing is stored (`saved: {stored: false, reason: "forgotten"}` or `"history_changed"`) |
 | Export and restore | **Backups never contain conversations**: the backup format names its tables, and format 3 is unchanged. A trusted restore **deletes every saved conversation** in its own transaction (founder decision of 2026-11-29). An untrusted import adds no tombstones and leaves conversations alone |
 | Storage bounds | Per-field CHECKs above. The number of conversations is not bounded yet; listing is a single query |
 | Historical corrections | A correction supersedes a record without forgetting it, so saved turns are kept. A reopened turn shows the current stored row for each item, read from the vault, never a stored copy |
 | Deleting one conversation | `DELETE /api/conversations/{id}` deletes the row; turns and refs cascade. `secure_delete` is on for every operation connection. No claim is made about WAL, backups or the filesystem |
-| Deleting one exchange | **Remove** (`DELETE …/turns/{turn}`) deletes that turn and clears the manual title (founder decision of 2026-12-04) |
+| Deleting one exchange | **Remove** (`DELETE …/turns/{turn}`) deletes that turn and clears the manual title (founder decision of 2026-12-04). What it depended on passes to what rests on it (*Repairs*, 1) |
 | Deleting a source cited by many conversations | One tombstone fires the triggers once, and every conversation is purged in the same transaction |
 | Cached summaries and derived indexes | None. Titles are derived in the interface from the first message, or set manually |
 | Reconciliation with "query text is never persisted" | That rule keeps retrieval queries, query vectors and terms from being logged as a side effect of retrieval, and it **still holds**: no term, vector, preview, token or receipt is stored. What is stored is the person's own conversation, kept because they asked for it, under Forget and delete. The same reconciliation applies to ADR-0004 decision 6 for replies |
@@ -88,3 +88,25 @@ All endpoints are same-origin, loopback only and unauthenticated (see the bounda
   - the additive 5 → 6 migration.
 - The schema 5 migration tests and `test_policy_invariants.py` are extended: 46 triggers, schema 6 documented here.
 - The browser tests exercise saving, reload, archive and delete through the real interface.
+
+## Repairs of 2026-12-31
+
+From the reviews of PR 35 and PR 36 and of the lineage work, each reproduced by a failing test. No schema change.
+
+1. **Removing, regenerating or deleting an exchange does not free later ones.** Later exchanges were written with it as
+   history and can repeat a memory they never retrieved. Before it goes, its references pass to the exchange after it (and,
+   for a cloud exchange, to the next cloud one) and to those that quote it, together with the names of what it rested on
+   (`Vault._remove_turns`, ADR-0007 §20). The tab hands them on too. One case is stricter than it needs to be: removing a
+   *local* exchange that used a sensitive item restricts a cloud exchange directly after it to this device.
+2. **The save fence covers everything a reply was written from:** its items, the exchanges it quotes, the exchanges sent as
+   history, and the conversation itself. `conversation_revision` is read before anything is compiled. It changes when
+   Forget clears part of the conversation, when the conversation is created or deleted, and when a trusted restore runs.
+3. **A tab with old history cannot send it.** A request that names its conversation may carry only exchanges saved in it
+   (`unsaved_history`, ADR-0007 §20).
+4. **After a Forget the tab drops cached text it cannot check:** titles and first messages of conversations that are not
+   open, and cards of quoted conversations. The first two are read again at once and stay blank if that fails. The
+   cards return when the page is loaded again.
+
+**Limit:** the restore counter lives in the running server. A second process that writes the same vault file is outside it.
+
+**Tests:** `tests/test_saved_conversations.py`, `tests/adversarial/test_lineage_sensitivity.py`, `tests/browser/test_chat_ui.py`.

@@ -36,6 +36,10 @@ class RecallPolicy:
 
 POLICY = RecallPolicy()
 
+# How many left-out exchanges a plan describes. Display only: the fingerprint still covers every match, so an approval
+# binds them all, while a large history cannot make one plan too big for the reply stream to carry.
+LISTED_EXCLUSIONS = 30
+
 _BREAK = re.compile(r"\n\s*\n")
 ELLIPSIS = " […] "
 
@@ -102,7 +106,8 @@ def select(question_terms: Iterable[str], turns: list[dict], terms_of: Callable[
     reason (`sensitive_cloud` or `budget_exceeded`), the number of matches and a fingerprint of every match,
     including those below the cutoff, so an approval also binds what the budget hid."""
     wanted = frozenset(question_terms)
-    empty = {"policy_version": policy.version, "included": [], "excluded": [], "matched": 0, "scanned": len(turns),
+    empty = {"policy_version": policy.version, "included": [], "excluded": [], "excluded_omitted": 0, "matched": 0,
+             "scanned": len(turns),
              "fingerprint": None, "budget": {"max_excerpts": policy.max_excerpts, "max_chars": policy.max_chars,
                                              "used_chars": 0}}
     if not wanted or not turns:
@@ -142,5 +147,6 @@ def select(question_terms: Iterable[str], turns: list[dict], terms_of: Callable[
     state = [[m["turn"]["id"], m["score"], m["turn"]["created_at"], bool(m["turn"]["restricted"])] for m in matches]
     fingerprint = hashlib.sha256(json.dumps(sorted(state), ensure_ascii=False,
                                             separators=(",", ":")).encode("utf-8")).hexdigest()
-    return {**empty, "included": included, "excluded": excluded, "matched": len(matches), "fingerprint": fingerprint,
+    return {**empty, "included": included, "excluded": excluded[:LISTED_EXCLUSIONS],
+            "excluded_omitted": max(0, len(excluded) - LISTED_EXCLUSIONS), "matched": len(matches), "fingerprint": fingerprint,
             "budget": {**empty["budget"], "used_chars": used}}
