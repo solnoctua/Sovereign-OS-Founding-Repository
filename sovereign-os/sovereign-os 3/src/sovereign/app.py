@@ -11,6 +11,7 @@ import sqlite3
 from pathlib import Path
 from typing import Annotated, Literal
 
+import anyio
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
@@ -18,9 +19,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette._utils import get_route_path     # the router's own function: the check and the router must agree
 from starlette.datastructures import Headers
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import access, builder_view, context, private_files, provenance, providers, store, usage
+from . import access, builder_view, context, phone, private_files, provenance, providers, replies, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
 
@@ -42,6 +42,23 @@ class SocketGuard:
 class SessionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(pattern=r"^[A-Za-z0-9._-]{1,200}$")
+
+
+B64 = r"^[A-Za-z0-9_-]+$"
+
+
+class PairIn(SessionIn):
+    # A new passkey's answer (ADR-0032). Each field is bounded; the opening routes also have a small request limit.
+    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$")
+    client_data: str = Field(pattern=B64, max_length=2000)
+    authenticator_data: str = Field(pattern=B64, max_length=2000)
+
+
+class UnlockIn(SessionIn):
+    credential: str = Field(pattern=B64, max_length=1400)
+    client_data: str = Field(pattern=B64, max_length=2000)
+    authenticator_data: str = Field(pattern=B64, max_length=400)
+    signature: str = Field(pattern=B64, max_length=200)
 
 
 class NoteIn(BaseModel):
@@ -185,13 +202,13 @@ class ConversationPatch(BaseModel):
     archived: bool | None = None
 
 
-def create_app(db_path: str | None = None, *, secret: str | None = None) -> FastAPI:
+def create_app(db_path: str | None = None, *, secret: str | None = None, phones: phone.Phones | None = None) -> FastAPI:
     """`secret` is the launcher's token for this run (ADR-0019). Without one the app makes its own, so it is never open:
     nobody can use it except code that holds this object. Without `db_path` the vault's place and permissions are
-    checked before it is opened."""
+    checked before it is opened. Without `phones` no phone can connect (ADR-0032)."""
     app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
-    guard = app.state.access = access.Access(secret)
+    guard = app.state.access = access.Access(secret, phones=phones)
+    running = app.state.replies = replies.Replies()
     vault = Vault(db_path or str(private_files.prepare_vault()))
     app.state.vault = vault
 
@@ -274,6 +291,46 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
         if token is None:
             raise HTTPException(401, "This link was already used or has expired.")
         return access.session_answer(guard.secret, body.code, token)
+
+    def phone_record() -> dict:
+        record = guard.phones.current() if guard.phones is not None else None
+        if record is None:                      # turned off since the request was let in
+            raise HTTPException(403, access.NOT_HERE)
+        return record
+
+    @app.post(phone.CHALLENGE_PATH)
+    async def phone_challenge():
+        # Reached only on the phone address, by the one Tailscale account (access.refusal). Ids are not secret.
+        return {"challenge": access.one_time_code(guard.secret, guard._clock(), "unlock-phone"),
+                "credentials": [d["credential"] for d in phone_record()["devices"]]}
+
+    @app.post(phone.PAIR_PATH)
+    async def pair_phone(body: PairIn):
+        if not guard.genuine(body.code, "pair-phone", phone.PAIR_SECONDS):
+            raise HTTPException(401, "This QR code was already used or has expired. Make a new one on your computer.")
+        host = phone_record()["host"]
+        try:
+            made = phone.new_passkey(host, body.code, phone.decode(body.client_data), phone.decode(body.authenticator_data))
+            device = guard.phones.add(host, body.name, *made)
+        except phone.NotVerified:
+            raise HTTPException(401, "This phone could not be paired.") from None
+        guard.use(body.code)
+        return access.session_answer(guard.secret, body.code, guard.open(device["id"]))
+
+    @app.post(phone.UNLOCK_PATH)
+    async def unlock_phone(body: UnlockIn):
+        record = phone_record()
+        try:
+            device = next((d for d in record["devices"] if d["credential"] == body.credential), None)
+            if device is None or not guard.genuine(body.code, "unlock-phone"):
+                raise phone.NotVerified
+            phone.check_unlock(record["host"], device, body.code, phone.decode(body.client_data),
+                               phone.decode(body.authenticator_data), phone.decode(body.signature))
+        except phone.NotVerified:
+            raise HTTPException(401, "This phone was not recognised. If it was removed, pair it again.") from None
+        guard.use(body.code)
+        token = guard.open(device["id"])
+        return {"token": token, "proof_key": access.proof_key(guard.secret, token)}
 
     @app.get(access.PROOF_PATH)
     async def prove(request: Request):
@@ -568,6 +625,26 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
             raise HTTPException(404, "Message not found.")
         return {"deleted": True}
 
+    def standing(reply: replies.Reply) -> bool:
+        return vault.reply_stands(**reply.fence)
+
+    @app.get("/api/replies")
+    async def running_replies():
+        """Replies being written now, for a page that was closed or locked meanwhile. One that rests on something
+        forgotten since is not named: it will not be saved either."""
+        return {"replies": [r.about for r in list(running.running.values()) if standing(r)]}
+
+    @app.get("/api/replies/{turn_id}")
+    async def follow_reply(turn_id: ConversationId):
+        reply = running.running.get(turn_id)
+        if reply is None or not standing(reply):
+            raise HTTPException(404, "This reply is not being written.")
+        return StreamingResponse(reply.read(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/replies/{turn_id}")
+    async def stop_reply(turn_id: ConversationId):
+        return {"stopped": running.stop(turn_id)}
+
     @app.post("/api/ask")
     def ask(question: AskIn):
         # Every model-bound byte comes from a bundle compiled now, in one read snapshot, by the same
@@ -626,7 +703,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
         if question.stream:
             async def events():
                 # A start receipt means approved/attempted disclosure, not successful generation. Only done
-                # may enter history. The browser abort cancels this iterator and closes the upstream socket.
+                # may enter history. Stopping cancels this iterator and closes the upstream socket.
                 try:
                     yield json.dumps({"type": "start", **common, "receipt": bundle.receipt(transmitted=False).describe(),
                                       "disclosure_status": "approved_not_confirmed"}) + "\n"
@@ -661,7 +738,20 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
                     yield json.dumps({**providers.ProviderError("unavailable").event(), "disclosure_status": "unknown"}) + "\n"
                 finally:
                     await result.aclose()
-            return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+            lines = events()
+            if question.conversation_id and question.turn_id:
+                # It will be saved, so it no longer needs the page (ADR-0032). The page is its first reader.
+                about = {"turn_id": question.turn_id, "conversation_id": question.conversation_id,
+                         "message": question.question, "provider": question.provider,
+                         "model": bundle.provider_profile["model"], "replaces": question.replaces}
+                fence = {"conversation_id": question.conversation_id, "revision": revision, "rests_on": bundle.rests_on,
+                         "items": [{"id": i.candidate.id, "type": i.candidate.type} for i in bundle.included],
+                         "recalled": (bundle.recall or {}).get("included") or []}
+                try:
+                    lines = anyio.from_thread.run(running.start, question.turn_id, lines, about, fence).read()
+                except replies.Refused as exc:
+                    raise HTTPException(429, str(exc)) from None
+            return StreamingResponse(lines, media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
         # Legacy non-stream callers keep their JSON response. Test doubles may return a plain string.
         answer = result.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
         metadata = getattr(result, "metadata", {})

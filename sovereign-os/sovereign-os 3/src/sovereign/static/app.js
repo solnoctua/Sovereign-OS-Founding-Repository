@@ -152,7 +152,14 @@ function draw(chat){if(chat.id===state.activeId)drawChat();drawChatList()}
 // completion that arrives late (after a Forget, a deletion or a newer request) is dropped, never shown or reused.
 function begin(turn){turn.seq=(turn.seq||0)+1;return turn.seq}
 function current(chat,turn,seq){return state.chats.includes(chat)&&chat.turns.includes(turn)&&turn.seq===seq}
-function retire(turn){turn.seq=(turn.seq||0)+1;turn.controller?.abort();turn.controller=null}
+function retire(turn){if(turn.status==="sending")stopReply(turn);turn.seq=(turn.seq||0)+1;turn.controller?.abort();turn.controller=null}
+// A reply no longer ends with the page that asked for it (ADR-0032), so ending one is said to the server. If that cannot
+// be said, the reply may still finish and be saved, and the person is told.
+function stopReply(turn){
+  if(!turn.stream)return;
+  turn.stopped=true;
+  api(`/api/replies/${encodeURIComponent(turn.id)}`,{method:"DELETE"}).catch(e=>{$("composer-note").textContent=`The server could not be told to stop this reply, so it may still finish and be saved: ${e.message}`});
+}
 
 // Unicode-safe, bounded head-and-tail clipping (ADR-0008 §2, F-2): lengths are counted in code points as the server
 // counts them, cuts fall on grapheme-cluster boundaries where the browser can segment text (never inside a surrogate
@@ -278,6 +285,7 @@ const STILL_HELD="Your vault still holds an item this tab treats as forgotten, a
 async function prepare(chat,turn,notice=null){
   // Compile and show exactly what this message would send; nothing leaves the device until it is approved.
   const seq=begin(turn);
+  if(turn.stopped){turn.id=uid();turn.stopped=false}           // the server never answers a message id it was told to stop
   visualStates.delete(turn);
   Object.assign(turn,{status:"preparing",notice,error:null,plan:null,request:null,
     context:null,receipt:null,reply:"",usage:null,requestId:null,reportedModel:null,reportedUpstream:null,used:[],listed:[]});draw(chat);
@@ -318,7 +326,9 @@ async function approve(chat,turn){
   const body={...turn.request,approve_cloud_disclosure:true,context_token:turn.plan.context_token,...saveIds(chat,turn)};
   try{
     if(turn.stream){
-      await streamReply(chat,turn,seq,body,started);
+      const ask={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
+      try{await streamReply(chat,turn,seq,signal=>SovereignAccess.fetch("/api/ask",{...ask,signal}),started)}
+      catch(e){if(!e.lost||!current(chat,turn,seq))throw e;await rejoin(chat,turn,seq,started)}
     }else{
       const data=await api("/api/ask",{method:"POST",body:JSON.stringify(body),signal:turn.controller.signal});
       if(!current(chat,turn,seq))return;
@@ -333,14 +343,26 @@ async function approve(chat,turn){
   }finally{if(current(chat,turn,seq))turn.controller=null}
   draw(chat);
 }
-async function streamReply(chat,turn,seq,body,started){
-  const response=await SovereignAccess.fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:turn.controller.signal});
+// The connection broke, which says nothing about the reply. Phones cut connections whenever they lock.
+const lost=e=>Object.assign(new Error("The connection to your computer was lost."),{lost:true,cause:e});
+async function streamReply(chat,turn,seq,ask,started){
+  // Two reasons to abort: the turn is over (turn.controller), or this connection is stale and is asked for again (link).
+  const link=new AbortController(),owner=turn.controller,both=()=>link.abort();
+  owner.signal.addEventListener("abort",both,{once:true});turn.link=link;
+  try{await readReply(chat,turn,seq,ask,started,link.signal)}
+  catch(e){throw link.signal.aborted&&!owner.signal.aborted?lost(e):e}
+  finally{owner.signal.removeEventListener("abort",both);if(turn.link===link)turn.link=null}
+}
+async function readReply(chat,turn,seq,ask,started,signal){
+  let response;
+  try{response=await ask(signal)}catch(e){throw e.status?e:lost(e)}
   if(!response.ok){let data=null;try{data=await response.json()}catch{}const e=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${response.status}`);e.status=response.status;throw e}
   if(!response.headers.get("content-type")?.includes("application/x-ndjson")||!response.body)throw new Error("Unexpected streaming response.");
-  const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let buffer="",done=false,startedEvent=false,lastDraw=0;
+  const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let buffer="",text="",done=false,startedEvent=false,lastDraw=0;
   try{
     while(true){
-      const next=await reader.read();if(next.done)break;
+      let next;try{next=await reader.read()}catch(e){throw lost(e)}
+      if(next.done){if(!done)throw lost();break}
       buffer+=decoder.decode(next.value,{stream:true});if(buffer.length>262144)throw new Error("Stream event exceeds the display limit.");
       let end;
       while((end=buffer.indexOf("\n"))>=0){
@@ -354,8 +376,8 @@ async function streamReply(chat,turn,seq,body,started){
           scrub(turn);
         }else if(event.type==="delta"){
           if(!startedEvent||typeof event.text!=="string")throw new Error("Invalid streaming text.");
-          if(turn.reply.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
-          turn.reply+=event.text;
+          if(text.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
+          text+=event.text;if(text.length>turn.reply.length)turn.reply=text;     // a reply joined again starts over; what is shown never shrinks
           // Throttled redraw with a trailing draw, so text that arrives just before a pause is never left unshown.
           clearTimeout(turn.drawTimer);
           if(performance.now()-lastDraw>100){draw(chat);lastDraw=performance.now()}
@@ -375,6 +397,56 @@ async function streamReply(chat,turn,seq,body,started){
     Object.assign(turn,{status:"done",ms:performance.now()-started,plan:null});remember(turn);finish(chat,turn);
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
+// Ask for a running reply again from its first word. When it is no longer running, the vault says how it ended.
+async function rejoin(chat,turn,seq,started){
+  let missing=0;
+  for(let wait=500,since=performance.now();;wait=Math.min(wait*2,8000)){
+    try{await streamReply(chat,turn,seq,signal=>SovereignAccess.fetch(`/api/replies/${encodeURIComponent(turn.id)}`,{signal}),started);return}
+    catch(e){
+      if(!current(chat,turn,seq))return;
+      if(e.status===404){
+        let saved;try{saved=await savedTurn(chat,turn)}catch(x){saved=null;if(x.status!==404)e=lost(x)}
+        if(!current(chat,turn,seq))return;
+        if(saved){chat.saved=true;Object.assign(turn,saved,{seq:turn.seq,plan:null,link:null});finish(chat,turn);return}
+        // Asked at once, the server may still be preparing the very request whose answer was cut off.
+        if(!e.lost&&++missing>2)throw new Error("The connection was lost and this reply was not saved. It may have been stopped or failed.");
+      }else if(!e.lost)throw e;
+      if(performance.now()-since>10*60*1000)throw new Error("Your computer could not be reached again. If the reply finished, it is saved there: reload to see it.");
+      turn.waiting=true;draw(chat);
+      await new Promise(done=>{const go=()=>{document.removeEventListener("visibilitychange",go);clearTimeout(timer);done()},timer=setTimeout(go,wait);document.addEventListener("visibilitychange",go)});
+      if(!current(chat,turn,seq))return;
+    }finally{turn.waiting=false}
+  }
+}
+async function savedTurn(chat,turn){
+  const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`),found=data.turns.find(t=>t.id===turn.id);
+  return found?storedTurn(found):null;
+}
+// After a reload or an unlock: replies still being written join their conversations and are followed to their end.
+async function joinRunning(){
+  const {replies}=await api("/api/replies");
+  for(const r of replies){
+    let chat=state.chats.find(c=>c.id===r.conversation_id);
+    if(!chat){chat={id:r.conversation_id,turns:[],loaded:true,updated:Date.now(),provider:r.provider,model:r.model};state.chats.unshift(chat)}
+    else if(!chat.loaded){
+      const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
+      chat.turns=data.turns.map(storedTurn);if(data.cleared)chat.turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",seq:0});
+      chat.loaded=true;
+    }
+    if(chat.turns.some(t=>t.id===r.turn_id))continue;
+    const turn={id:r.turn_id,message:r.message,provider:r.provider,model:r.model,options:{},visuals:true,stream:true,pins:[],reply:"",status:"sending",
+      controller:new AbortController(),...(r.replaces?{replaces:r.replaces}:{})};
+    chat.turns.push(turn);const seq=begin(turn);
+    rejoin(chat,turn,seq,performance.now()).catch(e=>{if(current(chat,turn,seq)){turn.status=turn.reply?"interrupted":"error";turn.error=e.message}})
+      .finally(()=>{if(current(chat,turn,seq))turn.controller=null;draw(chat)});
+  }
+}
+// iPhones can leave a connection that will never speak again looking open. After a pause, ask again.
+let hiddenAt=0;
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){hiddenAt=performance.now();return}
+  if(SovereignAccess.phone&&performance.now()-hiddenAt>3000)for(const chat of state.chats)for(const turn of chat.turns)if(turn.status==="sending")turn.link?.abort();
+});
 function stopGeneration(chat,turn){
   if(turn.status!=="sending")return;
   retire(turn);turn.status="interrupted";turn.error="Stopped. This incomplete reply is excluded from future context. The provider may already have processed or billed the request.";draw(chat);
@@ -552,7 +624,8 @@ function turnView(chat,turn,isLast){
   if(turn.status==="sending"){
     if(local)return pendingLine("Searching your vault…","searching");
     const wrap=el("div","msg assistant streaming"),target=`${providerName(turn.provider)}${turn.model?" · "+turn.model:""}`;
-    if(!turn.reply)wrap.append(pendingLine(`Waiting for ${target}…`,"waiting"));
+    if(turn.waiting)wrap.append(pendingLine("Reconnecting to your computer. The reply continues there…","waiting"));
+    if(!turn.reply){if(!turn.waiting)wrap.append(pendingLine(`Waiting for ${target}…`,"waiting"))}
     else{
       const open=openVisualAt(turn.reply);                  // an unfinished visual specification is not shown as raw JSON
       wrap.append(renderTurn(turn,undefined,open<0?turn.reply:turn.reply.slice(0,open)));
@@ -1111,6 +1184,10 @@ function startRename(){
   input.addEventListener("blur",()=>{save(true)});   // an invalid title stays open with its error; nothing is cut
 }
 async function init(){
+ // Backups, imports and restores are done on the computer (ADR-0032).
+ if(SovereignAccess.phone){document.documentElement.classList.add("on-phone");for(const row of document.querySelectorAll(".library-footer")){for(const id of ["export","import-file","import","restore"])row.querySelector("#"+id)?.setAttribute("hidden","")}
+  // Memory and Builder have no header of their own, so without this a phone could not leave them.
+  for(const intro of document.querySelectorAll(".memory-intro,.builder-intro")){const menu=button("☰ Menu",e=>{e.stopPropagation();$("shell").classList.toggle("sidebar-open")},"secondary phone-menu");intro.prepend(menu)}}
  document.title=VELA_IDENTITY.name;$("brand-name").textContent=VELA_IDENTITY.name;$("brand-tagline").textContent=VELA_IDENTITY.tagline;
  const status=await api("/api/status");state.providers=status.providers;
  if(status.conversation)state.conversation={...state.conversation,...status.conversation};
@@ -1132,7 +1209,7 @@ async function init(){
  $("export-chat").addEventListener("click",exportConversation);
  $("text-file").addEventListener("change",loadTextAttachment);
  $("composer").addEventListener("submit",e=>{e.preventDefault();send()});
- $("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
+ $("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!SovereignAccess.phone){e.preventDefault();send()}});
  $("message").addEventListener("input",()=>{autosize();if(updateLimit()||$("composer-note").dataset.limit)updateComposer()});
  $("messages").addEventListener("scroll",()=>{follow.on=atBottom($("messages"));showJump()},{passive:true});
  $("jump-latest").addEventListener("click",jumpToLatest);
@@ -1178,7 +1255,7 @@ async function init(){
   try{await refresh();if(trusted)await mergeSavedConversations()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
   setStatus(done)};
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));
- try{await loadConversations()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
+ try{await loadConversations();await joinRunning()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
  drawChatList();drawChat();autosize();
  if($("usage").open)loadUsage();   // opened before the listeners were attached
  await refresh();

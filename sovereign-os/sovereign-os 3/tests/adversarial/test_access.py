@@ -300,7 +300,8 @@ def test_the_interface_calls_the_api_only_through_the_one_helper():
     for path in STATIC.glob("*.js"):
         text = path.read_text("utf-8")
         bare = re.findall(r"(?<![\w.])fetch\(|XMLHttpRequest|EventSource|WebSocket|sendBeacon|location\.href\s*=", text)
-        assert len(bare) == (3 if path.name == "access.js" else 0), (path.name, bare)
+        # access.js: opening a session, its proof and the request itself, and (ADR-0032) one helper for a phone's three doors.
+        assert len(bare) == (4 if path.name == "access.js" else 0), (path.name, bare)
     for page in STATIC.glob("*.html"):
         text = page.read_text("utf-8")
         assert not re.search(r"""(?:href|src|action)=["']/api""", text)

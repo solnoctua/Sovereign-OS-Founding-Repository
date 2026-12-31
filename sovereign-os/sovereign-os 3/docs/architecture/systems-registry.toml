@@ -238,6 +238,24 @@ exit_test = "n/a"
 documentation = "ARCHITECTURE.md #14.2"
 
 [[system]]
+id = "phone-access"
+role = "A paired iPhone uses the browser interface through Tailscale Serve on this computer; running replies outlive the page; optional launch agent"
+status = "implemented"
+trust_class = "trusted-service"
+canonical_write = false
+personal_data = "content (display on the phone; a running reply is held in server memory until it ends)"
+credentials = "passkey public keys only; no private key, password or Tailscale credential"
+egress = "none from Sovereign; the owner's Tailscale program forwards the interface inside their private network"
+persistent_state = "phones.json in the private folder: address, Tailscale account, paired phones; an optional launch agent file with switches and paths"
+upstream = "native: src/sovereign/phone.py, tailnet.py, service.py, replies.py; cryptography and segno (optional extra)"
+code = ["src/sovereign/phone.py", "src/sovereign/tailnet.py", "src/sovereign/service.py", "src/sovereign/replies.py"]
+version_or_commit = "PROPOSED; not verified on macOS or a real iPhone"
+license = "project; cryptography Apache-2.0 or BSD-3-Clause; segno BSD-3-Clause"
+boundary = "Off by default. One exact HTTPS address, one Tailscale account, a passkey with Face ID per phone (ADR-0032). An unlocked phone with an open page has access until it idles out."
+exit_test = "python -m sovereign phone off; the computer interface is unaffected"
+documentation = "docs/adr/0032-phone-access.md; docs/engineering/PHONE-SETUP.md"
+
+[[system]]
 id = "development-launcher"
 role = "Loopback lifecycle, pinned runtime setup, safe state directory and hidden credential input"
 status = "implemented"

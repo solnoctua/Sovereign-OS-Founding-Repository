@@ -43,8 +43,69 @@ const SovereignAccess=(()=>{
   const COMMAND="python -m sovereign open",NOT_A_LINK="That is not a complete Sovereign link. It ends in #code=…&key=…";
   const IMPOSTOR="Another program answered at Sovereign's address. Your text was not sent to it. Check that Sovereign is running before you unlock.";
   let token=null,key=null,opening=0,dialog=null,note=null,release=null,unlocked=new Promise(done=>{release=done});
+  // A paired phone (ADR-0032). Sovereign has an HTTPS address only there. The passkey stays in the phone; this page
+  // keeps nothing, so a reload asks for Face ID again.
+  const PHONE=location.protocol==="https:";
+  const b64=buffer=>btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  const bytes=text=>Uint8Array.from(atob(text.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+  const post=(path,body)=>fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store"});
+  const detail=async r=>{let data=null;try{data=await r.json()}catch{}return typeof data?.detail==="string"?data.detail:"Sovereign did not answer. Is your computer awake and online?"};
+  let pairing=null;
+  async function withPhone(work){
+    const button=dialog.querySelector("#phone-unlock");button.disabled=true;note.textContent="";
+    let message="Sovereign did not answer. Is your computer awake, and is Tailscale connected on this phone?";
+    try{message=await work()}
+    catch(e){if(e instanceof DOMException)message=e.name==="InvalidStateError"?"This phone is already paired. Unlock it instead.":"Face ID was cancelled or is not available. Try again."}
+    button.disabled=false;
+    if(message)note.textContent=message;else{pairing=null;release();dialog.close()}
+  }
+  const pair=([,code,linkKey])=>withPhone(async()=>{
+    const made=await navigator.credentials.create({publicKey:{challenge:new TextEncoder().encode(code),rp:{id:location.hostname,name:"VELA"},
+      user:{id:crypto.getRandomValues(new Uint8Array(16)),name:"VELA on "+location.hostname.split(".")[0],displayName:"VELA"},
+      pubKeyCredParams:[{type:"public-key",alg:-7}],attestation:"none",timeout:60000,
+      authenticatorSelection:{authenticatorAttachment:"platform",residentKey:"required",userVerification:"required"}}});
+    const r=await post("/api/session/pair",{code,name:/iPad/.test(navigator.userAgent)?"iPad":/iPhone/.test(navigator.userAgent)?"iPhone":"Phone",
+      client_data:b64(made.response.clientDataJSON),authenticator_data:b64(made.response.getAuthenticatorData())});
+    if(!r.ok){pairing=null;offer();return detail(r)}
+    const data=await r.json();
+    if(data?.proof!==proofOf(linkKey,`${data?.token}:${data?.proof_key}`))return IMPOSTOR;
+    key=data.proof_key;token=data.token;
+  });
+  const unlock=()=>withPhone(async()=>{
+    const asked=await post("/api/session/challenge",{});
+    if(!asked.ok)return detail(asked);
+    const {challenge,credentials}=await asked.json();
+    if(!credentials.length)return "No phone is paired. On your computer, run: python -m sovereign phone pair";
+    const got=await navigator.credentials.get({publicKey:{challenge:new TextEncoder().encode(challenge),rpId:location.hostname,userVerification:"required",timeout:60000,
+      allowCredentials:credentials.map(id=>({type:"public-key",id:bytes(id)}))}});
+    const r=await post("/api/session/phone",{code:challenge,credential:b64(got.rawId),client_data:b64(got.response.clientDataJSON),
+      authenticator_data:b64(got.response.authenticatorData),signature:b64(got.response.signature)});
+    if(!r.ok)return detail(r);
+    const data=await r.json();key=data.proof_key;token=data.token;
+  });
+  function offer(){
+    dialog.querySelector("h1").textContent=pairing?"Pair this phone":"Locked";
+    dialog.querySelector("#phone-unlock").textContent=pairing?"Pair with Face ID":"Unlock with Face ID";
+    dialog.querySelector("#phone-help").textContent=pairing?"This phone will be able to open VELA on your computer. You can remove it there at any time."
+      :"Your conversations and memory stay on your computer. New phone? On the computer, run: python -m sovereign phone pair";
+  }
+  function phoneDialog(){
+    dialog=make("dialog");dialog.id="locked";dialog.className="phone";dialog.setAttribute("aria-labelledby","locked-title");
+    const title=make("h1"),help=make("p"),open=make("button");
+    title.id="locked-title";help.id="phone-help";open.id="phone-unlock";open.type="button";
+    note=make("p");note.id="locked-note";note.setAttribute("role","status");
+    open.addEventListener("click",()=>pairing?pair(pairing):unlock());     // a tap: iPhones ask for one before Face ID
+    dialog.append(title,help,open,note);
+  }
   const make=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node};
+  function stay(){
+    // Escape must not uncover the page behind it.
+    dialog.addEventListener("cancel",e=>e.preventDefault());
+    dialog.addEventListener("close",()=>{if(!token)dialog.showModal()});
+    document.body.append(dialog);
+  }
   function show(message){
+    if(!dialog&&PHONE){phoneDialog();stay()}
     if(!dialog){
       dialog=make("dialog");dialog.id="locked";dialog.setAttribute("aria-labelledby","locked-title");
       const title=make("h1","Locked"),command=make("code",COMMAND),form=make("form"),label=make("label","Or paste the link here"),input=make("input"),open=make("button","Unlock");
@@ -56,11 +117,9 @@ const SovereignAccess=(()=>{
       dialog.append(title,make("p","This page keeps no key, so a reload or a restart locks it. Your saved conversations and memory are safe on this computer."),
         make("p","In the terminal where Sovereign is running, press Enter. Or run this in another terminal, in the project folder:"),command,
         make("p","It opens a fresh link that works once, for 60 seconds. Started with sovereign-dev.py? Use its own open command instead: python3.12 scripts/sovereign-dev.py open"),form,note);
-      // Escape must not uncover the page behind it.
-      dialog.addEventListener("cancel",e=>e.preventDefault());
-      dialog.addEventListener("close",()=>{if(!token)dialog.showModal()});
-      document.body.append(dialog);
+      stay();
     }
+    if(PHONE)offer();
     if(message||!dialog.open)note.textContent=message||"";      // a waiting request does not wipe the reason
     if(!dialog.open)dialog.showModal();
   }
@@ -84,6 +143,13 @@ const SovereignAccess=(()=>{
     if(!token)show(message);        // a stale link never locks a page that is open
   }
   function takeCode(){
+    if(PHONE){
+      if(!location.hash.startsWith("#pair="))return;
+      pairing=/#pair=([A-Za-z0-9._-]{1,200})&key=([0-9a-f]{64})$/.exec(location.hash);
+      history.replaceState(null,"",location.pathname+location.search);
+      if(token&&pairing){pairing=null;return}                  // already open here
+      show(pairing?"":"That is not a complete pairing code. Scan it again.");return;
+    }
     if(!location.hash.startsWith("#code="))return;
     const link=parts(location.hash);
     history.replaceState(null,"",location.pathname+location.search);
@@ -140,5 +206,5 @@ const SovereignAccess=(()=>{
   }
   window.addEventListener("hashchange",takeCode);   // the link pasted into this tab's address bar unlocks it in place
   takeCode();
-  return Object.freeze({fetch:request,download});
+  return Object.freeze({fetch:request,download,phone:PHONE});
 })();

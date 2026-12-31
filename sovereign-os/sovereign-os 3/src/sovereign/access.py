@@ -6,6 +6,9 @@ for a session token that it keeps only in JavaScript memory. A key beside the co
 
 This refuses callers that cannot read the owner's private folder. It is not containment against the owner's own
 processes, which can read the secret, the vault and this process's memory.
+
+A paired phone uses the same checks through its own exact address, with sessions of its own kind (ADR-0032). `phones` is
+handed in by the application, so this file still imports nothing of Sovereign's.
 """
 from __future__ import annotations
 
@@ -18,6 +21,8 @@ import time
 
 CODE_SECONDS = 60
 IDLE_SECONDS = 12 * 60 * 60
+PHONE_IDLE_SECONDS = 30 * 60            # Face ID opens it again, so a phone left unlocked is not open for long
+PHONE_MAX_SECONDS = 12 * 60 * 60
 MAX_SESSIONS = 32                       # the least recently used one is dropped, so open pages cannot grow memory
 SESSION_PATH = "/api/session"           # the only exempt route, and only for POST
 PROOF_PATH = "/api/session/proof"
@@ -26,6 +31,11 @@ NONCE_HEADER, PROOF_HEADER = "x-sovereign-nonce", "x-sovereign-proof"
 MAX_WRITE_BYTES = 8 * 1024 * 1024       # room for the largest conversation the compiler accepts (64 x 16,000 characters)
 MAX_SESSION_BYTES = 4096
 LOCKED = "Locked. Open Sovereign again from the terminal: python -m sovereign open"
+PHONE_LOCKED = "Locked. Unlock with Face ID."
+NOT_HERE = "This phone may not open Sovereign."
+# What a proxy adds. On this computer's own address it means that something forwards Sovereign without the phone rules.
+FORWARDED = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "tailscale-user-login",
+             "tailscale-funnel-request")
 _HOST = re.compile(r"(127\.0\.0\.1|localhost|testserver)(:[0-9]{1,5})?")
 
 
@@ -52,15 +62,21 @@ def nonce_in(headers) -> str | None:
     return value if re.fullmatch(r"[0-9a-f]{32,64}", value) else None
 
 
-def one_time_code(secret: str, now: float | None = None) -> str:
+def one_time_code(secret: str, now: float | None = None, purpose: str = "open-code") -> str:
     """A code only a holder of the server's secret can make. Making one needs no request to the server."""
     value = f"{int(time.time() if now is None else now)}.{secrets.token_urlsafe(16)}"
-    return f"{value}.{_sign(secret, value)}"
+    return f"{value}.{_sign(secret, value, purpose)}"
 
 
 def link(secret: str, port: int) -> str:
     code = one_time_code(secret)
     return f"http://127.0.0.1:{port}/#code={code}&key={link_key(secret, code)}"
+
+
+def pair_link(secret: str, host: str) -> str:
+    """What the QR code holds. Like the link above, a code and a key, in the part a browser does not send."""
+    code = one_time_code(secret, purpose="pair-phone")
+    return f"https://{host}/#pair={code}&key={link_key(secret, code)}"
 
 
 def link_key(secret: str, code: str) -> str:
@@ -83,44 +99,71 @@ class Access:
     """The secret, the open sessions and the used codes of one server run. Everything ends with the process.
     Used only from the server's event loop, so checking and consuming a code is one step."""
 
-    def __init__(self, secret: str | None = None, clock=time.time):
+    def __init__(self, secret: str | None = None, clock=time.time, phones=None):
         if secret is not None and len(secret) < 32:
             raise ValueError("The server secret must be at least 32 characters.")   # never run with a weak or empty one
         self.secret = new_secret() if secret is None else secret
+        self.phones = phones            # None: no phone can ever connect
         self._clock = clock             # wall time: idle hours include the time the computer slept
         self._sessions: dict[str, float] = {}
+        self._phone_of: dict[str, tuple[str, float]] = {}       # a phone's session: which phone, and when it opened
         self._used: set[str] = set()    # only correctly signed codes enter, so a guesser cannot fill it
+
+    def genuine(self, code: str, purpose: str = "open-code", seconds: int = CODE_SECONDS) -> bool:
+        """Signed here for this purpose, not used and not too old. Does not use it up."""
+        value, _, signature = code.rpartition(".")
+        # The signature is checked first; the time is parsed only from a value this secret signed.
+        return (_same(signature, _sign(self.secret, value, purpose)) and value not in self._used
+                and -2 <= self._clock() - int(value.split(".")[0]) <= seconds)
+
+    def use(self, code: str) -> None:
+        self._used.add(code.rpartition(".")[0])
+
+    def open(self, phone: str | None = None) -> str:
+        now = self._clock()
+        token = secrets.token_urlsafe(32)
+        if len(self._sessions) >= MAX_SESSIONS:
+            self._end(min(self._sessions, key=self._sessions.get))
+        self._sessions[token] = now
+        if phone is not None:
+            self._phone_of[token] = (phone, now)
+        return token
+
+    def _end(self, token: str) -> None:
+        self._sessions.pop(token, None)
+        self._phone_of.pop(token, None)
 
     def exchange(self, code: str) -> str | None:
         """A session token for an unused code. Wrong codes are not counted: a 256-bit signature is what stops guessing,
         and a shared count would let any page or account that can send wrong codes keep the owner out."""
-        now = self._clock()
-        value, _, signature = code.rpartition(".")
-        # The signature is checked first; the time is parsed only from a value this secret signed.
-        if (not _same(signature, _sign(self.secret, value)) or value in self._used
-                or not -2 <= now - int(value.split(".")[0]) <= CODE_SECONDS):
+        if not self.genuine(code):
             return None
-        self._used.add(value)
-        token = secrets.token_urlsafe(32)
-        if len(self._sessions) >= MAX_SESSIONS:
-            del self._sessions[min(self._sessions, key=self._sessions.get)]
-        self._sessions[token] = now
-        return token
+        self.use(code)
+        return self.open()
 
-    def allows(self, authorization: str | None) -> bool:
+    def _over(self, token: str, now: float) -> bool:
+        if token not in self._phone_of:
+            return now - self._sessions[token] > IDLE_SECONDS
+        phone, opened = self._phone_of[token]
+        return (now - self._sessions[token] > PHONE_IDLE_SECONDS or now - opened > PHONE_MAX_SECONDS
+                or self.phones is None or self.phones.device(phone) is None)
+
+    def allows(self, authorization: str | None, phone: bool = False) -> bool:
+        """A session works only where it was opened: the computer's on its own address, a phone's on the phone address.
+        The launcher's secret never works for a phone."""
         scheme, _, token = (authorization or "").partition(" ")
         if scheme.lower() != "bearer" or not token:
             return False
         now = self._clock()
-        for known in [t for t, used in self._sessions.items() if now - used > IDLE_SECONDS]:
-            del self._sessions[known]
+        for known in [t for t in self._sessions if self._over(t, now)]:
+            self._end(known)
         match = None
         for known in self._sessions:    # every session is compared; no early exit
-            if _same(token, known):
+            if _same(token, known) and (known in self._phone_of) == phone:
                 match = known
         if match is not None:
             self._sessions[match] = now
-        return _same(token, self.secret) or match is not None
+        return (not phone and _same(token, self.secret)) or match is not None
 
 
 def in_api(path: str) -> bool:
@@ -137,18 +180,34 @@ def refusal(access: Access, scope, path: str, headers, backup_bytes: int) -> tup
         exposed = False                 # a test client or a Unix socket has no network address
     if exposed:
         return 403, "Sovereign answers only on this computer's loopback address."
-    if not _HOST.fullmatch(headers.get("host", "")):
-        return 400, "Invalid host header"
-    host_port = headers["host"].partition(":")[2] or "80"
-    origin = headers.get("origin", "")
-    if origin and origin not in {f"http://127.0.0.1:{host_port}", f"http://localhost:{host_port}", "http://testserver"}:
+    host, origin = headers.get("host", ""), headers.get("origin", "")
+    record = access.phones.current() if access.phones is not None else None
+    phone = record is not None and host == record["host"]
+    if phone:
+        # Tailscale Serve on this computer writes these itself and removes what a caller sent (it is the only way in: the
+        # listener is loopback). A public Funnel request carries no account, so it is refused even if someone turns one on.
+        if (headers.get("x-forwarded-proto") != "https" or "tailscale-funnel-request" in headers
+                or headers.get("tailscale-user-login", "").lower() != record["login"].lower()):
+            return 403, NOT_HERE
+        origins = {f"https://{host}"}
+    else:
+        if not _HOST.fullmatch(host):
+            return 400, "Invalid host header"
+        if any(name in headers for name in FORWARDED):
+            return 403, "Sovereign does not answer through a proxy on this address."
+        host_port = host.partition(":")[2] or "80"
+        origins = {f"http://127.0.0.1:{host_port}", f"http://localhost:{host_port}", "http://testserver"}
+    if origin and origin not in origins:
         return 403, "Cross-origin request denied"
     method = scope.get("method", "GET")     # a WebSocket has none
     if not in_api(path):
         return None
-    opening = scope["type"] == "http" and path == SESSION_PATH and method == "POST"
-    if not opening and not access.allows(headers.get("authorization")):
-        return 401, LOCKED
+    doors = access.phones.OPENING_PATHS if phone else {SESSION_PATH}
+    opening = scope["type"] == "http" and path in doors and method == "POST"
+    if not opening and not access.allows(headers.get("authorization"), phone):
+        return 401, PHONE_LOCKED if phone else LOCKED
+    if phone and path in access.phones.COMPUTER_ONLY:
+        return 403, "Backups, imports and restores are done on your computer."
     if method in ("GET", "HEAD", "OPTIONS"):
         return None
     if method != "DELETE" and not headers.get("content-type", "").startswith("application/json"):

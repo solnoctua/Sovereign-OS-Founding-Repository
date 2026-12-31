@@ -106,3 +106,7 @@ This section supersedes the statements above where they say that these items are
 - **Backups and exports hold full transcripts.** Forget does not reach backups already made.
 - **Still required for Threshold 3:** the owner's actions and acceptances in [THRESHOLD3-READINESS](engineering/THRESHOLD3-READINESS.md) section 8. The owner alone approves the threshold.
 - **New ways for data to leave or be stored** (web search, files, stored vectors, local models) are separate changes. Each needs the checks listed there repeated before it is used with private data.
+
+## Phone access — 2026-12-31
+
+[ADR-0032](adr/0032-phone-access.md) (PROPOSED) lets a paired iPhone use Sovereign through Tailscale Serve. It is off until the owner turns it on. It replaces "No remote exposure permitted" above for that one path, only once the founder approves it. The gate remains **NOT PASSED**, and the phone changes no rule about which data is allowed. Not verified: a real iPhone, real Tailscale or macOS. Before private data is allowed on the phone, the path needs its own check on the owner's devices and a review by a different model.

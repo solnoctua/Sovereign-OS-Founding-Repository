@@ -1543,15 +1543,9 @@ class Vault:
         kept += [{"id": r["turn_id"], "type": "recall", "label": r["label"]} for r in recalled]
         at = stamp()
         with self.connection(write=True) as db:
-            if any(self._item_gone(db, i) for i in items):
-                return {"stored": False, "reason": "forgotten"}
-            if any(not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", r["turn_id"]) for r in recalled):
-                return {"stored": False, "reason": "forgotten"}
-            if revision is not None and self._revision(db, conversation_id) != revision:
-                return {"stored": False, "reason": "forgotten"}
-            if any(not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=? AND conversation_id=?", t, conversation_id)
-                   for t in rests_on):
-                return {"stored": False, "reason": "history_changed"}
+            reason = self._fallen(db, conversation_id, items, recalled, rests_on, revision)
+            if reason:
+                return {"stored": False, "reason": reason}
             refs = sorted(refs)
             if self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", turn_id):
                 return {"stored": False, "reason": "duplicate"}
@@ -1569,6 +1563,24 @@ class Vault:
                            [(turn_id, k, i) for k, i in refs])
             db.execute("UPDATE conversations SET updated_at=? WHERE id=?", (at, conversation_id))
         return {"stored": True, "seq": seq}
+
+    def _fallen(self, db, conversation_id: str, items, recalled, rests_on, revision: str | None) -> str | None:
+        """Why a reply compiled from these may no longer be kept or shown, or None while all of it still stands."""
+        if any(self._item_gone(db, i) for i in items):
+            return "forgotten"
+        if any(not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", r["turn_id"]) for r in recalled):
+            return "forgotten"
+        if revision is not None and self._revision(db, conversation_id) != revision:
+            return "forgotten"
+        if any(not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=? AND conversation_id=?", t, conversation_id)
+               for t in rests_on):
+            return "history_changed"
+        return None
+
+    def reply_stands(self, *, conversation_id: str, items, recalled, rests_on, revision: str | None) -> bool:
+        """Whether a reply still being written may be shown to a page that asks for it again: the rule of its save."""
+        with self.connection() as db:
+            return self._fallen(db, conversation_id, items, recalled, rests_on, revision) is None
 
     def _revision(self, db, conversation_id: str) -> str:
         row = db.execute("SELECT cleared FROM conversations WHERE id=?", (conversation_id,)).fetchone()

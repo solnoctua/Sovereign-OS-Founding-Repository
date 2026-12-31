@@ -1,0 +1,244 @@
+"""ADR-0032 (PROPOSED) in a real browser at iPhone size: pairing, Face ID, a lost connection. Chromium with a virtual
+passkey device stands in for the iPhone, and a small HTTPS forwarder for Tailscale Serve. Synthetic data only."""
+import base64
+import datetime
+import hashlib
+import http.client
+import http.server
+import os
+import ssl
+import threading
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+import pytest
+
+from test_chat_ui import PORT, approve, expect, server, shot, sync_api
+from test_operational_ui import streamed
+from sovereign import access, phone
+
+HOST, LOGIN = "synthetic-mac.example-net.ts.net", "owner@example.test"
+IPHONE = {"viewport": {"width": 390, "height": 664}, "screen": {"width": 390, "height": 844}, "is_mobile": True,
+          "has_touch": True, "device_scale_factor": 2, "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)"}
+
+
+class Forwarder(http.server.BaseHTTPRequestHandler):
+    """Tailscale Serve as its source describes it: same Host, its own identity headers in place of the caller's."""
+    protocol_version = "HTTP/1.1"
+
+    def forward(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0)) or None
+        headers = {k: v for k, v in self.headers.items() if not k.lower().startswith(("tailscale-", "x-forwarded-"))}
+        headers |= {"X-Forwarded-Proto": "https", "X-Forwarded-Host": self.headers["host"], "X-Forwarded-For": "100.64.0.2",
+                    "Tailscale-User-Login": LOGIN, "Connection": "close"}
+        upstream = http.client.HTTPConnection("127.0.0.1", PORT)
+        self.close_connection = True
+        try:
+            upstream.request(self.command, self.path, body, headers)
+            self.server.open.append(self.connection)
+            answer = upstream.getresponse()
+            self.send_response(answer.status)
+            for k, v in answer.getheaders():
+                if k.lower() not in ("transfer-encoding", "connection", "date", "server"):
+                    self.send_header(k, v)
+            self.send_header("Connection", "close")
+            self.end_headers()
+            while chunk := answer.read1(65536):
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (OSError, http.client.HTTPException, ValueError):
+            pass
+        finally:
+            upstream.close()
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = forward
+
+    def log_message(self, *_):
+        pass
+
+
+@pytest.fixture(scope="module")
+def certificate(tmp_path_factory):
+    key, name = ec.generate_private_key(ec.SECP256R1()), x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, HOST)])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    made = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=2))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(HOST)]), False).sign(key, hashes.SHA256()))
+    path = tmp_path_factory.mktemp("tls") / "both.pem"
+    path.write_bytes(made.public_bytes(serialization.Encoding.PEM) + key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    spki = key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    return path, base64.b64encode(hashlib.sha256(spki).digest()).decode()
+
+
+@pytest.fixture
+def tunnel(certificate):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Forwarder)
+    server.open = []
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certificate[0])
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def iphone(tunnel, certificate, tmp_path):
+    with sync_api.sync_playwright() as p:
+        # A profile folder, because Chromium honours the certificate pin only with one.
+        context = p.chromium.launch_persistent_context(str(tmp_path / "profile"), args=[
+            f"--host-resolver-rules=MAP {HOST}:443 127.0.0.1:{tunnel.server_port}",
+            f"--ignore-certificate-errors-spki-list={certificate[1]}", "--no-proxy-server"],
+            # The name exists only in the rule above, so a proxy set for this machine must not be asked for it.
+            env={k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}, **IPHONE)
+        page = context.pages[0]
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)))
+        page.on("console", lambda m: page.errors.append(m.text)
+                if m.type == "error" and not m.text.startswith("Failed to load resource") else None)
+        cdp = context.new_cdp_session(page)
+        cdp.send("WebAuthn.enable")
+        page.face = cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {
+            "protocol": "ctap2", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True,
+            "isUserVerified": True, "automaticPresenceSimulation": True}})["authenticatorId"]
+        page.cdp = cdp
+        yield page
+        context.close()
+
+
+@pytest.fixture
+def phones(streamed, tmp_path):
+    folder = tmp_path / "state"
+    folder.mkdir(mode=0o700)
+    found = phone.Phones(folder / phone.FILE)
+    found.turn_on(HOST, LOGIN)
+    streamed["app"].state.access.phones = found
+    streamed["phones"] = found
+    return found
+
+
+def open_paired(page, server):
+    page.goto(access.pair_link(server["app"].state.access.secret, HOST))
+    expect(page.locator("#locked h1")).to_have_text("Pair this phone")
+    assert "pair=" not in page.url
+    page.click("#phone-unlock")
+    expect(page.locator("#locked")).to_be_hidden()
+    expect(page.locator("#provider")).to_have_value("openai")
+
+
+def say(page, text):
+    page.fill("#message", text)
+    page.press("#message", "Enter")                                      # an iPhone keyboard has no Shift+Enter
+    assert page.input_value("#message") == text + "\n"
+    page.click("#send")
+
+
+def cut(tunnel):
+    for connection in tunnel.open:
+        try:
+            connection.shutdown(2)
+        except OSError:
+            pass
+    tunnel.open.clear()
+
+
+def fits(page):
+    box = page.locator("#composer").bounding_box()
+    assert box is None or box["y"] + box["height"] <= page.viewport_size["height"], "the message box is cut off"
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
+
+
+def test_pair_reload_unlock_and_removal(iphone, streamed, phones):
+    page = iphone
+    page.goto(f"https://{HOST}/")
+    page.click("#phone-unlock")
+    expect(page.locator("#locked-note")).to_contain_text("No phone is paired")
+    shot(page, "phone-locked")
+    open_paired(page, streamed)
+    fits(page)
+    shot(page, "phone-empty")
+    assert page.evaluate("[localStorage.length, sessionStorage.length, document.cookie]") == [0, 0, ""]
+    page.reload()
+    expect(page.locator("#locked h1")).to_have_text("Locked")
+    page.cdp.send("WebAuthn.setUserVerified", {"authenticatorId": page.face, "isUserVerified": False})
+    page.click("#phone-unlock")
+    expect(page.locator("#locked-note")).to_contain_text("Face ID was cancelled", timeout=15000)
+    page.cdp.send("WebAuthn.setUserVerified", {"authenticatorId": page.face, "isUserVerified": True})
+    page.click("#phone-unlock")
+    expect(page.locator("#locked")).to_be_hidden()
+    page.click("#toggle-sidebar")
+    page.click(".nav[data-view=memory]")
+    for hidden in ("#export", "#import", "#restore", "#import-file"):
+        expect(page.locator(hidden)).to_be_hidden()
+    page.wait_for_timeout(300)                                           # the drawer slides away
+    fits(page)
+    shot(page, "phone-memory")
+    page.locator("#memory-view .phone-menu").click()
+    page.click(".nav[data-view=chat]")
+    expect(page.locator("#composer")).to_be_visible()                    # and back
+    page.click("#toggle-sidebar")
+    page.click(".nav[data-view=memory]")
+    phones.remove(phones.current()["devices"][0]["id"])
+    page.evaluate("()=>{refresh().catch(()=>{})}")                       # whatever it asks for next
+    expect(page.locator("#locked")).to_be_visible()
+    page.click("#phone-unlock")
+    expect(page.locator("#locked-note")).to_contain_text("No phone is paired")
+    assert page.errors == []
+
+
+def test_a_reply_survives_a_cut_connection(iphone, streamed, phones, tunnel, monkeypatch):
+    page = iphone
+    open_paired(page, streamed)
+    say(page, "HOLD-STREAM a synthetic question")
+    fits(page)
+    shot(page, "phone-review")
+    approve(page)
+    expect(page.locator(".streaming .mixed-response")).to_contain_text("synthetic reply")
+    cut(tunnel)
+    page.wait_for_timeout(300)
+    assert not streamed["cancelled"].is_set()
+    expect(page.locator(".streaming .mixed-response")).to_contain_text("synthetic reply")
+    assert page.evaluate("activeChat().turns[0].status") == "sending"
+    assert page.evaluate("activeChat().turns[0].link!=null||activeChat().turns[0].waiting")
+    page.get_by_role("button", name="Stop generation").click()
+    assert streamed["cancelled"].wait(5) and len(streamed["calls"]) == 1
+    assert page.errors == []
+
+
+def test_a_locked_phone_finds_its_reply_after_reload(iphone, streamed, phones, monkeypatch):
+    import asyncio
+    from sovereign import providers
+    go = threading.Event()
+
+    async def events(p, m, profile):
+        yield {"type": "delta", "text": "A slow synthetic start. "}
+        while not go.is_set():
+            await asyncio.sleep(0.02)
+        yield {"type": "delta", "text": "And its **end**."}
+        yield {"type": "done", "provider": p, "model": profile["model"], "complete": True, "finish_reason": "stop"}
+    monkeypatch.setattr(providers, "generate", lambda p, m, *, profile, stream: events(p, m, profile))
+    page = iphone
+    open_paired(page, streamed)
+    say(page, "A slow synthetic question")
+    approve(page)
+    expect(page.locator(".streaming")).to_contain_text("slow synthetic start")
+    page.reload()
+    page.click("#phone-unlock")
+    expect(page.locator("#provider")).to_have_value("openai")
+    page.click("#toggle-sidebar")
+    page.locator("#chat-list .chat-open").first.click()
+    expect(page.locator(".streaming")).to_contain_text("slow synthetic start")           # still being written: joined
+    page.reload()
+    go.set()                                                                              # it ends while nobody looks
+    page.click("#phone-unlock")
+    expect(page.locator("#provider")).to_have_value("openai")
+    page.click("#toggle-sidebar")
+    page.locator("#chat-list .chat-open").first.click()
+    expect(page.locator(".msg.assistant .md")).to_contain_text("And its end.")
+    page.wait_for_timeout(300)
+    fits(page)
+    shot(page, "phone-reply")
+    assert page.evaluate("activeChat().turns.map(t=>t.status)") == ["done"]
+    assert page.errors == []

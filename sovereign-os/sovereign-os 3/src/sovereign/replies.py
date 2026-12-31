@@ -1,0 +1,101 @@
+"""Replies that finish without the page that asked for them (ADR-0032, PROPOSED).
+
+An approved, saveable streamed request runs as a task of the server. Pages only read it: when a phone locks or a tab
+closes, the reply goes on and is saved. It ends early only when the person stops it, or the server stops.
+
+Text is held in memory while a reply runs and is dropped when it ends; the vault is then the only place it is kept.
+Used only from the server's event loop.
+"""
+from __future__ import annotations
+
+import asyncio
+from collections import OrderedDict
+import json
+
+MAX_RUNNING = 8                         # one person; a page that loops cannot start unbounded paid work
+REMEMBERED_STOPS = 256
+STOPPED = {"type": "error", "code": "stopped", "message": "Stopped.", "disclosure_status": "unknown"}
+
+
+class Refused(Exception):
+    pass
+
+
+class Reply:
+    def __init__(self, about: dict, fence: dict):
+        self.about, self.fence = about, fence       # what a page needs to show it, and what the vault must still hold
+        self.lines: list[str] = []
+        self.ended = False
+        self.task: asyncio.Task | None = None
+        self._changed = asyncio.Event()
+
+    def add(self, line: str) -> None:
+        self.lines.append(line)
+        self._wake()
+
+    def _wake(self) -> None:
+        self._changed.set()
+        self._changed = asyncio.Event()
+
+    def end(self) -> None:
+        self.ended = True
+        self._wake()
+
+    async def read(self):
+        """Every line from the first one. Leaving stops this reader only."""
+        at = 0
+        while True:
+            while at < len(self.lines):
+                at += 1
+                yield self.lines[at - 1]
+            if self.ended:
+                return
+            await self._changed.wait()
+
+
+class Replies:
+    def __init__(self):
+        self.running: dict[str, Reply] = {}
+        self._stops: OrderedDict[str, None] = OrderedDict()     # a stop can arrive before the reply it is for
+
+    async def start(self, turn_id: str, lines, about: dict, fence: dict) -> Reply:
+        """Run `lines` (an async generator of NDJSON lines) to its end, whoever is reading."""
+        if turn_id in self.running:
+            raise Refused("This message is already being answered.")
+        if len(self.running) >= MAX_RUNNING:
+            raise Refused("Too many replies are being written. Wait for one to finish, or stop one.")
+        reply = Reply(about, fence)
+        if turn_id in self._stops:                              # never started, so nothing is sent
+            await lines.aclose()
+            reply.add(json.dumps(STOPPED) + "\n")
+            reply.end()
+            return reply
+        self.running[turn_id] = reply
+        reply.task = asyncio.create_task(self._run(lines, reply))
+        # Not a `finally` in the task: one that is cancelled before its first step never runs any of its code.
+        reply.task.add_done_callback(lambda task: self._ended(turn_id, reply, task))
+        return reply
+
+    async def _run(self, lines, reply: Reply) -> None:
+        try:
+            async for line in lines:
+                reply.add(line)
+        finally:
+            await lines.aclose()
+
+    def _ended(self, turn_id: str, reply: Reply, task: asyncio.Task) -> None:
+        if task.cancelled() or task.exception() is not None:    # reading the exception keeps it out of the log
+            reply.add(json.dumps(STOPPED) + "\n")
+        self.running.pop(turn_id, None)
+        reply.end()
+
+    def stop(self, turn_id: str) -> bool:
+        """True when a running reply was told to stop. Otherwise a later start of the same turn is refused."""
+        self._stops[turn_id] = None
+        while len(self._stops) > REMEMBERED_STOPS:
+            self._stops.popitem(last=False)
+        reply = self.running.get(turn_id)
+        if reply is None or reply.task is None:
+            return False
+        reply.task.cancel()
+        return True

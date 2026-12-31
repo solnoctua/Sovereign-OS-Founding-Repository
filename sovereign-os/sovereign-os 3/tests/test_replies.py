@@ -1,0 +1,156 @@
+"""ADR-0032 (PROPOSED): a reply goes on without the page that asked for it, and stops when told to. Synthetic only."""
+import http.client
+import json
+import threading
+import time
+
+import pytest
+import uvicorn
+
+from sovereign import providers
+from sovereign.app import create_app
+
+SECRET = "synthetic-server-secret-" + "x" * 20
+MODEL = "synthetic-model"
+
+
+class Upstream:
+    def __init__(self):
+        self.go, self.closed, self.calls = threading.Event(), threading.Event(), 0
+
+
+@pytest.fixture
+def live(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    monkeypatch.setenv("OPENAI_MODEL", MODEL)
+    upstream = Upstream()
+
+    async def events(profile):
+        import asyncio
+        upstream.calls += 1
+        try:
+            yield {"type": "delta", "text": "First part. "}
+            while not upstream.go.is_set():
+                await asyncio.sleep(0.01)
+            yield {"type": "delta", "text": "Second part."}
+            yield {"type": "done", "provider": "openai", "model": profile["model"], "complete": True}
+        finally:
+            upstream.closed.set()
+    monkeypatch.setattr(providers, "generate", lambda p, m, *, profile, stream: events(profile))
+    app = create_app(str(tmp_path / "vault.db"), secret=SECRET)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="critical", lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.01)
+    app.port, app.upstream = server.servers[0].sockets[0].getsockname()[1], upstream
+    yield app
+    upstream.go.set()
+    server.should_exit = True
+    thread.join(10)
+
+
+def call(app, method, path, body=None):
+    connection = http.client.HTTPConnection("127.0.0.1", app.port, timeout=10)
+    connection.request(method, path, None if body is None else json.dumps(body),
+                       {"Authorization": f"Bearer {SECRET}", "Content-Type": "application/json"})
+    return connection, connection.getresponse()
+
+
+def asked(app, method, path, body=None):
+    connection, response = call(app, method, path, body)
+    data = json.loads(response.read())
+    connection.close()
+    return response.status, data
+
+
+def start(app, turn="turn-1", question="A synthetic question about lanterns", **extra):
+    """Approve and send; returns the open connection after the first words arrived."""
+    body = {"question": question, "provider": "openai", "model": MODEL, "stream": True, "conversation": {"history": []},
+            "conversation_id": "chat-1", **extra}
+    status, plan = asked(app, "POST", "/api/context/compile", body)
+    assert status == 200, plan
+    connection, response = call(app, "POST", "/api/ask", {**body, "turn_id": turn, "approve_cloud_disclosure": True,
+                                                          "context_token": plan["context_token"]})
+    assert response.status == 200, response.read()
+    first = [json.loads(response.readline())["type"]]
+    if first == ["start"]:
+        first.append(json.loads(response.readline())["type"])
+    return connection, response, first
+
+
+def until(check):
+    deadline = time.time() + 5
+    while not (found := check()):
+        assert time.time() < deadline
+        time.sleep(0.02)
+    return found
+
+
+def test_a_reply_finishes_and_is_saved_after_its_page_is_gone(live):
+    connection, _, _ = start(live)
+    connection.sock.close() if connection.sock else None
+    connection.close()
+    time.sleep(0.2)
+    assert not live.upstream.closed.is_set()
+    status, listed = asked(live, "GET", "/api/replies")
+    assert [r["turn_id"] for r in listed["replies"]] == ["turn-1"] and listed["replies"][0]["message"].startswith("A synthetic")
+    live.upstream.go.set()
+    saved = until(lambda: live.state.vault.get_conversation("chat-1"))
+    assert saved["turns"][0]["reply"] == "First part. Second part."
+    assert until(lambda: not live.state.replies.running)
+    assert asked(live, "GET", "/api/replies/turn-1")[0] == 404 and live.upstream.calls == 1
+
+
+def test_a_second_page_gets_the_whole_reply_from_its_first_word(live):
+    first, response, _ = start(live)
+    second, joined = call(live, "GET", "/api/replies/turn-1")
+    live.upstream.go.set()
+    for r, skip in ((response, 2), (joined, 0)):
+        events = [json.loads(line) for line in r.read().splitlines()]
+        assert [e["type"] for e in events] == ["start", "delta", "delta", "done"][skip:]
+        assert events[-1]["saved"]["stored"] is True
+    first.close(), second.close()
+
+
+def test_stop_closes_the_provider_and_saves_nothing(live):
+    connection, response, _ = start(live)
+    assert asked(live, "DELETE", "/api/replies/turn-1") == (200, {"stopped": True})
+    assert live.upstream.closed.wait(5)
+    assert json.loads(response.read().splitlines()[-1])["code"] == "stopped"
+    assert live.state.vault.get_conversation("chat-1") is None and not live.state.replies.running
+    connection.close()
+
+
+def test_a_stop_that_arrives_first_means_nothing_is_sent(live):
+    assert asked(live, "DELETE", "/api/replies/turn-1") == (200, {"stopped": False})
+    connection, response, first = start(live)
+    assert first == ["error"] and live.upstream.calls == 0
+    connection.close()
+
+
+def test_a_running_reply_is_not_shown_again_after_what_it_rests_on_is_forgotten(live):
+    record = live.state.vault.add("Synthetic lanterns note about lanterns")
+    connection, _, _ = start(live)
+    connection.close()
+    assert len(asked(live, "GET", "/api/replies")[1]["replies"]) == 1
+    assert live.state.vault.delete(record["id"])
+    assert asked(live, "GET", "/api/replies")[1] == {"replies": []}
+    assert asked(live, "GET", "/api/replies/turn-1")[0] == 404
+    live.upstream.go.set()
+    until(lambda: not live.state.replies.running)
+    assert live.state.vault.get_conversation("chat-1") is None
+
+
+def test_running_replies_are_bounded_and_unique(live):
+    from sovereign import replies
+    open_ones = [start(live, turn=f"t{n}", conversation_id=f"c{n}")[0] for n in range(replies.MAX_RUNNING)]
+    for turn in ("one-more", "t0"):
+        body = {"question": "Another synthetic question", "provider": "openai", "model": MODEL, "stream": True,
+                "conversation": {"history": []}, "conversation_id": "x"}
+        token = asked(live, "POST", "/api/context/compile", body)[1]["context_token"]
+        assert asked(live, "POST", "/api/ask", {**body, "turn_id": turn, "approve_cloud_disclosure": True,
+                                                "context_token": token})[0] == 429
+    assert live.upstream.calls == replies.MAX_RUNNING
+    for c in open_ones:
+        c.close()
