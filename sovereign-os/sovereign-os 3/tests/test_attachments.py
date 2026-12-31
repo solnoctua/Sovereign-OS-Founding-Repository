@@ -454,3 +454,10 @@ def test_every_file_keeps_its_first_page_when_the_size_limit_is_short():
     size = len(page(1)["data"])
     out = attachments.select(files, context.scorer("x"), context.quote_markers, "openai", attachments.FilePolicy(max_page_bytes=size * 4), True)
     assert [[p["page"] for p in f["pages"]] for f in out["files"]] == [[1, 2], [1], [1]]
+
+
+def test_slides_are_read_in_the_order_they_are_shown():
+    parts = {n: zipfile.ZipFile(io.BytesIO(PPTX)).read(n) for n in zipfile.ZipFile(io.BytesIO(PPTX)).namelist()}
+    parts["ppt/presentation.xml"] = '<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst>' + "".join(f'<p:sldId id="{n}" r:id="r{n}"/>' for n in (10, 1, 2)) + "</p:sldIdLst></p:presentation>"
+    parts["ppt/_rels/presentation.xml.rels"] = '<Relationships xmlns="x">' + "".join(f'<Relationship Id="r{n}" Target="{"/ppt/" if n == 1 else ""}slides/slide{n}.xml"/>' for n in (1, 2, 10)) + "</Relationships>"
+    assert attachments.extract("deck.pptx", archive(parts))["text"] == "[Slide 1]\nSlide text 10\n\n[Slide 2]\nSlide text 1\n\n[Slide 3]\nSlide text 2"

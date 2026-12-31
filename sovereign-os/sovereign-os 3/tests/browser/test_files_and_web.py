@@ -27,17 +27,30 @@ EVIL = "https://evil.example/?d=secret"
 CLIENT = httpx.AsyncClient
 
 
+TASK = "Average price of a lantern in shops"
+BLOCK = '```sovereign-research\n{"tasks": [{"title": "Lantern prices", "task": "' + TASK + '"}, {"title": "Old plan", "task": "Shops near the harbour workshop on Tuesday evening"}]}\n```'
+
+
 class Upstream(httpx.AsyncByteStream):
-    """The stand-in's streamed answer. It waits at the search until the test has seen the page show it."""
+    """The stand-in's streamed answer: the lead's (without the search tool) or a searcher's (with it). The searcher
+    waits until the test has seen the page show it."""
     def __init__(self, body, release):
         self.body, self.release = body, release
 
     async def __aiter__(self):
         import asyncio
-        search = bool(self.body.get("tools"))
+        request = json.dumps(self.body)
+        search, lead = bool(self.body.get("tools")), "separate searchers" in request
         call = {"type": "web_search_call", "action": {"type": "search", "queries": ["average lantern price"]}}
         note = {"type": "url_citation", "url": PAGE, "title": "Lantern prices, a synthetic survey"}
-        text = (f"The plan says 12 [F1]. Shops charge about 15 ([survey]({PAGE})). See also [this]({EVIL})." if search else "From the files alone: 12 [F1].")
+        if search:
+            text = f"Shops charge about 15 ([survey]({PAGE}))."
+        elif lead and "RESEARCH FINDINGS (JSON" not in request.split("separate searchers", 1)[1].split("MESSAGE:", 1)[1]:
+            text = BLOCK
+        elif lead:
+            text = f"The plan says 12 [F1]. Shops charge about 15 ([survey]({PAGE})). See also [this]({EVIL})."
+        else:
+            text = "From the files alone: 12 [F1]."
         events = [{"type": "response.output_item.added", "item": {"type": "web_search_call"}}, {"type": "response.output_item.done", "item": call}] if search else []
         for event in events:
             yield f"data: {json.dumps(event)}\n\n".encode()
@@ -112,7 +125,7 @@ def send(page, text):
 def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
     sent, web = server["sent"], page.locator("#web-toggle")
     expect(web).to_have_attribute("aria-pressed", "true")                        # the model may search without being asked to
-    attach(page, ("plan.docx", DOCX), ("report.pdf", pdf("Lantern battery lasts 14 days")), ("photo.png", b"\x89PNG\r\n\x1a\n"))
+    attach(page, ("plan.docx", DOCX), ("report.pdf", pdf("Lantern battery lasts 14 days near the harbour workshop on Tuesday evening")), ("photo.png", b"\x89PNG\r\n\x1a\n"))
     chips = page.locator("#draft-files .file-chip")
     expect(chips).to_have_count(3)
     expect(chips.nth(2)).to_contain_text("photo.png was not attached: This file could not be read")
@@ -121,14 +134,15 @@ def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
     card = page.locator(".msg.review")
     expect(card.locator(".review-summary")).to_contain_text("text from 2 attached files with 1 page as picture")
     expect(card.locator("canvas.page-picture")).to_have_js_property("height", 240)          # drawn from the picture that is sent
-    expect(card.locator(".web-warning")).to_contain_text("The model writes the search queries itself")
-    expect(card.locator(".web-warning")).to_contain_text("could include details from your files.")
+    expect(card.locator(".web-warning")).to_contain_text("sees only its task, not your files.")
     expect(card).to_contain_text("▢ file [F1] · attached to this message · 21 characters, all sent")
     expect(page.locator("#draft-files")).to_be_hidden()
     assert sent == []
     shot(page, "2-review")
     card.get_by_role("button", name="Approve for this conversation").click()
-    expect(page.locator(".activity-text")).to_have_text("Searching the web: average lantern price")
+    expect(page.locator(".activity-text")).to_have_text("Researching: 0 of 1 searches finished")
+    expect(page.locator(".research-tasks .searching p")).to_have_text("average lantern price")
+    expect(page.locator(".research-tasks .held p")).to_contain_text("it copies \u201cnear the harbour workshop on\u201d from your private material")
     shot(page, "3-searching")
     server["release"].set()
 
@@ -139,18 +153,24 @@ def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
     assert all(a.get_attribute("rel") == "noopener noreferrer" and a.get_attribute("target") == "_blank" for a in links.all())
     expect(reply).to_contain_text("See also this.")
     content = sent[0]["input"][-1]["content"]
-    assert sent[0]["tools"] == [{"type": "web_search"}] and "Lantern plan" in content[0]["text"]
+    assert "tools" not in sent[0] and "tools" not in sent[2] and "Lantern plan" in content[0]["text"]
+    assert sent[1]["tools"] == [{"type": "web_search"}] and sent[1]["input"][-1] == {"role": "user", "content": TASK}
+    assert not any(private in json.dumps(sent[1]) for private in ("Lantern plan", "Is the lantern", "battery", "harbour", "input_image"))
     assert content[1]["text"] == "[F2] page 1:" and content[2]["image_url"].startswith("data:image/jpeg;base64,/9j/")
     reply.locator("button.cite", has_text="F1").click()
     expect(page.locator(".file-dialog .file-text")).to_contain_text("Lantern plan")
     page.locator(".file-dialog").get_by_role("button", name="Close").click()
+    expect(reply.locator(".web-queries .web-task").first).to_have_text(f"Task: {TASK}")
+    reply.get_by_role("button", name="Search this anyway").click()               # only puts the words in the message box
+    expect(page.locator("#message")).to_have_value("Search the web for this: Shops near the harbour workshop on Tuesday evening")
+    assert len(sent) == 3
     shot(page, "4-reply")
 
     web.click()                                                                  # off again: the next request has no tool
     send(page, "And from the files alone?")
     expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone: 12")
-    assert len(sent) == 2 and "tools" not in sent[1]
-    again = sent[1]["input"][-1]["content"]
+    assert len(sent) == 4 and "separate searchers" not in json.dumps(sent[3])
+    again = sent[3]["input"][-1]["content"]
     assert "earlier in this conversation" in again[0]["text"] and "Lantern battery lasts 14 days" in again[0]["text"] and again[2] == content[2]
 
     page.reload()                                                                # saved with the conversation
@@ -238,10 +258,10 @@ def test_search_cannot_be_switched_during_a_review_and_turning_it_off_withdraws_
     page.click("#web-toggle")
     send(page, "Second question")
     expect(page.locator(".msg.review .web-warning")).to_be_visible()             # on again: asked again
-    assert len(server["sent"]) == 1
+    assert len(server["sent"]) == 4
     page.get_by_role("button", name="Send without web search").click()           # for this message only; the rest was approved before
     expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone")
-    assert "tools" in server["sent"][0] and "tools" not in server["sent"][1]
+    assert len(server["sent"]) == 5 and "separate searchers" not in json.dumps(server["sent"][4])
     expect(page.locator("#web-toggle")).to_have_attribute("aria-pressed", "true")
 
 
@@ -249,15 +269,29 @@ def test_a_stopped_search_lists_its_queries_and_a_retry_honours_the_switch(page,
     if page.size == "phone":
         return
     send(page, "Average lantern price?")
-    expect(page.locator(".msg.review")).to_contain_text("a search query could include details from any of these")
+    expect(page.locator(".msg.review")).to_contain_text("a task could still carry a private detail in other words, or a name")
     approve(page)
-    expect(page.locator(".activity-text")).to_have_text("Searching the web: average lantern price")
+    expect(page.locator(".activity-text")).to_have_text("Researching: 0 of 2 searches finished")
+    expect(page.locator(".research-tasks .searching p").first).to_have_text("average lantern price")
+    expect(page.locator(".research-tasks .searching p").first).to_have_text("average lantern price")
     page.get_by_role("button", name="Stop generation").first.click()
-    expect(page.locator(".msg.interrupted .web-query")).to_have_text(["average lantern price"])
+    expect(page.locator(".msg.interrupted .web-query")).to_contain_text([f"Task (did not finish): {TASK}", "average lantern price"])
     page.click("#web-toggle")
     page.get_by_role("button", name="Retry with fresh approval").click()
     expect(page.locator(".msg.review")).to_be_visible()
     expect(page.locator(".msg.review .web-warning")).to_have_count(0)
     approve(page)
     expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone")
-    assert "tools" in server["sent"][0] and "tools" not in server["sent"][1]
+    assert "separate searchers" not in json.dumps(server["sent"][-1])
+
+
+def test_files_past_the_page_picture_limit_are_kept_as_text(page, server):
+    if page.size == "phone":
+        return
+    page.evaluate("state.files.max_request_pages=2")
+    attach(page, ("a.pdf", pdf("One", "Two")), ("b.pdf", pdf("Three")))
+    expect(page.locator("#draft-files .file-open")).to_have_text(["a.pdf", "b.pdf"])
+    expect(page.locator("#draft-files .file-chip").first).to_contain_text("2 pages")
+    expect(page.locator("#draft-files .file-chip").last).not_to_contain_text("page")
+    send(page, "Compare them")
+    expect(page.locator(".msg.review")).to_contain_text("Read as text only, because this conversation holds its limit of page pictures")

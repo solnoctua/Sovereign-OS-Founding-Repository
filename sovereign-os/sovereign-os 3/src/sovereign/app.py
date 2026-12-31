@@ -182,7 +182,7 @@ class CompileIn(BaseModel):
     options: dict = Field(default_factory=dict)
     visuals: bool = False
     stream: bool = False
-    # ADR-0025: let the provider search the web for this message, and the files this conversation carries.
+    # ADR-0031: let separate searchers look things up for this message. ADR-0025: the files this conversation carries.
     web: bool = False
     files: Annotated[list[AttachedFile], AfterValidator(_bounded_files)] = Field(default_factory=list, max_length=attachments.MAX_FILES)
     # Pinned evidence: high-priority candidates that still pass every compiler policy.
@@ -308,7 +308,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                  "retrieval_question_chars": context.POLICY.retrieval_question_chars,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
                 "files": {"max_file_bytes": attachments.MAX_FILE_BYTES, "max_files": attachments.MAX_FILES,
-                          "max_request_chars": attachments.MAX_REQUEST_CHARS},
+                          "max_request_chars": attachments.MAX_REQUEST_CHARS, "max_request_pages": attachments.MAX_REQUEST_PAGES},
                 "preferences": read_preferences(vault.path),
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
 
@@ -489,7 +489,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def compiled(body: CompileIn, previewed: bool = False):
         history = None if body.conversation is None else [m.model_dump() for m in body.conversation.history]
         try:
-            profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals, body.web)
+            profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals, research=body.web)
             bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history,
                                              recall=body.recall, conversation_id=body.conversation_id,
                                              files=[f.model_dump() for f in body.files] or None)
@@ -617,7 +617,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         if bundle.files:
             disclosed["files"] = [{k: f[k] for k in ("label", "name", "chars", "sent_chars", "held_pages", "pages")} for f in bundle.files["files"]]
         if question.web:
-            disclosed["web_search"] = True          # the provider may search; the queries come back with the reply
+            disclosed["web_search"] = True          # searchers may run; tasks and queries come back with the reply
         common = {"provider": question.provider, "model": bundle.provider_profile["model"], "sources": evidence,
                   "cloud_disclosure": True, "context": bundle.describe(),
                   "receipt": bundle.receipt(transmitted=True).describe(), "disclosed": disclosed}

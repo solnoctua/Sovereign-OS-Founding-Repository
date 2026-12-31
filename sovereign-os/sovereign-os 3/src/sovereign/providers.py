@@ -17,6 +17,7 @@ from . import registry
 from . import chatgpt
 from . import subscription
 from . import web as websearch
+from . import research as researching
 import re
 from typing import AsyncIterator
 
@@ -213,13 +214,16 @@ def _configuration(provider: str):
     return config, default or None, models
 
 
-def resolve_profile(provider: str, model: str | None = None, stream: bool = False, options: dict | None = None, visuals: bool = False, web: bool = False) -> dict | None:
-    """Local configuration and cached discovery only; never performs discovery or generation."""
+def resolve_profile(provider: str, model: str | None = None, stream: bool = False, options: dict | None = None, visuals: bool = False, web: bool = False, research: bool = False) -> dict | None:
+    """Local configuration and cached discovery only; never performs discovery or generation. `web` gives this one call
+    the search tool. `research` (ADR-0031) gives it none, and lets it ask for separate calls that have it."""
+    if web and research:
+        raise ValueError("One call cannot both hold private context and search.")
     if provider == "local":
-        if model is not None or stream or options or visuals or web:
+        if model is not None or stream or options or visuals or web or research:
             raise ValueError("Local evidence has no model or streaming generation.")
         return None
-    if web and provider not in websearch.PROVIDERS:
+    if (web or research) and provider not in websearch.PROVIDERS:
         raise ValueError("Web search is not available on this connection. Turn it off, or choose Claude or ChatGPT.")
     config, default, models = _configuration(provider)
     selected = model if model is not None else default
@@ -228,11 +232,13 @@ def resolve_profile(provider: str, model: str | None = None, stream: bool = Fals
     metadata=cached(provider).get("models",{}).get(selected) or (registry.model(provider,selected) if selected else None)
     configuration = json.dumps({"default": default, "models": models,"selected_metadata":metadata}, sort_keys=True, separators=(",", ":"))
     return {"version": VERSION, "provider": provider, "model": selected, "transport": config["transport"],
-            "endpoint": config["endpoint"], "stream": stream, "max_output_tokens": max(MAX_OUTPUT_TOKENS, websearch.OUTPUT_TOKENS) if web and not os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS") else MAX_OUTPUT_TOKENS,
+            "endpoint": config["endpoint"], "stream": stream, "max_output_tokens": max(MAX_OUTPUT_TOKENS, websearch.OUTPUT_TOKENS) if (web or research) and not os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS") else MAX_OUTPUT_TOKENS,
             "max_output_chars": MAX_OUTPUT_CHARS, "timeout_seconds": websearch.TIMEOUT_SECONDS if web else TIMEOUT_SECONDS,
             "credential_sha256": credential_fingerprint(provider),
             "history": provider != "kimi" or selected is None,
-            "options": registry.options(provider, selected, options, metadata), "visuals": visuals, "web": web, **({"today": date.today().isoformat()} if web else {}), "registry_version": registry.VERSION,
+            "options": registry.options(provider, selected, options, metadata), "visuals": visuals, "web": web, **({"today": date.today().isoformat()} if web or research else {}),
+            **({"research": {"version": researching.VERSION, "text_sha256": researching.TEXT_SHA256, "rounds": list(researching.ROUNDS), "parallel": researching.PARALLEL,
+                             "searcher": resolve_profile(provider, selected, True, options, False, True)}} if research else {}), "registry_version": registry.VERSION,
             "configuration_sha256": hashlib.sha256(configuration.encode()).hexdigest()}
 
 
@@ -289,6 +295,9 @@ def payload(profile: dict, messages: list[dict]) -> dict:
     if profile.get("web"):
         messages=[dict(m) for m in messages]
         messages[0]={**messages[0],"content":messages[0]["content"]+f"\n\nToday is {profile['today']}. "+websearch.PROMPT}
+    if profile.get("research"):
+        messages=[dict(m) for m in messages]
+        messages[0]={**messages[0],"content":messages[0]["content"]+f"\n\nToday is {profile['today']}. "+researching.LEAD}
     if profile["transport"] == subscription.TRANSPORT:
         return subscription.payload(profile, messages)
     settings=profile.get("options",{})
@@ -598,13 +607,18 @@ async def _stream_events(response, provider: str, trail=None):
     yield {"type": "done", "usage": usage, "finish_reason": reason, "complete": True, "reported_model":reported_model, "reported_upstream":reported_provider}
 
 
+def _undated(profile: dict) -> dict:
+    out = {k: v for k, v in profile.items() if k != "today"}
+    return {**out, "research": {**out["research"], "searcher": _undated(out["research"]["searcher"])}} if out.get("research") else out
+
+
 async def _execute(provider: str, messages: list[dict], profile: dict):
     # Compare immediately before egress, including allowlist/default changes. Never consult a new model silently.
     try:
-        current = resolve_profile(provider, profile.get("model"), profile.get("stream", False), profile.get("options"), profile.get("visuals",False), profile.get("web",False))
+        current = resolve_profile(provider, profile.get("model"), profile.get("stream", False), profile.get("options"), profile.get("visuals",False), profile.get("web",False), bool(profile.get("research")))
     except ValueError:
         raise ProviderError("configuration_changed") from None
-    if current != profile:
+    if _undated(current) != _undated(profile):          # an approved reply that is still running at midnight goes on
         raise ProviderError("configuration_changed")
     if profile["transport"] == subscription.TRANSPORT:
         if os.getenv(PROVIDERS[provider]["api_key"]) != "1" or not profile["model"]:
@@ -719,5 +733,8 @@ def generate(provider: str, messages: list[dict], *, profile: dict, stream: bool
     """
     if profile.get("provider") != provider or profile.get("stream") is not stream:
         raise ProviderError("configuration_changed")
-    events = _execute(provider, messages, profile)
+    if profile.get("research"):         # several calls for one approved message, all to this provider and model (ADR-0031)
+        events = researching.run(lambda m, p: _execute(provider, m, p), messages, profile, ProviderError)
+    else:
+        events = _execute(provider, messages, profile)
     return events if stream else asyncio.run(_collect(events))
