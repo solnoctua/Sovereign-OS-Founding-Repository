@@ -98,6 +98,9 @@
 - **Memory.** Export, import and restore hold the whole file in memory. A real backup needs a few times its size. A file
   made of tiny values needs about 24 times (measured: 48 MiB took 1.1 GiB), so a hostile 384 MiB file could take about 9
   GiB and end the process. Nothing is written in that case. Import only files whose origin you know.
+- When many quoted exchanges are gone here, a restore gives each exchange that quoted them their references, which can
+  multiply. Results stay correct. Removing 100 exchanges and deleting 400 conversations before a restore took 0.7 s and
+  a 23 MiB next backup; an extreme state forced by SQL took 14 s and 92 MiB (review finding F-12, deferred).
 - Provider usage counts, preferences, model choices and sign-ins are not in the backup, as before.
 - The drill's throwaway vault is unencrypted on this disk while it runs, like the live one. Removing it is not secure
   erasure.
