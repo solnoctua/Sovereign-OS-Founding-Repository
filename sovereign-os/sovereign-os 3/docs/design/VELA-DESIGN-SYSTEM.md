@@ -105,7 +105,7 @@ loads, so a page can briefly show the system theme first.
 - **Code** has a header with its language and a Copy button for that block alone.
 - **Prices and formulas** can share a sentence. A `$` before a digit opens a formula only when the next `$` can close it.
 - **Arriving text** never shows unfinished markup (`settleMarkdown` in `render.js`). It is display only; the stored reply is untouched.
-- **Web sources** are cards, four at first. A link in the text is a small tag.
+- **Web sources** and searches sit in one closed line under the reply; only a held-back task stays in view. A link in the text is a small tag.
 - **Under a reply** there is one line of actions with the model's name, then one line that says what was sent. The reported
   model, tokens and the memory and conversations used open from that line. What was sent, a Forget notice and a different answering model are visible without a click.
 - **Charts** have round axis steps, grouped bars, named categories, axis names, a value readout for pointer and arrow keys, and a

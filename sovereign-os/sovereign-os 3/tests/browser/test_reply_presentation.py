@@ -173,13 +173,14 @@ def test_bars_stand_side_by_side_on_named_groups_and_can_be_read_without_a_point
 
 def test_many_web_sources_stay_short_and_details_stay_open_across_redraws(page):
     page.evaluate("""()=>{const t={id:'t',status:'done',message:'q',reply:'Answer.',provider:'ollama',model:'m',pins:[],files:[],
-        web:true,webUsed:{queries:Array.from({length:300},(_,i)=>'Opened https://example.com/'+i),sources:Array.from({length:9},(_,i)=>({url:'https://example.com/'+i,title:'Page '+i}))},
+        web:true,webUsed:{queries:Array.from({length:300},(_,i)=>'search '+i),sources:Array.from({length:9},(_,i)=>({url:'https://example.com/'+i,title:'Page '+i}))},
         context:{included:[],excluded:[]},usage:{input_tokens:8412,output_tokens:3},seq:0};
         const c={id:'c',turns:[t],loaded:true,fixture:true,updated:1};state.chats=[c];state.activeId='c';drawChat()}""")
     reply = page.locator(".msg.assistant")
-    expect(reply.locator(".web-sources a:visible")).to_have_count(0)            # one closed line holds every link
-    reply.get_by_text("9 sources", exact=True).click()
+    expect(reply.locator(".web-sources a:visible")).to_have_count(0)          # no link shows until it is asked for
+    reply.get_by_text("9 sources \u00b7 300 searches").click()
     expect(reply.locator(".web-sources a:visible")).to_have_count(9)
+    expect(reply.locator(".web-queries")).to_be_hidden()
     reply.get_by_text("What was searched").click()
     assert reply.locator(".web-queries").evaluate("n=>n.clientHeight<=320&&n.scrollHeight>n.clientHeight")
     summary = reply.locator(".reply-details > summary")
