@@ -129,6 +129,18 @@ def one_time_link(server):
     return access.link(server["app"].state.access.secret, PORT)
 
 
+def quiet(page):
+    """Wait until the page has asked for nothing for a moment. `networkidle` is reached once per load, so after that it
+    returns at once, even while requests are still running."""
+    still = 0
+    for _ in range(400):
+        page.wait_for_timeout(50)
+        still = 0 if page.pending else still + 1
+        if still == 4:
+            return
+    raise AssertionError(f"still waiting for {[r.url for r in page.pending]}")
+
+
 def open_page(browser, server, **context_options):
     context = browser.new_context(**{"viewport": {"width": 1280, "height": 860},
                                      "device_scale_factor": 2 if SHOTS else 1, **context_options})
@@ -138,6 +150,10 @@ def open_page(browser, server, **context_options):
     # Script errors fail a test; Chromium's own log line for an HTTP error status (an expected 409) does not.
     page.on("console", lambda m: page.errors.append(m.text)
             if m.type == "error" and not m.text.startswith("Failed to load resource") else None)
+    page.pending = set()
+    page.on("request", lambda r: page.pending.add(r))
+    page.on("requestfinished", lambda r: page.pending.discard(r))
+    page.on("requestfailed", lambda r: page.pending.discard(r))
     page.goto(one_time_link(server))
     expect(page.locator(".empty-state")).to_be_visible()
     reload = page.reload
