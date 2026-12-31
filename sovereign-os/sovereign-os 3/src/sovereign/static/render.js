@@ -13,7 +13,7 @@ function mathNode(text,display){
   return n;
 }
 function citeText(parent,text,cite){
-  const re=/\[[ME]\d{1,3}(?:\s*[,;]\s*[ME]\d{1,3})*\]/g;let end=0;
+  const re=/\[[MEC]\d{1,3}(?:\s*[,;]\s*[MEC]\d{1,3})*\]/g;let end=0;
   for(const m of text.matchAll(re)){parent.append(document.createTextNode(text.slice(end,m.index)));
     for(const label of m[0].slice(1,-1).split(/[,;]/))parent.append(cite?cite(label.trim()):document.createTextNode(`[${label.trim()}]`));end=m.index+m[0].length}
   parent.append(document.createTextNode(text.slice(end)));

@@ -32,6 +32,7 @@
         <button class="nav active" data-view="chat" type="button"><span aria-hidden="true">✳</span> Conversations</button>
         <button class="nav" data-view="memory" type="button"><span aria-hidden="true">▤</span> Memory</button>
         <button class="nav" data-view="builder" type="button"><span aria-hidden="true">◇</span> Builder <em>read-only</em></button>
+        <details class="usage" id="usage"><summary>Model usage</summary><div id="usage-body" class="usage-body" aria-live="polite"></div></details>
         <div class="status-row"><span class="green-dot"></span><span>Local vault connected</span></div>
         <dl class="continuity" aria-label="What VELA remembers">
           <div><dt>Conversations</dt><dd>Saved on this computer · Forget reaches them</dd></div>
@@ -69,6 +70,7 @@
               <div class="composer-right">
                 <label class="model-picker" for="provider"><span class="sr-only">Provider</span><select id="provider" title="Provider"></select></label>
                 <label class="model-picker" for="model"><span class="sr-only">Model</span><select id="model" title="Model"></select></label>
+                <label class="model-picker" for="effort"><span class="sr-only">Reasoning effort</span><select id="effort" title="Reasoning effort" hidden></select></label>
                 <button id="send" class="send" type="submit" aria-label="Send" title="Send (Enter · Shift+Enter for a new line)">↑</button>
                 <button id="stop" class="send stop" type="button" aria-label="Stop" title="Stop the arriving reply (Esc)" hidden>■</button>
               </div>

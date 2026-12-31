@@ -162,7 +162,7 @@ def test_kimi_current_model_omits_fixed_sampling_and_rejects_replay(client, conf
     seen, _, _ = transport(monkeypatch, sse(events("kimi")))
     profile = providers.resolve_profile("kimi", stream=True)
     body = providers.payload(profile, MESSAGES)
-    assert body["reasoning_effort"] == "low" and body["max_completion_tokens"] == 2048
+    assert body["reasoning_effort"] == "low" and body["max_completion_tokens"] == providers.MAX_OUTPUT_TOKENS == 16_000
     assert not {"temperature", "top_p", "n", "presence_penalty", "frequency_penalty"} & body.keys()
     request = {"question": "Continue", "provider": "kimi", "stream": True,
                "conversation": {"history": [{"role": "user", "content": "First"},
@@ -254,7 +254,7 @@ def test_eof_without_terminal_never_done(configured, monkeypatch, provider):
     (sse([{"type": "response.incomplete"}]), "incomplete"),
     (sse([{"type": "response.output_item.added", "item": {"type": "function_call"}}]), "protocol"),
     (sse([{"type": "error", "error": {"message": "SECRET"}}]), "unavailable"),
-    (sse([{"type": "response.output_text.delta", "delta": "a" * 16001}]), "output_limit"),
+    (sse([{"type": "response.output_text.delta", "delta": "a" * (providers.MAX_OUTPUT_CHARS + 1)}]), "output_limit"),
     (b'data: ' + b'x' * (providers.MAX_EVENT_BYTES + 1), "output_limit"),
 ])
 def test_stream_failure_paths(configured, monkeypatch, raw, code):

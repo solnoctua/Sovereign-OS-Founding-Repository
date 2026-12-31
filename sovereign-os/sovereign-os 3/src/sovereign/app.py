@@ -4,6 +4,7 @@ from __future__ import annotations
 from importlib.resources import files
 import json
 import asyncio
+from datetime import datetime, timezone
 import secrets
 import os
 import sqlite3
@@ -17,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import builder_view, context, provenance, providers, store
+from . import builder_view, context, provenance, providers, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
 
@@ -83,7 +84,7 @@ class HistoryMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: Text = Field(min_length=1, max_length=context.CONVERSATION.max_message_chars)
     # A reply names the cloud provider that wrote it; the person's own messages name none (checked by the compiler).
-    provider: Literal["kimi", "openai", "anthropic", "openrouter", "ollama"] | None = None
+    provider: Literal["kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription"] | None = None
 
 
 class ConversationIn(BaseModel):
@@ -119,11 +120,14 @@ def read_preferences(vault_path: str) -> dict:
     return {"theme": theme if theme in ("system", "light", "dark") else "system"}
 
 
+ConversationId = Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{1,64}$")]
+
+
 class CompileIn(BaseModel):
     # extra="forbid": a client cannot smuggle context, roles, authority or messages into a request.
     model_config = ConfigDict(extra="forbid")
     question: Text = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
-    provider: Literal["local", "kimi", "openai", "anthropic", "openrouter", "ollama"] = "local"
+    provider: Literal["local", "kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription"] = "local"
     model: str | None = Field(default=None, min_length=1, max_length=200)
     options: dict = Field(default_factory=dict)
     visuals: bool = False
@@ -132,18 +136,18 @@ class CompileIn(BaseModel):
     source_ids: list[Text] = Field(default_factory=list, max_length=8)
     # Present only for a conversation turn (ADR-0008). Absent, the request is ADR-0004's single question, unchanged.
     conversation: ConversationIn | None = None
-
-
-ConversationId = Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{1,64}$")]
+    # ADR-0015: a conversation turn may quote earlier saved conversations. `conversation_id` names the one being
+    # written, so its own turns (already sent as history) are not quoted twice; `recall: false` sends none.
+    conversation_id: ConversationId | None = None
+    recall: bool = True
 
 
 class AskIn(CompileIn):
     approve_cloud_disclosure: bool = False
     # The token of the previewed bundle. Required for cloud; checked when given for local.
     context_token: str | None = Field(default=None, max_length=128)
-    # Saving (ADR-0014): where a completed turn is kept. Storage metadata only: never sent to a provider and not
-    # part of the disclosure plan. Absent, nothing is saved.
-    conversation_id: ConversationId | None = None
+    # Saving (ADR-0014): where a completed turn is kept (`conversation_id` above and these). Storage metadata only:
+    # never sent to a provider. Absent, nothing is saved.
     turn_id: ConversationId | None = None
     replaces: ConversationId | None = None
 
@@ -252,6 +256,13 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
                 "preferences": read_preferences(vault.path),
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
+
+    @app.get("/api/usage")
+    def usage_board():
+        # Read-only and local: counts from saved turns plus what a vendor's own runtime last reported. No request is made.
+        now = datetime.now(timezone.utc)
+        since = (now - max(usage.WINDOWS.values())).isoformat(timespec="seconds")
+        return usage.board(vault.usage_rows(since), providers.available(), now)
 
     @app.put("/api/preferences")
     def save_preferences(body: PreferencesIn):
@@ -424,7 +435,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
         history = None if body.conversation is None else [m.model_dump() for m in body.conversation.history]
         try:
             profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals)
-            bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history)
+            bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history,
+                                             recall=body.recall, conversation_id=body.conversation_id)
             wire = providers.payload(profile, [dict(m) for m in bundle.messages]) if profile else None
             return context.bind_provider(bundle, profile, wire)
         except context.PinnedSourceForgotten as exc:
@@ -441,7 +453,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         # Read-only preview of exactly what a request would use and, for cloud, transmit (ADR-0004).
         return compiled(body).describe()
 
-    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage) -> dict:
+    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage, revision) -> dict:
         """Record a completed turn from the bundle the server compiled (ADR-0014). Never raises into the reply."""
         if not (question.conversation_id and question.turn_id):
             return {"stored": False, "reason": "not_requested"}
@@ -452,7 +464,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                      reply=reply[:store.MAX_REPLY], provider=provider, model=model,
                                      reported_model=reported_model if isinstance(reported_model, str) else None,
                                      usage=usage if isinstance(usage, dict) else None, items=items,
-                                     replaces=question.replaces)
+                                     replaces=question.replaces,
+                                     revision=revision,
+                                     recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None)
         except (sqlite3.Error, ValueError, TypeError):
             return {"stored": False, "reason": "storage_error"}
 
@@ -494,6 +508,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def ask(question: AskIn):
         # Every model-bound byte comes from a bundle compiled now, in one read snapshot, by the same
         # code as the preview; nothing here reads the vault for a provider or writes to it.
+        # Read before anything is compiled: a Forget that clears this conversation after this point refuses the save.
+        revision = vault.conversation_revision(question.conversation_id) if question.conversation_id else None
         bundle = compiled(question, previewed=question.context_token is not None)
         evidence = [{"id": i.candidate.id, "content": i.candidate.content, "created_at": i.candidate.created_at}
                     for i in bundle.included if i.role == "evidence"]
@@ -506,7 +522,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                       "No approved memory or source record in your vault matched this question. Rephrase it, or "
                       "select records in your library to pin them.")
             saved = save_turn(question, bundle, kind="local", reply=answer, provider="local", model=None,
-                              reported_model=None, usage=None)
+                              reported_model=None, usage=None, revision=revision)
             return {"answer": answer, "provider": "local", "sources": evidence, "cloud_disclosure": False,
                     "context": bundle.describe(), "receipt": bundle.receipt(transmitted=False).describe(), "saved": saved}
 
@@ -527,6 +543,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
                      "items": [{"id": i.candidate.id, "type": i.candidate.type, "role": i.role} for i in bundle.included]}
         if bundle.conversation is not None:
             disclosed["earlier_messages"] = bundle.conversation["sent_messages"]
+        if bundle.recall and bundle.recall["included"]:
+            disclosed["earlier_conversations"] = [{"turn_id": r["turn_id"], "conversation_id": r["conversation_id"]}
+                                                  for r in bundle.recall["included"]]
         common = {"provider": question.provider, "model": bundle.provider_profile["model"], "sources": evidence,
                   "cloud_disclosure": True, "context": bundle.describe(),
                   "receipt": bundle.receipt(transmitted=True).describe(), "disclosed": disclosed}
@@ -535,6 +554,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
             result = providers.generate(question.provider, [dict(m) for m in bundle.messages],
                                         profile=bundle.provider_profile, stream=question.stream)
         except providers.ProviderError as exc:
+            if exc.code == "rate_limit":
+                usage.limit_reached(question.provider)
             raise HTTPException(502, {"code": exc.code, "message": str(exc)}) from None
         except Exception:
             raise HTTPException(502, "The model request failed. Review provider configuration.") from None
@@ -563,12 +584,14 @@ def create_app(db_path: str | None = None) -> FastAPI:
                     completed["saved"] = save_turn(question, bundle, kind="cloud", reply="".join(reply),
                                                    provider=question.provider, model=bundle.provider_profile["model"],
                                                    reported_model=completed.get("reported_model"),
-                                                   usage=completed.get("usage"))
+                                                   usage=completed.get("usage"), revision=revision)
                     # Only publish completion after upstream iteration and resource cleanup succeeded.
                     yield json.dumps(completed) + "\n"
                 except asyncio.CancelledError:
                     raise
                 except providers.ProviderError as exc:
+                    if exc.code == "rate_limit":
+                        usage.limit_reached(question.provider)
                     yield json.dumps({**exc.event(), "disclosure_status": "unknown"}) + "\n"
                 except Exception:
                     yield json.dumps({**providers.ProviderError("unavailable").event(), "disclosure_status": "unknown"}) + "\n"
@@ -580,7 +603,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         metadata = getattr(result, "metadata", {})
         saved = save_turn(question, bundle, kind="cloud", reply=answer, provider=question.provider,
                           model=bundle.provider_profile["model"], reported_model=metadata.get("reported_model"),
-                          usage=metadata.get("usage"))
+                          usage=metadata.get("usage"), revision=revision)
         return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}, "saved": saved}
 
     return app
