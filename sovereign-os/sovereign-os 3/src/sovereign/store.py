@@ -1083,8 +1083,7 @@ class Vault:
             for r in recalled:
                 if not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", r["turn_id"]):
                     return {"stored": False, "reason": "forgotten"}
-                refs.update((k, i) for k, i in db.execute(
-                    "SELECT item_kind, item_id FROM conversation_turn_refs WHERE turn_id=?", (r["turn_id"],)))
+                refs.update((k, i) for k, i in db.execute(self._HISTORY_REFS, (r["turn_id"],)))
             refs = sorted(refs)
             if self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", turn_id):
                 return {"stored": False, "reason": "duplicate"}
@@ -1170,22 +1169,33 @@ class Vault:
         return [f"{kind}:{item}" for kind, item in db.execute(
             "SELECT item_kind, item_id FROM conversation_turn_refs WHERE turn_id=? ORDER BY item_kind, item_id", (turn_id,))]
 
+    # What an exchange depends on when it is read outside its conversation: its own references and those of every
+    # exchange before it, because its reply was written with them as history and Forget clears it with them.
+    _HISTORY_REFS = """SELECT DISTINCT r.item_kind, r.item_id FROM conversation_turns t
+                       JOIN conversation_turns p ON p.conversation_id = t.conversation_id AND p.seq <= t.seq
+                       JOIN conversation_turn_refs r ON r.turn_id = p.id
+                       WHERE t.id = ? ORDER BY r.item_kind, r.item_id"""
+
+    def _history_refs(self, db, turn_id: str) -> list[str]:
+        return [f"{kind}:{item}" for kind, item in db.execute(self._HISTORY_REFS, (turn_id,))]
+
     def _recalled(self, db, item: dict) -> dict | None:
         """An earlier exchange a saved reply quoted, as it exists now (never a stored copy of its text)."""
         row = db.execute(f"""SELECT t.id AS turn_id, t.conversation_id, t.created_at, t.provider, t.model,
                              substr(t.message, 1, 300) AS message, {self._TITLE} AS title
                              FROM conversation_turns t JOIN conversations c ON c.id = t.conversation_id
                              WHERE t.id=?""", (item["id"],)).fetchone()
-        return None if row is None else {**dict(row), "label": item.get("label"), "refs": self._turn_refs(db, item["id"])}
+        return None if row is None else {**dict(row), "label": item.get("label"), "refs": self._history_refs(db, item["id"])}
 
     def recall_turns(self, exclude_conversation: str | None, limit: int) -> list[dict]:
         """Saved exchanges another conversation may quote (ADR-0015), newest first, in ONE read snapshot.
 
         Only replies a model wrote (`kind = 'cloud'`), from conversations that are not archived and are not the one
         being written. `restricted` is positive validation: an exchange may leave the device only if every vault
-        item its reply was compiled with still exists and is private (for a claim: it has evidence, and every source
-        exists and is private). `refs` are the kind-qualified items it depends on. Read-only; facts only."""
-        blocked = """EXISTS (SELECT 1 FROM conversation_turn_refs r WHERE r.turn_id = t.id AND (
+        item its reply, or any exchange before it in that conversation, was compiled with still exists and is private
+        (for a claim: it has evidence, and every source exists and is private). `refs` are the kind-qualified items it depends on. Read-only; facts only."""
+        blocked = """EXISTS (SELECT 1 FROM conversation_turn_refs r JOIN conversation_turns p ON p.id = r.turn_id
+            WHERE p.conversation_id = t.conversation_id AND p.seq <= t.seq AND (
             (r.item_kind = 'record' AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = r.item_id AND x.sensitivity = 'private'))
             OR (r.item_kind = 'claim' AND (
                 NOT EXISTS (SELECT 1 FROM claims k WHERE k.id = r.item_id)
@@ -1199,7 +1209,7 @@ class Vault:
                                   WHERE t.kind = 'cloud' AND c.archived_at IS NULL AND t.conversation_id != ?
                                   ORDER BY t.created_at DESC, t.id LIMIT ?""",
                               (exclude_conversation or "", limit)).fetchall()
-            return [{**dict(row), "restricted": bool(row["restricted"]), "refs": self._turn_refs(db, row["id"])}
+            return [{**dict(row), "restricted": bool(row["restricted"]), "refs": self._history_refs(db, row["id"])}
                     for row in rows]
 
     def get_conversation(self, conversation_id: str) -> dict | None:
@@ -1215,7 +1225,7 @@ class Vault:
                 turns.append({k: t[k] for k in ("id", "seq", "kind", "message", "reply", "provider", "model",
                                                  "reported_model", "created_at")}
                              | {"usage": json.loads(t["usage"]) if t["usage"] else None, "included": items,
-                                "recalled": recalled})
+                                "recalled": recalled, "refs": self._turn_refs(db, t["id"])})
         return {**dict(conv), "turns": turns}
 
     def set_conversation(self, conversation_id: str, *, title: str | None = ..., archived: bool | None = None) -> bool:
