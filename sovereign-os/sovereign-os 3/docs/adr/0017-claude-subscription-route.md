@@ -35,3 +35,14 @@
 - Reasoning effort is not exposed yet on this route. Token counts are reported; cost is not meaningful here.
 - A dependency on a vendor program (`claude-agent-sdk`, pinned `<0.3`). Exit: remove `subscription.py`, the provider
   entry and the extra; nothing stored depends on it.
+
+## Addendum 2026-12-31: inherited routing overrides (review of PR 35)
+
+The runtime inherits the shell's environment, and settings such as `CLAUDE_CODE_USE_BEDROCK`,
+`CLAUDE_CODE_USE_VERTEX` or `ANTHROPIC_BASE_URL` send its requests to another provider or endpoint. A request
+approved as subscription use could then have gone elsewhere. The route is now refused, before the runtime starts,
+while any such setting is present (`subscription.rerouted`), Connections names the setting (never its value), and the
+same names are blanked for the subprocess as defence in depth. The list is the documented set at the time of
+writing; a new vendor setting would need adding. Tests:
+`test_an_inherited_setting_that_redirects_the_runtime_refuses_the_route_before_anything_starts`,
+`test_routing_settings_are_also_blanked_for_the_runtime`.
