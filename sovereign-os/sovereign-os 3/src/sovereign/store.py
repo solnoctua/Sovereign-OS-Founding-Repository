@@ -397,7 +397,7 @@ SCHEMA6_ADDITIONS = f"""
 # Derived from one saved exchange and disposable: rebuilt from it at any time, never exported, never authority. A vector
 # still says something about the text it came from, so it may not outlive it: the trigger removes it with its turn in
 # the same transaction, whatever deleted the turn (Forget, a restore's tombstone, a conversation, a raw connection
-# without foreign keys). 1536 = 384 numbers of 4 bytes; 128 = recall.MAX_CHUNKS.
+# without foreign keys). Two more triggers drop it when its turn's id or text is replaced underneath it. 1536 = 384 numbers of 4 bytes; 128 = recall.MAX_CHUNKS.
 SCHEMA8_ADDITIONS = f"""
     CREATE TABLE conversation_turn_vectors (
         turn_id TEXT PRIMARY KEY REFERENCES conversation_turns(id) ON DELETE CASCADE,
@@ -407,6 +407,12 @@ SCHEMA8_ADDITIONS = f"""
     ) WITHOUT ROWID;
     CREATE TRIGGER conversation_turn_vectors_forget AFTER DELETE ON conversation_turns BEGIN
         DELETE FROM conversation_turn_vectors WHERE turn_id = OLD.id;
+    END;
+    CREATE TRIGGER conversation_turn_vectors_new_turn AFTER INSERT ON conversation_turns BEGIN
+        DELETE FROM conversation_turn_vectors WHERE turn_id = NEW.id;
+    END;
+    CREATE TRIGGER conversation_turn_vectors_new_text AFTER UPDATE OF id, message, reply ON conversation_turns BEGIN
+        DELETE FROM conversation_turn_vectors WHERE turn_id IN (OLD.id, NEW.id);
     END;
 """
 

@@ -164,6 +164,25 @@ def test_storage_removes_a_vector_even_when_foreign_keys_are_off(client, models,
     assert vectors(path) == []
 
 
+@pytest.mark.parametrize("change", ["UPDATE conversation_turns SET reply = 'other text'",
+                                    "REPLACE INTO conversation_turns SELECT id, conversation_id, seq, kind, message, 'other text', "
+                                    "provider, model, reported_model, usage, items, created_at FROM conversation_turns"])
+def test_storage_drops_a_vector_whose_text_is_replaced(client, models, stand_in, path, change):
+    hold(client, models, EARLIER, "anthropic", "gpu")
+    index(client)
+    db = sqlite3.connect(path, isolation_level=None)
+    db.execute(change)
+    db.close()
+    assert vectors(path) == []
+
+
+def test_a_blank_exchange_does_not_hold_up_recall(client, models, stand_in):
+    hold(client, models, EARLIER, "anthropic", "gpu")
+    client.app.state.vault.record_turn("blank", "blank-0", kind="cloud", message=" ", reply=" ", provider="openai", model="m",
+                                       reported_model=None, usage=None, items=[])
+    assert [r["conversation_id"] for r in preview(client, REWORDED, "openai", "new")["recall"]["included"]] == ["gpu"]
+
+
 def test_vectors_are_refused_once_their_text_is_gone_or_different(client, models, stand_in, path):
     hold(client, models, EARLIER, "anthropic", "gpu")
     vault, blob = client.app.state.vault, bytes(embedding.DIMENSIONS * 4)
@@ -206,6 +225,9 @@ def test_a_long_backlog_is_worked_off_in_the_background_and_words_are_used_until
     db.close()
     monkeypatch.setattr(embedding.RecallIndex, "INLINE", 3)
     assert preview(client, REWORDED, "openai", "new")["recall"]["search"] == "words"
+    monkeypatch.setattr(embedding.RecallIndex, "INLINE", 8)
+    monkeypatch.setattr(embedding.RecallIndex, "INLINE_CHARS", 100)      # few exchanges, but too long to wait for
+    assert preview(client, REWORDED, "openai", "new")["recall"]["search"] == "words"
     client.app.state.recall_index._work()
     assert preview(client, REWORDED, "openai", "new")["recall"]["search"] == "words_and_meaning"
 
@@ -225,6 +247,13 @@ def test_meaning_never_lets_a_restricted_exchange_leave_the_device():
     assert found["included"] == [] and [r["reason"] for r in found["excluded"]] == ["sensitive_cloud"]
     assert "excerpt" not in found["excluded"][0]
     assert [r["turn_id"] for r in choose("Unrelated wording", turns, {"t1": (0.9, 0.9)}, "local")["included"]] == ["t1"]
+
+
+def test_a_restricted_exchange_does_not_crowd_out_one_that_may_be_sent():
+    turns = [exchange(1, "Alpha", "Beta", restricted=True), exchange(2, "Gamma", "Delta")]
+    near = {"t1": (0.9, 0.9), "t2": (0.4, 0.4)}
+    assert [r["turn_id"] for r in choose("Unrelated wording", turns, near)["included"]] == ["t2"]
+    assert [r["turn_id"] for r in choose("Unrelated wording", turns, near, "local")["included"]] == ["t1"]
 
 
 def test_an_exchange_must_be_near_and_near_the_best_or_share_most_of_the_words():
@@ -258,7 +287,8 @@ def test_schema_6_gains_an_empty_vector_table_and_keeps_its_conversations(path, 
     client = TestClient(create_app(path))
     hold(client, models, EARLIER, "anthropic", "gpu")
     db = sqlite3.connect(path)
-    db.executescript("DROP TRIGGER conversation_turn_vectors_forget; DROP TABLE conversation_turn_vectors; PRAGMA user_version = 6;")
+    db.executescript("DROP TRIGGER conversation_turn_vectors_forget; DROP TRIGGER conversation_turn_vectors_new_turn; "
+                     "DROP TRIGGER conversation_turn_vectors_new_text; DROP TABLE conversation_turn_vectors; PRAGMA user_version = 6;")
     db.close()
     again = TestClient(create_app(path))
     assert again.get("/api/conversations/gpu").json()["turns"][0]["reply"] == EARLIER[0][1]

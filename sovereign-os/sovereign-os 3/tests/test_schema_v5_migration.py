@@ -120,6 +120,7 @@ def test_failed_migration_after_destructive_ddl_leaves_the_v4_vault_exactly_unch
 NEW_TRIGGERS = {"claim_evidence_sets_write_once", "claim_evidence_sets_no_update", "claim_evidence_sets_no_delete",
                 "records_no_nul", "claims_no_nul", "claim_sources_no_nul", "claim_events_no_nul", "claim_tombstones_no_nul"}
 # Schema 6 (ADR-0014) adds saved conversations on top, in the same migration transaction.
+VECTOR_TRIGGERS = {f"conversation_turn_vectors_{n}" for n in ("forget", "new_turn", "new_text")}
 SCHEMA6_TRIGGERS = {"conversations_forget_record", "conversations_forget_claim"}
 SCHEMA6_TABLES = {"conversations", "conversation_turns", "conversation_turn_refs"}
 
@@ -138,7 +139,7 @@ def test_genuine_v4_vault_migrates_preserving_every_row_rule_and_export(tmp_path
     assert rows(path) == rows_v4                                  # every row of every canonical table, byte for byte
     assert scalar(path, "SELECT count(*) FROM claim_evidence_sets") == 0   # no commitment invented for an old claim
     triggers_v5 = schema(path, "trigger")
-    assert set(triggers_v5) == set(triggers_v4) | NEW_TRIGGERS | SCHEMA6_TRIGGERS | {"conversation_turn_vectors_forget"} and len(triggers_v5) == 47
+    assert set(triggers_v5) == set(triggers_v4) | NEW_TRIGGERS | SCHEMA6_TRIGGERS | VECTOR_TRIGGERS and len(triggers_v5) == 49
     assert {n: t for n, t in triggers_v5.items() if n in triggers_v4 and n != "claim_tombstones_forget"} == \
         {n: t for n, t in triggers_v4.items() if n != "claim_tombstones_forget"}       # identical text
     assert "DELETE FROM claim_evidence_sets WHERE claim_id = NEW.id" in triggers_v5["claim_tombstones_forget"]
@@ -274,7 +275,7 @@ def test_concurrent_first_opens_of_a_v4_vault_migrate_once(tmp_path):
     assert errors == []
     assert scalar(path, "PRAGMA user_version") == store.SCHEMA_VERSION   # 4 -> 5 -> 6 -> 8 in one transaction
     assert rows(path) == before
-    assert scalar(path, "SELECT count(*) FROM sqlite_master WHERE type='trigger'") == 47   # each trigger once, including schema 6's two (ADR-0014) and schema 8's one (ADR-0022)
+    assert scalar(path, "SELECT count(*) FROM sqlite_master WHERE type='trigger'") == 49   # each trigger once, including schema 6's two (ADR-0014) and schema 8's three (ADR-0022)
 
 
 def test_newer_vault_is_refused_after_v5(tmp_path):

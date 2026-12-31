@@ -27,9 +27,9 @@ NETWORK_IMPORTS = re.compile(r"^\s*(?:import|from)\s+(openai|httpx|requests|urll
 # *_no_nul triggers; claim_tombstones_forget is replaced, not added).
 # 46 = 44 + 2 of schema 6 (ADR-0014): conversations_forget_record and conversations_forget_claim, which remove saved
 # conversation turns that depend on a forgotten record or claim in the Forget transaction itself.
-# 47 = 46 + 1 of schema 8 (ADR-0022): conversation_turn_vectors_forget, which removes a saved exchange's recall vectors
-# in the transaction that removes the exchange, whatever removed it.
-EXPECTED_TRIGGER_COUNT = 47
+# 49 = 46 + 3 of schema 8 (ADR-0022): conversation_turn_vectors_forget, _new_turn and _new_text, which remove a saved
+# exchange's recall vectors in the transaction that removes or replaces the exchange, whatever did it.
+EXPECTED_TRIGGER_COUNT = 49
 
 
 # Modules besides providers.py that may hold a network-capable import, each for one stated purpose, and each reachable

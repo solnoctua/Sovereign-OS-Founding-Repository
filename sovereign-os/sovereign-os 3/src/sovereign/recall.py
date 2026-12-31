@@ -154,7 +154,9 @@ def select(question_terms: Iterable[str], turns: list[dict], terms_of: Callable[
         return sum(sorted(idf.get(term, 0.0) for term in terms)) / total if total else 0.0
 
     closest = {} if meaning is None else {t["id"]: round(max(meaning[t["id"]], default=0.0), 3) for t in turns}
-    bar = max(policy.min_similarity, policy.near_best * max(closest.values(), default=0.0))
+    # The closest exchange that may be quoted here: one that may not leave the device must not crowd out one that may.
+    best = max((closest[t["id"]] for t in turns if boundary != "cloud" or not t["restricted"]), default=0.0) if closest else 0.0
+    bar = max(policy.min_similarity, policy.near_best * best)
     need = max(1, min(policy.min_terms, len(wanted)))
     matches = []
     for turn, matched in found:

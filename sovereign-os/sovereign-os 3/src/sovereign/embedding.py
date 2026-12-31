@@ -7,6 +7,7 @@ The files are installed by `scripts/recall_model.py` and are refused unless they
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import os
 from pathlib import Path
@@ -41,7 +42,7 @@ def _cjk(ch: str) -> bool:
 
 class WordPiece:
     """BERT's uncased tokenizer. Written out (about forty lines) rather than taken as a dependency, because the usual
-    package brings a network client with it; `tests/test_embedding.py` pins its output."""
+    package brings a network client with it; `tests/test_recall_meaning.py` pins its output."""
 
     def __init__(self, vocabulary: list[str]):
         self._ids = {token: n for n, token in enumerate(vocabulary)}
@@ -146,22 +147,25 @@ class RecallIndex:
     The vectors live in the vault beside the exchange they were made from and leave in the same transaction (ADR-0022
     §3). The message itself is embedded for one comparison and never stored."""
     version = INDEX_VERSION
-    INLINE = 8      # exchanges embedded while the person waits; a longer backlog is worked off in the background
-    BATCH = 2       # exchanges per step of the background work, so a waiting request is never held long
+    INLINE = 8                  # exchanges embedded while the person waits, and
+    INLINE_CHARS = 30_000       # their text at most (about a second); anything longer is done in the background
 
     def __init__(self, vault):
         self._vault = vault
         self._lock = threading.Lock()
         self._worker: threading.Thread | None = None
         self._start = threading.Lock()
+        self._stopping = threading.Event()
 
     def _add(self, embedder: Embedder, limit: int) -> int:
         """Embed up to `limit` exchanges that have no current vector. Returns how many it found."""
         with self._lock:
             waiting = self._vault.unembedded_turns(INDEX_VERSION, limit)
             for turn in waiting:
-                vectors = embedder.embed([text for _, text in recall.chunks(turn["message"], turn["reply"])])
-                self._vault.save_vectors(turn["id"], INDEX_VERSION, turn["message"], turn["reply"], vectors.tobytes())
+                parts = [text for _, text in recall.chunks(turn["message"], turn["reply"])]
+                # A blank exchange gets the zero vector, near nothing, so it cannot hold up the rest.
+                vectors = embedder.embed(parts).tobytes() if parts else bytes(DIMENSIONS * 4)
+                self._vault.save_vectors(turn["id"], INDEX_VERSION, turn["message"], turn["reply"], vectors)
             return len(waiting)
 
     def start(self) -> None:
@@ -170,14 +174,23 @@ class RecallIndex:
         if path is None or not path.is_dir():
             return
         with self._start:
-            if self._worker is None or not self._worker.is_alive():
+            if self._worker is None:
+                atexit.register(self.stop)
+            if not self._stopping.is_set() and (self._worker is None or not self._worker.is_alive()):
                 self._worker = threading.Thread(target=self._work, name="recall-index", daemon=True)
                 self._worker.start()
+
+    def stop(self) -> None:
+        """Let the exchange in hand finish: leaving while the model runs would abort the process."""
+        self._stopping.set()
+        if self._worker is not None:
+            self._worker.join(10)
 
     def _work(self) -> None:
         try:
             embedder = load()
-            while embedder is not None and self._add(embedder, self.BATCH):
+            # One at a time, so a waiting request is never held long.
+            while embedder is not None and not self._stopping.is_set() and self._add(embedder, 1):
                 pass
         except Exception:       # the vault is busy or refused: the next message or start tries again
             return
@@ -189,7 +202,9 @@ class RecallIndex:
         if embedder is None:
             return False
         try:
-            if len(self._vault.unembedded_turns(INDEX_VERSION, self.INLINE + 1)) > self.INLINE:
+            waiting = self._vault.unembedded_turns(INDEX_VERSION, self.INLINE + 1)
+            if (len(waiting) > self.INLINE
+                    or sum(len(t["message"]) + len(t["reply"]) for t in waiting) > self.INLINE_CHARS):
                 self.start()
                 return False
             self._add(embedder, self.INLINE)

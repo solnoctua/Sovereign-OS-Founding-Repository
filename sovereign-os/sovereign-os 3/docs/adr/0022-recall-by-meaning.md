@@ -25,14 +25,15 @@ reworded, and quoted 126 unrelated exchanges over 50 questions, because long rep
    per saved model reply, holding vectors and the index version that made them, no text. A storage trigger deletes the
    row in the transaction that deletes the exchange, so Forget, a restored tombstone, deleting a message or a
    conversation all reach it, even from a connection without foreign keys. A vector is stored only if the exchange
-   still holds exactly the text it was made from, so one being computed during a Forget is dropped. Vectors are not in
+   still holds exactly the text it was made from, so one being computed during a Forget is dropped. Two more triggers drop a
+   vector if its exchange's id or text is ever replaced beneath the application. Vectors are not in
    any export and can be rebuilt. The person's question is embedded for one comparison and never stored.
 4. **The rule** (policy `sovereign.recall.v1`). Each exchange is compared part by part (the message, then passages of the
    reply). It matches when its closest part has cosine similarity of at least 0.30 and at least 0.7 of the closest
-   exchange's, or when it shares at least two words that carry half the question's rarity-weighted words and is not
+   exchange's (among those that may be quoted to this target), or when it shares at least two words that carry half the question's rarity-weighted words and is not
    plainly about something else (0.15). Rank is similarity plus a quarter of the shared-word share. Budgets, the
    sensitivity exclusion, the preview, the opt-out and the token are ADR-0015's; the token also binds which search ran.
-5. **Who computes.** Compiling a request still only reads the vault. Up to 8 missing exchanges are embedded just before
+5. **Who computes.** Compiling a request still only reads the vault. Up to 8 missing exchanges, and 30,000 characters, are embedded just before
    it; a longer backlog is worked off by one background thread.
 
 `8 = this schema`. Schema 7 belongs to the web search and files change and must merge first.
@@ -64,12 +65,14 @@ later runs are regression evidence. On the build machine one passage took about 
 - English only in practice. Another model needs its own thresholds and a new index version.
 - A short follow-up ("and their margins?") still recalls little: only the current message is searched.
 - A vector says something about its text to a holder of the vault file. It is as exposed as the saved text beside it.
+- If the backlog finishes between a preview and its send, the token changes and the person reviews again.
+- A saved exchange whose text is unreadable (damaged storage) keeps recall on words until it is repaired or removed.
 - Copies of the vault file made outside Sovereign keep both text and vectors.
 
 ## Reversal
 
 Set `SOVEREIGN_RECALL_MODEL=` (empty) to turn it off without a code change. To go back to schema 6 or 7 software, drop the
-trigger `conversation_turn_vectors_forget`, then the table, and set `user_version` back; nothing else refers to them.
+three `conversation_turn_vectors_*` triggers, then the table, and set `user_version` back; nothing else refers to them.
 
 ## Founder decisions requested
 
