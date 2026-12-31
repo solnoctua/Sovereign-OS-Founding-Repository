@@ -694,7 +694,8 @@ CONVERSATION_COLUMNS = ("id", "custom_title", "cleared", "created_at", "updated_
 TURN_COLUMNS = ("id", "seq", "kind", "message", "reply", "provider", "model", "reported_model", "usage", "items", "created_at")
 _CONVERSATION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")   # what the API accepts: any other id could not be opened or deleted
 FILE_COLUMNS, WEB_COLUMNS = ("position", "name", "kind", "text", "note"), ("position", "kind", "title", "url")
-PICTURES_LEFT_OUT = "The pictures of its pages are not in the backup this was restored from: attach the file again to have them. "
+MAX_POSITION = 9999                     # the largest [F<number>] a request may carry
+PICTURES_LEFT_OUT = "Page pictures are not in backups. "
 _ITEM_KEYS = {"id", "type", "role", "label", "pinned"}
 
 
@@ -784,7 +785,7 @@ def _parse_conversations(payload: dict) -> list[dict]:
             if not isinstance(files, list) or not isinstance(web, list):
                 raise refused
             for rows, columns in ((files, FILE_COLUMNS), (web, WEB_COLUMNS)):
-                if (any(not isinstance(r, dict) or set(r) != set(columns) or not counter(r["position"], 1) for r in rows)
+                if (any(not isinstance(r, dict) or set(r) != set(columns) or not counter(r["position"], 1) or r["position"] > MAX_POSITION for r in rows)
                         or len({r["position"] for r in rows}) != len(rows)):
                     raise refused
             if (any(not _storable(f["name"], 1, attachments.MAX_NAME) or f["kind"] not in attachments.KINDS or not _storable(f["note"], 0, attachments.MAX_NOTE)
@@ -1977,7 +1978,7 @@ class Vault:
                              | {"usage": json.loads(t["usage"]) if t["usage"] else None, "included": items,
                                 "recalled": recalled, "refs": self._turn_refs(db, t["id"]), "files": [{**dict(f), "pages": self._pages(db, t["id"], f["number"])} for f in db.execute(
                                     "SELECT name, kind, text, note, position AS number FROM conversation_turn_files WHERE turn_id=? ORDER BY position",
-                                    (t["id"],))], "web": self._turn_web(db, t["id"])})
+                                    (t["id"],))], "web": self._turn_web(db, t["id"], t["reply"])})
         return {**dict(conv), "turns": turns}
 
     @staticmethod
@@ -1986,10 +1987,11 @@ class Vault:
             "SELECT page, image FROM conversation_turn_file_pages WHERE turn_id=? AND position=? ORDER BY page", (turn_id, position))]
 
     @staticmethod
-    def _turn_web(db, turn_id: str) -> dict | None:
+    def _turn_web(db, turn_id: str, reply: str) -> dict | None:
         rows = db.execute("SELECT kind, title, url FROM conversation_turn_web WHERE turn_id=? ORDER BY position", (turn_id,)).fetchall()
-        return {"queries": [r["title"] for r in rows if r["kind"] == "query"],
-                "sources": [{"title": r["title"], "url": r["url"]} for r in rows if r["kind"] == "source"]} if rows else None
+        sources = [{"title": r["title"], "url": r["url"]} for r in rows if r["kind"] == "source"]
+        return {"queries": [r["title"] for r in rows if r["kind"] == "query"], "sources": sources,
+                "cited": websearch.cited(reply, sources)} if rows else None
 
     def set_conversation(self, conversation_id: str, *, title: str | None = ..., archived: bool | None = None) -> bool:
         with self.connection(write=True) as db:
@@ -2187,7 +2189,8 @@ class Vault:
             for row in db.execute(f"SELECT turn_id, {', '.join(columns)} FROM conversation_turn_{table} ORDER BY turn_id, position"):
                 item = {k: row[k] for k in columns}
                 if table == "files" and (row["turn_id"], row["position"]) in pictured:
-                    item["note"] = (PICTURES_LEFT_OUT + item["note"])[:attachments.MAX_NOTE]
+                    note = PICTURES_LEFT_OUT + item["note"]
+                    item["note"] = note if len(note) <= attachments.MAX_NOTE else note[:attachments.MAX_NOTE - 1] + "\u2026"
                 found.setdefault(row["turn_id"], []).append(item)
         refs: dict[str, list] = {}
         for turn_id, kind, item in db.execute("SELECT turn_id, item_kind, item_id FROM conversation_turn_refs "

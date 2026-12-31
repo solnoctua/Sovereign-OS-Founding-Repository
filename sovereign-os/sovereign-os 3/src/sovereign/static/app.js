@@ -572,6 +572,7 @@ function regenerate(chat,turn){
 function editLast(chat,turn){
   if(["done","local"].includes(turn.status)&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
+  if(["done","local"].includes(turn.status)){chat.customTitle=null;SovereignModels.clearTransient()}      // the same rule as Remove
   if(["done","local"].includes(turn.status))sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"});   // or a reload brings it back
   $("message").value=turn.message;restoreFiles(turn);autosize();draw(chat);$("message").focus();
 }
@@ -666,15 +667,18 @@ function heldLine(q){
   if(task){const b=button("Search this anyway",()=>{const box=$("message");box.value=[box.value.trim(),`Search the web for this: ${task}`].filter(Boolean).join("\n\n");autosize();box.focus()});b.classList.add("held-allow");b.title="Puts the task in your message, so that you can change it before you send it.";line.append(" ",b)}
   return line;
 }
+const isFare=p=>p.title.startsWith("Live fares ")&&p.url.startsWith("https://www.google.com/travel/flights?q=");     // web.fares
 // One closed line under the reply holds every link and every search. Only a task that was held back stays in sight,
 // because the person may want to act on it.
 function sourcesView(web){
-  const box=el("div","web-sources"),held=q=>!isQuery(q)&&q.startsWith("Held back"),searches=web.queries.filter(isQuery).length,n=web.sources.length;
+  const box=el("div","web-sources"),held=q=>!isQuery(q)&&q.startsWith("Held back"),live=web.sources.filter(isFare),n=web.sources.length-live.length;
+  // Opened pages are listed with the searches but are not searches; those too many to list still count.
+  const searches=web.queries.reduce((sum,q)=>sum+(isQuery(q)?!q.startsWith("Opened "):Number(q.match(/^Not listed: (\d+)/)?.[1]||0)),0);
   const count=searches?`${searches} search${searches===1?"":"es"}`:"";
   const rest=web.queries.filter(q=>!held(q)),d=el("details","items"),lines=el("div","web-queries");
   for(const q of rest)lines.append(el("p",isQuery(q)?"web-query":"web-query web-task",q));
-  if(n){
-    d.append(el("summary","",[web.cited===false?`${n} page${s(n)} found, none cited`:`${n} source${s(n)}`,count].filter(Boolean).join(" \u00b7 ")));
+  if(web.sources.length){
+    d.append(el("summary","",[n&&(web.cited===false?`${n} page${s(n)} found, none cited`:`${n} source${s(n)}`),live.length&&`${live.length} live fare link${s(live.length)}`,count].filter(Boolean).join(" \u00b7 ")));
     const list=el("ol");for(const p of web.sources){const li=el("li");li.append(pageLink(p.url,p.title),el("small","",pageHost(p.url)));list.append(li)}
     d.append(list);
     if(rest.length){const more=el("details","items");more.append(el("summary","","What was searched"),lines);d.append(more)}

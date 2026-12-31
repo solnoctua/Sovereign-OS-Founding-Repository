@@ -144,7 +144,7 @@ class AttachedFile(BaseModel):
     kind: Literal[attachments.KINDS]
     text: Text = Field(min_length=1, max_length=attachments.MAX_FILE_CHARS)
     note: Text = Field(default="", max_length=attachments.MAX_NOTE)
-    number: int | None = Field(default=None, ge=1, le=9999)      # its [F<number>] for the life of the conversation
+    number: int | None = Field(default=None, ge=1, le=store.MAX_POSITION)      # its [F<number>] for the life of the conversation
     pages: list[PagePicture] = Field(default=[], max_length=attachments.MAX_PAGES)
     earlier: bool = False           # attached to an earlier message of this conversation
 

@@ -59,14 +59,14 @@ LEAD = (
     "when sources disagree, when a search failed or was held back, and what live data a search cannot confirm. "
     "When they ask for the best or cheapest option, open with your pick and its reason in one or two sentences; if another one is "
     "cheaper, name it next. Then one table of at most five options, best first. Use one currency: theirs if you know it, "
-    "otherwise that of the departure country, with converted amounts marked \u2248. Work out the total for exactly what they described, "
+    "otherwise that of the departure country, with amounts converted at a rough rate marked \u2248. Work out the total for exactly what they described, "
     "extras such as luggage included, only from prices for their dates; with a part unknown, write the known part and \"+ luggage?\" instead of a total. "
     "If no price for their dates was found, which is usual for flights because search engines hold no live fares, say so in the second sentence, "
     "keep the pick as a judgement from schedule, luggage rules and usual fares, and put in the table what decides: for flights stops, duration, "
-    "what their luggage costs, and a usual fare marked with its date. Never present prices of different dates as a ranking. "
+    "what their luggage costs, and one fare seen for another date, marked with that date. Never present prices of different dates as a ranking. "
     "After the table give at most three points that change the decision, and at most one question. Stay under 300 words unless they asked for a "
     "report or an analysis.\n"
-    "For flights, end with links to live fares for the two or three best dates, each named by its date, so that one click shows today's prices. This is the only kind of address you may "
+    "For flights, put links to live fares for two or three of their dates before the question, each named by its date, so that one click shows today's prices. This is the only kind of address you may "
     "write that is not in the findings, with only the airport or city codes and the dates changed, and \"%20through%20\" and the return date in place of "
     "\"%20one%20way\" for a return: " + websearch.FARES + "\n"
     "If an important part is still missing and the findings say another round is possible, you may send one more "
@@ -392,8 +392,7 @@ async def run(call, messages: list[dict], profile: dict, error):
     if not "".join(shown).strip():
         raise error("incomplete")
     web, live = trail.finish("".join(shown)), websearch.fares("".join(shown)) if tasks else []
-    if live:                    # pages the reply does not cite are left out here, as in `finish`
-        web = {**web, "sources": (live + (web["sources"] if web["cited"] else []))[:websearch.MAX_SOURCES], "cited": True}
+    web = {**web, "sources": (live + web["sources"])[:websearch.MAX_SOURCES]}
     yield {**done, "usage": usage or done.get("usage"), "web": {**web, "queries": _listed(tasks)}}
 
 

@@ -578,7 +578,7 @@ def test_files_and_web_lines_come_back_and_pictures_are_named_as_missing(fresh):
     target.restore_trusted(backup)
     before, after = (v.get_conversation("c1")["turns"][0] for v in (source, target))
     assert after["web"] == before["web"] and after["files"][1] == before["files"][1]
-    assert after["files"][0] == {**before["files"][0], "pages": [], "note": (store.PICTURES_LEFT_OUT + "n" * 500)[:500]}
+    assert after["files"][0] == {**before["files"][0], "pages": [], "note": (store.PICTURES_LEFT_OUT + "n" * 500)[:499] + "\u2026"}
     assert digest(target.export()) == digest(source.export())
     old = {**backup, "schema": "sovereign.v0.records.4", "conversations": [
         {**c, "turns": [{k: v for k, v in t.items() if k not in ("files", "web")} for t in c["turns"]]} for c in backup["conversations"]]}
@@ -588,7 +588,7 @@ def test_files_and_web_lines_come_back_and_pictures_are_named_as_missing(fresh):
 
 @pytest.mark.parametrize("change", [
     lambda t: t.pop("web"), lambda t: t.update(files={}), lambda t: t["files"][0].update(text=""), lambda t: t["files"][0].update(kind="exe"),
-    lambda t: t["files"][0].update(position=0), lambda t: t["files"].append(t["files"][0]), lambda t: t["files"][0].update(more=1),
+    lambda t: t["files"][0].update(position=0), lambda t: t["files"][0].update(position=10_000), lambda t: t["files"].append(t["files"][0]), lambda t: t["files"][0].update(more=1),
     lambda t: t["web"][0].update(url="https://example.com"), lambda t: t["web"][1].update(url="javascript:alert(1)//http://x"),
     lambda t: t["web"][1].update(url="https://bank.example@evil.example/"), lambda t: t["web"][1].update(kind="page"), lambda t: t["web"][0].update(title="x" * 501)])
 def test_a_malformed_file_or_web_line_refuses_the_whole_restore(fresh, change):

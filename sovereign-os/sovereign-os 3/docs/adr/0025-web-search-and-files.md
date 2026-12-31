@@ -41,7 +41,7 @@ internet, and imported content being data, never instructions.
    subscription that is the query given to the helper, which can word its own searches differently.
    Turning search off also withdraws it from the conversation approval, and it cannot be switched during a review.
 6. **Links:** an address in a reply is a live link only if the provider returned it as a source for that turn. Every
-   other address stays inert text. Links open a new tab with no opener and no referrer, and nothing is preloaded.
+   other address stays inert text, except a live flight search holding only codes and dates (ADR-0031, decision 9). Links open a new tab with no opener and no referrer, and nothing is preloaded.
 7. **Claude subscription:** `WebSearch` is the only tool offered and only while search is on. The start-up report must
    list exactly that tool, or the request is refused. With search off the list must still be empty.
 

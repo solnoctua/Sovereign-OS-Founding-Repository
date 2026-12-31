@@ -6,6 +6,7 @@ queries the model wrote and the pages it was given, for the interface and the sa
 """
 from __future__ import annotations
 
+from datetime import date
 import re
 
 # Routes whose provider runs the search itself. Everything else is refused: Kimi and OpenRouter would add a second
@@ -57,14 +58,29 @@ def address(value) -> str | None:
 # The one address a reply may link to without a search having returned it: a live flight search holding two airport or city
 # codes and one or two dates, nothing else. No search index holds live fares, so the person opens them with one click.
 _FARES = re.compile(r"https://www\.google\.com/travel/flights\?q=Flights%20to%20([A-Z]{3})%20from%20([A-Z]{3})%20on%20(20\d\d-[01]\d-[0-3]\d)"
-                    r"(?:%20through%20(20\d\d-[01]\d-[0-3]\d)|%20one%20way)(?![\w%?&=#/.+-])")
+                    r"(?:%20through%20(20\d\d-[01]\d-[0-3]\d)|%20one%20way)(?![\w%?&=#/.+-])", re.ASCII)
 FARES = "https://www.google.com/travel/flights?q=Flights%20to%20SYD%20from%20TYO%20on%202030-02-03%20one%20way"
 MAX_FARES = 5
 
 
 def fares(reply: str) -> list[dict]:
-    found = {m[0]: f"Live fares {m[2]} to {m[1]}, {m[3]}" + (f" to {m[4]}" if m[4] else "") + " (Google Flights)" for m in _FARES.finditer(reply)}
+    found = {}
+    for m in _FARES.finditer(reply):
+        try:
+            days = [date.fromisoformat(d) for d in (m[3], m[4]) if d]
+        except ValueError:
+            continue
+        found[m[0]] = f"Live fares {m[2]} to {m[1]}, {' to '.join(map(str, days))} (Google Flights)"
     return [{"title": title, "url": url} for url, title in found.items()][:MAX_FARES]
+
+
+def cites(reply: str, url: str) -> bool:
+    return url in reply and re.search(re.escape(url) + r"(?![\w/?#=&%-])", reply) is not None
+
+
+def cited(reply: str, sources: list[dict]) -> bool:
+    """Whether the reply links to a page a search returned. A live fare link is not one: nobody has read it."""
+    return any(cites(reply, s["url"]) for s in sources if not _FARES.fullmatch(s["url"]))
 
 
 def _host(url: str) -> str:
@@ -113,8 +129,7 @@ class Trail:
 
     def finish(self, reply: str) -> dict:
         """The queries, and the pages the reply cites; when it cites none, the first pages it was given."""
-        cited = [u for u in self._seen if u in self._cited
-                 or (u in reply and re.search(re.escape(u) + r"(?![\w/?#=&%-])", reply))]
+        cited = [u for u in self._seen if u in self._cited or cites(reply, u)]
         chosen = (cited or list(self._seen)[:10])[:MAX_SOURCES]
         return {"queries": list(self.queries), "sources": [{"title": self._seen[u], "url": u} for u in chosen],
                 "cited": bool(cited)}

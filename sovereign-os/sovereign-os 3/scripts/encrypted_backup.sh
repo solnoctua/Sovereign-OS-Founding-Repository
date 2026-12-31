@@ -196,7 +196,7 @@ backup)
     SOURCE="file"
   fi
   SUMMARY="$(summarise "$MNT/sovereign-export.json")" || die "the export is not a valid format 3, 4 or 5 backup."
-  python3 -I -c 'import json,sys; s=json.loads(sys.argv[1]); s["source"]=sys.argv[2]; s["note"]="Saved conversations are "+("included (ADR-0020)." if s["schema"].endswith(".4") else "NOT included (backup format 3)."); print(json.dumps(s, indent=2, sort_keys=True))' \
+  python3 -I -c 'import json,sys; s=json.loads(sys.argv[1]); s["source"]=sys.argv[2]; s["note"]="Saved conversations are "+("included (ADR-0020)." if "conversations" in s["counts"] else "NOT included (backup format 3)."); print(json.dumps(s, indent=2, sort_keys=True))' \
     "$SUMMARY" "$SOURCE" >"$MNT/manifest.json"
   sync
   hdiutil detach "$MNT" -quiet; ATTACHED=0

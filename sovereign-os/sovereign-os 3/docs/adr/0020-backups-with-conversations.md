@@ -1,4 +1,4 @@
-# ADR-0020 — Backups contain saved conversations (backup format 4)
+# ADR-0020 — Backups contain saved conversations (backup formats 4 and 5)
 
 - Status: **PROPOSED.** Tier 2 (backup format, restore, deletion): it needs founder approval and an independent review
   before merge.
@@ -14,7 +14,7 @@
 
 1. **Format 4 is format 3 plus `conversations`** (`sovereign.v0.records.4`). Each conversation holds its turns in order,
    and each turn its vault references, every column as stored. Export then restore into an empty vault gives back every
-   row of every table. Formats 1 to 3 restore as before. No schema change (schema stays 6).
+   row of every table that existed then (see decision 10 for format 5). Formats 1 to 3 restore as before. No schema change (schema stays 6).
 2. **Tombstones dominate.** A turn that uses an item the target does not hold after the merge (forgotten in the backup,
    forgotten here, not restored, or here under the same id with another identity) stays out, and so does everything that
    rests on it: later turns of that conversation, turns that quote any of these, and so on (ADR-0015, decision 6). Those
@@ -56,10 +56,11 @@
    (ADR-0015, decision 6). The vault files were 71 and 462 MiB. Heavy use reaches the limit after about a year, sooner
    with text that is not Latin. 384 MiB also stays under the longest string a browser can hold (about 512 MiB in
    Chrome), which the Restore button needs.
+   Attached files (decision 10) add up to 1,000,000 characters each and are not in this table.
    Over the limit, `/api/export?conversations=false` (and `encrypted_backup.sh backup --without-conversations`) still
    exports everything else as format 3; the refusal says so. Conversations are then not backed up, so a vault that
    approaches the limit needs a segmented backup, not a higher number.
-8. **Backup script.** `encrypted_backup.sh` accepts formats 3 and 4, records conversation counts and a content digest in
+8. **Backup script.** `encrypted_backup.sh` accepts formats 3, 4 and 5, records conversation counts and a content digest in
    the manifest, and now checks the manifest on `restore` as well as on `verify`. It never uses a proxy.
    `--header-file` is unchanged.
 9. **Drill.** `scripts/backup_drill.py` backs up the running vault, restores it into a throwaway vault and process,
@@ -128,5 +129,5 @@
   Python).
 - `tests/browser/test_chat_ui.py`: a restore brings conversations back and keeps the ones here.
 
-**Rollback.** Older software refuses a format 4 file. `/api/export?conversations=false` writes the format 3 file it
+**Rollback.** Older software refuses a format 4 or 5 file. `/api/export?conversations=false` writes the format 3 file it
 accepts; note that a trusted restore in older software deletes the conversations in its target.

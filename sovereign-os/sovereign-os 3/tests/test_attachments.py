@@ -216,7 +216,7 @@ def test_files_and_sources_are_saved_with_their_turn_only_and_go_with_it(client,
     assert second["saved"]["stored"], second
     turns = client.get("/api/conversations/c1").json()["turns"]
     assert [[f["name"] for f in t["files"]] for t in turns] == [["plan.txt"], ["b.txt"]]       # an earlier file is not copied
-    assert turns[0]["web"] == {k: WEB[k] for k in ("queries", "sources")} and turns[1]["web"] is None
+    assert turns[0]["web"] == {**WEB, "cited": False} and turns[1]["web"] is None
     assert counts(client) == (2, 2)
     client.delete("/api/conversations/c1/turns/t1")
     assert counts(client) == (1, 0)

@@ -23,8 +23,8 @@ SESSION_PATH = "/api/session"           # the only exempt route, and only for PO
 PROOF_PATH = "/api/session/proof"
 NONCE_HEADER, PROOF_HEADER = "x-sovereign-nonce", "x-sovereign-proof"
 
-# A picked file (ADR-0025) arrives as base64, and a message can carry the pictures of up to 200 file pages.
-MAX_FILE_BYTES, MAX_MESSAGE_BYTES = 36 * 1024 * 1024, 256 * 1024 * 1024
+# A picked file (ADR-0025) arrives as base64, and a message can carry the pictures of up to 200 file pages of 1.5 MB.
+MAX_FILE_BYTES, MAX_MESSAGE_BYTES = 36 * 1024 * 1024, 448 * 1024 * 1024
 FILE_PATHS = {"/api/files/read": MAX_FILE_BYTES, **dict.fromkeys(("/api/context/compile", "/api/ask"), MAX_MESSAGE_BYTES)}
 MAX_WRITE_BYTES = 8 * 1024 * 1024       # room for the largest conversation the compiler accepts (64 x 16,000 characters)
 MAX_SESSION_BYTES = 4096
