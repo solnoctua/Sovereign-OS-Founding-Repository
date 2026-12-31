@@ -107,3 +107,20 @@ Both were reported by automated review, reproduced by a failing test, and repair
 
 **Not covered:** a tab that still holds history from before a Forget in another tab. That is the tab's own fence
 (ADR-0008 §6.2) and is unchanged. **Rollback:** revert the commit; no stored data changes shape.
+
+### Three further repairs, same day (second review of PR 36)
+
+3. **The tab hands dependencies down too.** Removing or regenerating an exchange in the tab now gives its
+   dependencies to the exchange after it, as the server does, so a Forget made from the same tab clears the later
+   replies there and they cannot be sent again as history.
+   Test: `test_removing_the_exchange_that_used_a_memory_does_not_free_later_ones_from_forget_in_the_tab`.
+4. **The save fence survives a trusted restore and a deletion.** The value read before a reply is requested now
+   also changes when the conversation is deleted or created and when a trusted restore runs (a counter held by the
+   running server), so a reply requested before any of them is not saved after it.
+   Test: `test_a_reply_requested_before_a_trusted_restore_or_a_deletion_is_not_saved_after_it`.
+5. **Unopened conversations lose their cached title and first message on Forget.** The tab blanks both at once
+   and reads them again from the server; if that fails they stay blank.
+   Test: `test_forget_clears_the_cached_title_and_first_message_of_a_conversation_that_is_not_open`.
+
+**Limit:** the restore counter lives in the running server. Sovereign is one process on one computer; a second
+process writing the same vault file is outside this fence.
