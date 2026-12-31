@@ -54,3 +54,19 @@ This supersedes the first consequence above for items not yet reviewed: they are
 rest of this ADR it is interface behaviour; the server's checks are unchanged.
 
 Evidence: `test_a_conversation_approval_does_not_cover_memory_the_person_has_not_reviewed_there`.
+
+## Addendum 2, 2026-12-31 — the approval is bound to the text shown and to the whole destination
+
+The second independent audit of PR 36 (findings R2 and R3) showed two ways the first addendum fell short:
+
+1. **The text, not only its source.** Recall quotes a passage chosen for each question, so two questions can quote
+   different parts of one earlier exchange. The set of what was reviewed now holds, for each memory item and each
+   quoted exchange, the text that was shown. A passage not yet shown brings the review back, even from an exchange
+   already quoted.
+2. **Every setting sent with the model.** An approval names the provider, the model and the settings sent with it. On
+   a router such as OpenRouter the upstream is one of those settings and decides which company receives the
+   conversation. Changing any setting ends the cover of the approval, and the review card returns. This includes the
+   effort level, which does not change the recipient; it is included so that the rule has no list to keep up to date.
+
+Evidence: `test_approving_one_passage_of_an_earlier_exchange_does_not_cover_another_passage`,
+`test_a_conversation_approval_names_every_setting_sent_with_the_model`.
