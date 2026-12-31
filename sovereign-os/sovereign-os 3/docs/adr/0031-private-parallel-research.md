@@ -24,25 +24,35 @@ queries, and only an instruction kept private details out of them. It also searc
 3. **Same destination.** Every call goes to the approved provider and model through the one dispatch in `providers.py`.
    There is no other provider, no fallback and no fetch by Sovereign.
 4. **Every task is checked before it leaves** (`research.Guard`). It is held back when it repeats, from memory, files or
-   quoted conversations, five words in a row, a figure of three digits or more (plain years excepted) or an e-mail address;
-   and from the model's own earlier replies, eight words in a row or an address. Anything the person wrote themselves in
-   this conversation is allowed. A held task is never sent to a searcher. The lead is told why, and the person can allow it by writing
-   the detail in a message.
+   quoted conversations:
+   - eight words in a row, or five to seven of which at least three are not everyday words (for scripts without spaces, eight
+     characters);
+   - an amount of money of three digits or more, or another figure of four digits or more. Plain years and round numbers without
+     a currency are allowed;
+   - seven digits in a row of a longer number or full numeric date, however they are grouped: telephone, card, account, identity;
+   - a house number with its street, for common street words; or an e-mail address.
+
+   Of the model's own earlier replies it checks the same figures, numbers and street addresses, eight words in a row and e-mail
+   addresses. Figures on a line that links to a web page and cites no record are public. Anything the person wrote themselves in this
+   conversation is allowed. **Pictures cannot be read**, so when the request holds one, a telling figure that is in neither the
+   person's words nor a finding is held back. A held task is never sent to a searcher. The lead is told why, and the person can
+   put the task in their own next message with one button, change it and send it.
 5. **Everything is shown.** Each task appears while it runs with its state and latest query. All tasks, held ones
    included, and all queries are listed with the reply and saved with it, also shown when a reply is stopped.
 6. **What the approval covers.** The preview shows the lead's first request exactly, and the token binds it with the
-   searchers' whole profile, the number of rounds and tasks, and the version of this contract. The tasks and the findings
+   searchers' whole profile, the number of rounds and tasks, the version of this contract and a hash of the lead's and searchers' instructions. A reply still running at midnight goes on. The tasks and the findings
    do not exist yet at that moment, so they cannot be previewed; the review says that search tasks and the same payload with
    the findings may follow. A conversation approval covers this only if the approved review showed it.
 7. **Findings are untrusted.** They travel as JSON strings after the message. An address in the reply becomes a link only
    if a search returned it (ADR-0025 decision 6). A hostile page can steer a searcher, which holds nothing private.
 8. **Limits:** 12 searches a searcher (10 on the Claude API), 15 minutes a searcher, 14,000 characters of findings a task. One failed
-   searcher is reported to the lead; if all fail, the reply ends with the provider's reason. Stopping the reply stops
+   searcher is reported to the lead; if no search of the whole reply succeeds, the reply ends with the provider's reason. Stopping the reply stops
    every searcher.
 
 ## What this does not prevent
 
-- **A private detail in other words, or a single name.** The guard finds copies, not meaning. The lead is told to leave such
+- **A private detail in other words, a name, a phrase of fewer than five words (such as a diagnosis), a date in words, a figure of
+  one to three digits without a currency, or words copied from a picture.** The guard finds copies, not meaning. The lead is told to leave such
   details out, and that is an instruction, not a control. The remaining path from private context to the web is the text of
   at most nine short tasks, all visible afterwards.
 - **A hostile file, or a page in the first round's findings, steering the lead** into such a task. The same guard applies.
@@ -55,7 +65,8 @@ queries, and only an instruction kept private details out of them. It also searc
   subscription this uses the plan's limits faster. On an API key it costs money.
 - The lead sees findings, not the pages. Something a searcher leaves out is lost, which is why it may ask once more.
 - On the Claude subscription each searcher is a separate Claude Code process on this computer.
-- Reported token counts are the sum of all calls.
+- Reported token counts add up the calls that reported them. A failed searcher's use is not in them.
+- Copies of ordinary things are held back too, such as the four-digit model number on a private quote. The button exists for that.
 
 ## Alternatives considered
 

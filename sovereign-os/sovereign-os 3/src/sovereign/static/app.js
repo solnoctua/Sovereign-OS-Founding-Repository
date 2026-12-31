@@ -503,8 +503,14 @@ function researchView(tasks){
     li.append(el("p","",t.state==="held"?`Not searched, because ${t.reason}.`:t.state==="searching"&&t.queries.length?t.queries.at(-1):t.task));box.append(li)}
   return box;
 }
-const taskLines=turn=>(turn.research||[]).flatMap(t=>[t.state==="held"?`Held back, because ${t.reason}: ${t.task}`:`Task: ${t.task}`,...(t.queries||[])]);
-const isQuery=q=>!/^(Task: |Held back, because )/.test(q);
+const taskLines=turn=>(turn.research||[]).flatMap(t=>[t.state==="held"?`Held back, because ${t.reason}: ${t.task}`:`Task${t.state==="done"?"":t.state==="waiting"?" (not started)":" (did not finish)"}: ${t.task}`,...(t.queries||[])]);
+const isQuery=q=>!/^(Task: |Task \(|Held back, because |Not listed: )/.test(q);     // research.KINDS
+// A task held back leaves only when the person writes it: this puts its words in the message box, to edit and send.
+function heldLine(q){
+  const line=el("p","web-query web-task",q),task=q.startsWith("Held back, because ")&&!q.endsWith("\u2026")&&q.slice(q.indexOf(": ")+2);
+  if(task){const b=button("Search this anyway",()=>{const box=$("message");box.value=[box.value.trim(),`Search the web for this: ${task}`].filter(Boolean).join("\n\n");autosize();box.focus()});b.classList.add("held-allow");b.title="Puts the task in your message, so that you can change it before you send it.";line.append(" ",b)}
+  return line;
+}
 function sourcesView(web){
   const box=el("div","web-sources");
   if(web.sources.length){
@@ -512,7 +518,7 @@ function sourcesView(web){
     const list=el("ol");for(const p of web.sources){const li=el("li");li.append(pageLink(p.url,p.title),el("small","",pageHost(p.url)));list.append(li)}
     box.append(list);
   }
-  if(web.queries.length){const d=el("details","items");d.append(el("summary","",`Searched the web (${web.queries.filter(isQuery).length})`));for(const q of web.queries)d.append(el("p",isQuery(q)?"web-query":"web-query web-task",q));box.append(d)}
+  if(web.queries.length){const d=el("details","items");d.append(el("summary","",web.queries.some(isQuery)?`Searched the web (${web.queries.filter(isQuery).length})`:"Research tasks"));for(const q of web.queries)d.append(isQuery(q)?el("p","web-query",q):heldLine(q));if(web.queries.some(q=>q.startsWith("Held back, ")))d.open=true;box.append(d)}
   return box;
 }
 // Remove one exchange (your message and its reply) and keep the rest of the conversation. It leaves future context
@@ -757,7 +763,7 @@ function reviewCard(chat,turn){
     if(quoted.length)parts.push(`passages from ${quoted.length} earlier exchange${s(quoted.length)} in your other conversations`);
     card.append(el("p","review-summary",`Leaves this device: ${listJoin(parts)}.`));
     const exposed=[plan.included.length&&"your memory",quoted.length&&"your other conversations",files.length&&"your files",conv.sent_messages&&"earlier messages here"].filter(Boolean);
-    if(turn.web)card.append(el("p","warn web-warning",`The web is searched if this message needs it. ${provider} writes short search tasks, and each goes to a separate ${provider} searcher that sees only its task, not ${exposed.length?listJoin(exposed).replace(/ and ([^,]*)$/," or $1"):"your memory, files or conversations"}. Copied text and figures from private material are held back, but VELA cannot recognise a private detail put into other words, or a name. Every task and query is listed with the reply.`));
+    if(turn.web)card.append(el("p","warn web-warning",`The web is searched if this message needs it. ${provider} writes short search tasks, and each goes to a separate ${provider} searcher that sees only its task, not ${exposed.length?listJoin(exposed).replace(/ and ([^,]*)$/," or $1"):"your memory, files or conversations"}. A task that copies a sentence, an amount, a long number or an address from private material is held back. VELA cannot recognise a private detail put into other words, a name or a short phrase${pictures?", or words copied from a picture":""}. Every task and query is listed with the reply.`));
     if(partial.length)card.append(el("p","micro",`Only part of ${partial.length===1?`"${partial[0].name}"`:`${partial.length} files`} fits: the opening and the passages closest to your message are sent, and the model is told so.`));
     if(unseen.length)card.append(el("p","micro",pictures?`Some pages of ${listJoin(unseen.map(f=>`"${f.name}"`))} are sent as text only: their formulas and figures may be lost, and the model is told so.`:`${provider} receives the text of ${listJoin(unseen.map(f=>`"${f.name}"`))} but not the pages as pictures, so formulas and figures may be lost. Claude and ChatGPT can see them.`));
     if(writers.length)card.append(el("p","warn",`The earlier passages include replies written by ${listJoin(writers.map(providerName))}: approving sends them to ${provider}.`));

@@ -237,7 +237,7 @@ def resolve_profile(provider: str, model: str | None = None, stream: bool = Fals
             "credential_sha256": credential_fingerprint(provider),
             "history": provider != "kimi" or selected is None,
             "options": registry.options(provider, selected, options, metadata), "visuals": visuals, "web": web, **({"today": date.today().isoformat()} if web or research else {}),
-            **({"research": {"version": researching.VERSION, "rounds": list(researching.ROUNDS), "parallel": researching.PARALLEL,
+            **({"research": {"version": researching.VERSION, "text_sha256": researching.TEXT_SHA256, "rounds": list(researching.ROUNDS), "parallel": researching.PARALLEL,
                              "searcher": resolve_profile(provider, selected, True, options, False, True)}} if research else {}), "registry_version": registry.VERSION,
             "configuration_sha256": hashlib.sha256(configuration.encode()).hexdigest()}
 
@@ -607,13 +607,18 @@ async def _stream_events(response, provider: str, trail=None):
     yield {"type": "done", "usage": usage, "finish_reason": reason, "complete": True, "reported_model":reported_model, "reported_upstream":reported_provider}
 
 
+def _undated(profile: dict) -> dict:
+    out = {k: v for k, v in profile.items() if k != "today"}
+    return {**out, "research": {**out["research"], "searcher": _undated(out["research"]["searcher"])}} if out.get("research") else out
+
+
 async def _execute(provider: str, messages: list[dict], profile: dict):
     # Compare immediately before egress, including allowlist/default changes. Never consult a new model silently.
     try:
         current = resolve_profile(provider, profile.get("model"), profile.get("stream", False), profile.get("options"), profile.get("visuals",False), profile.get("web",False), bool(profile.get("research")))
     except ValueError:
         raise ProviderError("configuration_changed") from None
-    if current != profile:
+    if _undated(current) != _undated(profile):          # an approved reply that is still running at midnight goes on
         raise ProviderError("configuration_changed")
     if profile["transport"] == subscription.TRANSPORT:
         if os.getenv(PROVIDERS[provider]["api_key"]) != "1" or not profile["model"]:
