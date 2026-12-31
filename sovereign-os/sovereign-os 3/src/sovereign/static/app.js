@@ -606,6 +606,7 @@ function reviewCard(chat,turn){
   }
   card.append(itemsDetails(`Memory and evidence to send (${plan.included.length})`,plan.included,plan.included.length>0&&plan.included.length<=3));
   if(plan.excluded.length)card.append(itemsDetails(`Considered but not used (${plan.excluded.length})`,plan.excluded,false));
+  if(plan.recall?.search==="words"&&plan.recall.scanned)card.append(el("p","micro","Earlier conversations were searched by their words only. The local model that finds related ideas is not installed or is still reading your saved conversations."));
   if(plan.recall?.matched){
     card.append(recallDetails(`Earlier conversations to send (${plan.recall.included.length})`,plan.recall.included,plan.recall.included.length>0&&plan.recall.included.length<=3));
     if(plan.recall.excluded.length)card.append(recallDetails(`Earlier conversations found but not sent (${plan.recall.excluded.length})`,plan.recall.excluded,false));
@@ -631,9 +632,11 @@ function recallNode(r){
   node.append(el("strong","recalled-title",r.title?titleOf(r.title):"Untitled conversation"));
   if(r.excerpt!==undefined){node.append(el("p","recalled-asked",`You asked: ${r.message}`),el("p","recalled-excerpt",r.excerpt))}
   else if(r.message)node.append(el("p","recalled-asked",`You asked: ${r.message}`));
+  if(RECALL_VIA[r.via])node.append(el("small","recalled-via",RECALL_VIA[r.via]+(r.via!=="meaning"&&r.matched_terms?.length?`: ${r.matched_terms.slice(0,8).join(", ")}`:"")));
   if(state.chats.some(c=>c.id===r.conversation_id))node.append(button("Open conversation ↗",()=>openConversation(r.conversation_id)));
   return node;
 }
+const RECALL_VIA={meaning:"Found because it is about something related",words:"Found by shared words",words_and_meaning:"Found by meaning and shared words"};
 const RECALL_REASON={sensitive_cloud:"used memory that may not leave this device",budget_exceeded:"left out by the size limit"};
 function recallDetails(title,items,open){
   const d=el("details","items");d.open=open;d.append(el("summary","",title));

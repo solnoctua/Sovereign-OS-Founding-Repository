@@ -6,6 +6,7 @@
 - Decision owner: founder. Founder directive of 2026-12-30, section 4: after researching a topic in one conversation,
   a new conversation with any model "should naturally understand our previous research"; "changing models should
   never mean starting the intellectual relationship again"; and the NVIDIA to SpaceX example is an early acceptance test.
+- Amended by: ADR-0022 (PROPOSED), which adds a local model and stored vectors, so items 2 and 3 describe v0.
 - Amends: ADR-0014 ("saved conversations are never a retrieval source") and ADR-0008 §3 ("retrieval reads only the
   vault"). It changes nothing in ADR-0003: conversation text still never becomes memory or authority.
 

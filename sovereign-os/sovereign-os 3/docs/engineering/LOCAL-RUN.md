@@ -14,6 +14,8 @@ python3.12 scripts/sovereign-dev.py stop
 
 `setup` installs the 22 runtime packages from `requirements-runtime.lock`, with exact versions and SHA-256 wheel hashes. The checked wheel set targets **CPython 3.12 on Apple Silicon macOS**; other platforms require independently checked wheel hashes. Setup needs package-registry connectivity. Start, status, stop and restart do not install dependencies. Setup may be rerun after stopping to repair the runtime. No provider request occurs during setup or readiness checks.
 
+`setup` then tries to add the optional local recall model (ADR-0022), about 110 MB in all, which lets a new conversation find earlier ones about related ideas when the wording differs. It needs macOS 14 or later. If it cannot be installed, setup says so and earlier conversations are found by their words only. In an environment you manage yourself, run `python -m pip install -e '.[recall]'` and `python scripts/recall_model.py`, then restart. The model is kept in `~/.sovereign/recall-model/`, runs on this computer and is never downloaded by the application.
+
 The default dedicated state directory is `~/Library/Application Support/Sovereign Development/`:
 
 - `runtime/`: the isolated Python environment.

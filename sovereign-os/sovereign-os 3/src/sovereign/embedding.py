@@ -20,7 +20,7 @@ DIMENSIONS = 384
 MAX_TOKENS = 256        # the length the model was trained for; longer text is chunked before it gets here
 FILES = {"model.onnx": "4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6",
          "vocab.txt": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"}
-ENV = "SOVEREIGN_RECALL_MODEL"
+ENV = "SOVEREIGN_RECALL_MODEL"      # another directory for the model files; set to nothing, it turns this off
 # What a stored vector was made with: the exact model file and how the text was cut. Vectors of any other version are
 # never compared with these; they are made again.
 INDEX_VERSION = f"{MODEL}:{FILES['model.onnx'][:12]}:{recall.CHUNKING}"
@@ -107,25 +107,32 @@ class Embedder:
         return out
 
 
+def directory() -> Path | None:
+    chosen = os.environ.get(ENV)
+    if chosen is None:
+        return Path.home() / ".sovereign" / "recall-model"
+    return Path(chosen).expanduser() if chosen else None
+
+
 _lock = threading.Lock()
 _loaded: dict[str, Embedder | None] = {}
 
 
-def load(directory: str | None = None) -> Embedder | None:
-    """The embedder for `directory` (default: the SOVEREIGN_RECALL_MODEL setting), loaded once per process, or None
-    when it is not installed, not the pinned model, or its runtime is missing."""
-    directory = directory or os.environ.get(ENV)
-    if not directory:
+def load() -> Embedder | None:
+    """The embedder, loaded once per process, or None when it is turned off, not installed, not the pinned model, or
+    its runtime is missing. A failed attempt is remembered: installing the model needs a restart."""
+    path = directory()
+    if path is None:
         return None
     with _lock:
-        if directory not in _loaded:
-            _loaded[directory] = _open(Path(directory))
-        return _loaded[directory]
+        if str(path) not in _loaded:
+            _loaded[str(path)] = _open(path)
+        return _loaded[str(path)]
 
 
-def _open(directory: Path) -> Embedder | None:
+def _open(path: Path) -> Embedder | None:
     try:
-        found = {name: (directory / name).read_bytes() for name in FILES}
+        found = {name: (path / name).read_bytes() for name in FILES}
         if any(hashlib.sha256(found[name]).hexdigest() != digest for name, digest in FILES.items()):
             return None
         return Embedder(found["model.onnx"], found["vocab.txt"].decode("utf-8"))
@@ -142,8 +149,8 @@ class RecallIndex:
     INLINE = 8      # exchanges embedded while the person waits; a longer backlog is worked off in the background
     BATCH = 2       # exchanges per step of the background work, so a waiting request is never held long
 
-    def __init__(self, vault, directory: str | None = None):
-        self._vault, self._directory = vault, directory
+    def __init__(self, vault):
+        self._vault = vault
         self._lock = threading.Lock()
         self._worker: threading.Thread | None = None
         self._start = threading.Lock()
@@ -159,7 +166,8 @@ class RecallIndex:
 
     def start(self) -> None:
         """Work off any backlog in the background: at startup, and after an exchange is saved."""
-        if not (self._directory or os.environ.get(ENV)):
+        path = directory()
+        if path is None or not path.is_dir():
             return
         with self._start:
             if self._worker is None or not self._worker.is_alive():
@@ -168,7 +176,7 @@ class RecallIndex:
 
     def _work(self) -> None:
         try:
-            embedder = load(self._directory)
+            embedder = load()
             while embedder is not None and self._add(embedder, self.BATCH):
                 pass
         except Exception:       # the vault is busy or refused: the next message or start tries again
@@ -177,7 +185,7 @@ class RecallIndex:
     def ready(self) -> bool:
         """True when every exchange recall could read has a vector. Finishes a short backlog now, so a conversation
         saved a moment ago is found; a long one continues in the background and recall uses words until it is done."""
-        embedder = load(self._directory)
+        embedder = load()
         if embedder is None:
             return False
         try:
@@ -192,7 +200,7 @@ class RecallIndex:
     def measure(self, message: str, turns: list[dict]) -> dict[str, tuple[float, ...]] | None:
         """For every turn, how close the message is to each of its chunks; None if any turn has no usable vector, so one
         request is always ranked by one rule."""
-        embedder = load(self._directory)
+        embedder = load()
         parts = recall.windows(message)
         if embedder is None or not parts or any(not t.get("vectors") for t in turns):
             return None

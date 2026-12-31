@@ -22,7 +22,7 @@ schema_version = 1
 updated = 2026-12-05
 
 [code_facts]
-schema_user_version = 6                       # store.SCHEMA_VERSION (ADR-0006; 6 = saved conversations, ADR-0014)
+schema_user_version = 8                       # store.SCHEMA_VERSION (ADR-0006; 6 = saved conversations, ADR-0014; 8 = recall vectors, ADR-0022)
 known_gaps = []                            # only GAP_PROBES integrity checks; not a security-gap inventory
 
 [code_facts.limits]                           # "module.NAME" or "module.OBJECT.field" under src/sovereign
@@ -127,6 +127,24 @@ license = "project"
 boundary = "Only the server writes turns, from the bundle it compiled. Triggers on tombstones and claim_tombstones remove the earliest dependent turn and its suffix, and the manual title. Not encrypted at rest; unauthenticated local clients can read and delete it, as with the vault."
 exit_test = "drop the three tables and triggers and set user_version 5; records and claims are untouched (ADR-0014 rollback)"
 documentation = "docs/adr/0014-saved-conversations.md; docs/adr/0008-conversation-threads.md"
+
+[[system]]
+id = "recall-by-meaning"
+role = "Local embedding model that lets conversation recall find related ideas; stores one row of vectors per saved model reply"
+status = "implemented"
+trust_class = "restricted"
+canonical_write = false
+personal_data = "content (vectors derived from saved messages and replies; no text)"
+credentials = "none"
+egress = "none"
+persistent_state = "same vault file: table conversation_turn_vectors (schema 8; derived, rebuildable, never in exports). Model files in ~/.sovereign/recall-model hold no personal data"
+upstream = "all-MiniLM-L6-v2 (Apache-2.0) run by ONNX Runtime (MIT); native: src/sovereign/embedding.py, src/sovereign/recall.py"
+code = ["src/sovereign/embedding.py", "src/sovereign/recall.py"]
+version_or_commit = "schema 8, sovereign.recall.v1 (ADR-0022, PROPOSED)"
+license = "project"
+boundary = "Runs in the application process and opens no connection; only scripts/recall_model.py downloads the model, checked against pinned hashes. A trigger removes the vectors with their exchange. Without the model, recall is by words and says so."
+exit_test = "set SOVEREIGN_RECALL_MODEL to nothing, or drop the trigger and table (ADR-0022 reversal)"
+documentation = "docs/adr/0022-recall-by-meaning.md; docs/adr/0015-conversation-recall.md"
 
 [[system]]
 id = "model-provider-adapter"

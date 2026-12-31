@@ -91,6 +91,13 @@ The original fixed unrelated-write control may collide with external IDs/content
 
 Acceptance checks: default artifacts byte-identical; mixed/all-no-source/zero-included metrics; invalid oracle rejection; input snapshot/hash and supplied-query report binding; empty alias map; unrelated-control collisions; no-overwrite/output-symlink/Git checks; read-only `--check`; no provider call. Focused command: `pytest -q tests/test_retrieval_evaluation.py tests/test_retrieval_external.py`, plus `python -m evaluation.retrieval --check`, compileall and `git diff --check`. Existing policy/authority tests continue to apply. No production ranking candidate is adopted, no onboarding package is ingested and no held-out evaluation result is claimed here.
 
+## Conversation recall slice (2026-12-31, ADR-0022)
+
+`python -m evaluation.retrieval.conversations` scores recall of saved conversations, by words and by words and meaning,
+with the production rule. It lives in `evaluation/retrieval/conversations/`, needs the local model
+(`scripts/recall_model.py`) and changes no result above. Sets, blind protocol and results are in
+[ADR-0022](../adr/0022-recall-by-meaning.md).
+
 ## D0 evaluation slice (2026-12-05 candidate; oracle PENDING INDEPENDENT ORACLE REVIEW)
 
 ROADMAP §H slice **D0**: corpus groups for cross-project, framework, revision, contradiction, stale fact, jargon, no-answer and archive episodes. **Evaluation only.** No production retrieval, Context Compiler, policy, `policy_version`, storage or disclosure change; nothing under `src/` changes. Motivation: the WP-4 first-use trial (draft PR #12) recalled 9/9 for the owner's own vocabulary and 1/6 for paraphrases, and PR #27/#28 asked for these groups before any candidate run.
