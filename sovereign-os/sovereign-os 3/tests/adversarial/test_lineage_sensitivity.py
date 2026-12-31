@@ -950,6 +950,52 @@ def test_a_link_that_cannot_be_followed_restricts(vault, damage):
         assert restricted(vault)["b2"]
 
 
+@pytest.mark.parametrize("entry", ['{"id": ["x"], "type": "recall"}', '{"id": {}, "type": "recall"}', '{"id": 5, "type": "source"}',
+                                   '{"id": "\\ud800", "type": "recall"}', '{"id": "x", "type": []}', '{"type": "recall"}', "7"])
+def test_a_malformed_entry_restricts_its_exchange_and_breaks_nothing_else(client, vault, entry):
+    """F-11: an id that was not text made every recall and Forget raise."""
+    a, b = note(client), note(client)
+    turn(vault, "one", "a1", [("source", a["id"])])
+    turn(vault, "two", "b1", [("source", b["id"])])
+    with raw(vault) as db:
+        db.execute("UPDATE conversation_turns SET items=? WHERE id='a1'", (f"[{entry}]",))
+    assert restricted(vault) == {"a1": True, "b1": False}
+    assert [t["id"] for t in client.get("/api/conversations/one").json()["turns"]] == ["a1"]
+    assert vault.forget_preview(b["id"])["exchange_ids"] == ["b1"]
+    turn(vault, "three", "c1", recalled=[{"turn_id": "a1", "label": "C1"}])
+    assert vault.delete_turn("one", "a1") and restricted(vault) == {"b1": False, "c1": True}
+    assert vault.forget_preview(a["id"])["exchange_ids"] == ["c1"]
+    vault.delete(a["id"])
+    assert restricted(vault) == {"b1": False}
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_a_quotation_with_too_many_links_to_hand_on_keeps_its_rules(client, vault, lost):
+    """F-10: deleting a long conversation left one unknown name: restricted for good, and out of Forget's reach."""
+    a, own = note(client), note(client)
+    ids = [f"{n:08d}-0000-4000-8000-000000000000" for n in range(360)]
+    for n, tid in enumerate(ids):
+        turn(vault, f"s{n % 40}", tid, [("source", a["id"])] if n == 0 else ())
+    for n in range(60):
+        turn(vault, "long", f"l{n}", recalled=[{"turn_id": t, "label": "C1"} for t in ids[n * 6:n * 6 + 6]])
+    turn(vault, "keep", "k1")
+    turn(vault, "quoting", "q1", [("source", own["id"])], recalled=[{"turn_id": "l59", "label": "C1"}, {"turn_id": "k1", "label": "C2"}])
+    turn(vault, "quoting", "q2")
+    if lost:
+        with raw(vault) as db:      # something behind them could not be followed before either
+            db.execute("UPDATE conversation_turns SET items='[' WHERE id=?", (ids[200],))
+    vault.delete_conversation("long")
+    assert {t["restricted"] for t in vault.recall_turns(None, 999, refs=False) if t["id"] in ("q1", "q2")} == {lost}
+    shown = client.get("/api/conversations/quoting").json()["turns"][0]
+    assert [i["id"] for i in shown["included"]] == [own["id"]] and [r["turn_id"] for r in shown["recalled"]] == ["k1"]
+    if not lost:
+        vault.restore_trusted(vault.export())
+    plan = vault.forget_preview(a["id"])
+    assert {"q1", "q2"} <= set(plan["exchange_ids"])
+    vault.delete(a["id"], plan["impact_token"])
+    assert client.get("/api/conversations/quoting").json()["turns"] == []
+
+
 @pytest.mark.parametrize("kind", ["record", "claim"])
 @pytest.mark.parametrize("how", ["forget", "restore"])
 def test_forget_removes_everything_that_rests_on_the_item_and_nothing_else(client, vault, kind, how):

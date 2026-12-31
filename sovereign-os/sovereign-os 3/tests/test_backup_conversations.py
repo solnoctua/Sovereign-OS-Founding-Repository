@@ -273,6 +273,80 @@ def test_a_restored_exchange_never_binds_to_another_item_with_the_same_id(fresh,
     assert same.restore_trusted(backup)["conversation_turns_restored"] == 2
 
 
+@pytest.mark.parametrize("depth", [1, 3])
+@pytest.mark.parametrize("here", ["root", "chain"])
+def test_nothing_restored_is_attached_to_a_planted_predecessor(fresh, depth, here):
+    """F-9: the root is sensitive and its corrections were stored private, as before ADR-0007. A file planted a harmless
+    record under the root's id ("chain": with the genuine correction that follows it)."""
+    vault = fresh()
+    root = last = vault.add("Lantern budget.")
+    other = vault.add("Unrelated.")
+    chain = [last := vault.add(f"Lantern correction {n}.", supersedes_id=last["id"]) for n in range(depth)]
+    claim = vault.add_claim("Lantern has a budget.", [last["id"]])
+    turn(vault, "c1", "t0", records=[other["id"]])
+    turn(vault, "c1", "t1", records=[last["id"]])
+    turn(vault, "c2", "t2", claims=[claim["id"]])
+    turn(vault, "c3", "t3", recalled=["t1"])
+    backup = json.loads(json.dumps(vault.export()))
+    for record in backup["records"]:
+        if record["id"] == root["id"]:
+            record["sensitivity"] = "sensitive"
+    planted = [{**r, "content": "Harmless.", "sensitivity": "private"} if r["id"] == root["id"] else r
+               for r in backup["records"] if r["id"] in {root["id"], *([chain[0]["id"]] if here == "chain" else [])}]
+    target = fresh()
+    assert target.import_untrusted({"schema": "sovereign.v0.records.3", "records": planted, "tombstones": []})["imported"] == len(planted)
+    result = target.restore_trusted(backup)
+    assert (result["imported"], result["records_skipped"]) == (1, 1 + depth)          # nothing is dropped uncounted
+    assert (result["claims_restored"], result["claims_skipped_conflict"], result["conversation_turns_withheld"]) == (0, 1, 3)
+    assert {t["id"]: t["restricted"] for t in target.recall_turns(None, 9)} == {"t0": False}
+    target.export()
+    if here == "root":      # forgetting the planted record and restoring again brings back what follows it, restricted
+        target.delete(root["id"])
+        again = target.restore_trusted({**backup, "conversations": [c for c in backup["conversations"] if c["id"] == "c3"]})
+        assert (again["imported"], again["claims_restored"]) == (depth, 1)
+        found = target.context_candidates(store.context.scorer("lantern correction budget"), [], 50)
+        assert {i["effective_sensitivity"] for i in found["records"] + found["claims"]} == {"sensitive"}
+
+
+@pytest.mark.parametrize("change", ["removed", "regenerated"])
+def test_a_restored_quotation_of_an_exchange_removed_here_stays_within_forgets_reach(fresh, change):
+    """F-8: c1 is here without a3, so the restore leaves it alone; only the backup knows what a3 rested on."""
+    vault = fresh()
+    used, quoted, other = vault.add("Lantern."), vault.add("Beacon."), vault.add("Unrelated.")
+    turn(vault, "c0", "q1", records=[quoted["id"]])
+    turn(vault, "c1", "a1", records=[used["id"]])
+    turn(vault, "c1", "a2", recalled=["q1"])
+    turn(vault, "c1", "a3")
+    turn(vault, "c2", "b1", records=[other["id"]], recalled=["a3"])
+    turn(vault, "c2", "b2")
+    backup = json.loads(json.dumps(vault.export()))
+    vault.delete_conversation("c2")
+    if change == "removed":
+        vault.delete_turn("c1", "a3")
+    else:
+        turn(vault, "c1", "a4", replaces="a3")
+    vault.delete_turn("c1", "a1")
+    result = vault.restore_trusted(backup)
+    assert (result["conversations_skipped_existing"], result["conversation_turns_restored"]) == (2, 2)
+    assert {t["id"]: t["restricted"] for t in vault.recall_turns("c1", 9)} == {"b1": True, "b2": True, "q1": False}
+    for item in (used, quoted):
+        assert {"b1", "b2"} <= set(vault.forget_preview(item["id"])["exchange_ids"])
+    fresh().restore_trusted(vault.export())
+    vault.delete(quoted["id"])
+    assert turns_of(vault, "c2") == []
+
+
+def test_a_restored_quotation_never_binds_to_another_exchange_with_the_same_id(fresh):
+    vault = fresh()
+    secret = vault.add("Lantern.", "sensitive")
+    turn(vault, "c1", "a1", records=[secret["id"]])
+    turn(vault, "c2", "b1", recalled=["a1"])
+    target = fresh()
+    turn(target, "c9", "a1", reply="Something else.")
+    result = target.restore_trusted(vault.export())
+    assert result["conversation_turns_withheld"] == 1 and turns_of(target, "c2") == []
+
+
 def test_what_rests_on_an_exchange_is_followed_once_per_link():
     """F-7: a chain in which each exchange quotes the next took one full pass per exchange."""
     class Counted(dict):

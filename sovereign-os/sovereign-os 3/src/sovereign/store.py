@@ -344,6 +344,7 @@ SCHEMA5_ADDITIONS = f"""
 # was cleared. They see direct references only. Forget, claim deletion and a trusted restore first delete everything that
 # rests on the item, quotations included (`Vault._forget_exchanges`); a tombstone written by raw SQL does not.
 MAX_MESSAGE, MAX_REPLY, MAX_TITLE, MAX_ITEMS = 16_000, 400_000, 120, 20_000
+LINK_LOST = "(link not recorded)"   # a `recall` entry that names no exchange: no id the API accepts holds these characters
 HISTORY_MATCH = 1_000   # leading characters that identify a reply too long to be sent back whole as history
 
 
@@ -744,12 +745,35 @@ def _parse_conversations(payload: dict) -> list[dict]:
     return parsed
 
 
+def _stored_items(text: str) -> list[dict] | None:
+    """A turn's stored `items`, or None if any entry cannot be read (only a raw write can store one)."""
+    try:
+        items = json.loads(text)
+        for item in items:
+            item["id"].encode()     # text that SQLite can hold: AttributeError or UnicodeEncodeError if not
+            if not isinstance(item["type"], str):
+                return None
+        return list(items)
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return None
+
+
 def _recall_links(items: str) -> list[str] | None:
     """The saved exchanges a turn quotes or otherwise rests on, from its stored `items`; None if they cannot be read."""
-    try:
-        return [item["id"] for item in json.loads(items) if item["type"] == "recall"]
-    except (ValueError, TypeError, KeyError, RecursionError):
-        return None
+    entries = _stored_items(items)
+    return None if entries is None else [item["id"] for item in entries if item["type"] == "recall"]
+
+
+def _walk(start, links: Mapping[str, list[str]]) -> set[str]:
+    """`start` and everything `links` leads to from it. Visits each link once, so it is linear and a cycle ends."""
+    found = set(start)
+    queue = list(found)
+    while queue:
+        for name in links.get(queue.pop(), ()):
+            if name not in found:
+                found.add(name)
+                queue.append(name)
+    return found
 
 
 class _Lineage:
@@ -758,8 +782,7 @@ class _Lineage:
     order. For disclosure, local turns are in no exchange's past: their answer is a fixed sentence and never becomes
     history. For `forget`, every turn rests on the one before it, local or not (the suffix rule of ADR-0008 §6.2).
 
-    `reach` is the one definition of "rests on, however indirectly": recall, history, Forget and restore all use it. It
-    visits each link once, so it is linear and a cycle ends."""
+    `reach` is the one definition of "rests on, however indirectly": recall, history, Forget and restore all use it."""
 
     def __init__(self, turns, forget: bool = False):
         turns = [tuple(t) for t in turns]
@@ -781,25 +804,40 @@ class _Lineage:
 
     def reach(self, start) -> set[str]:
         """`start` and every exchange that rests on one of them."""
-        found = set(start)
-        queue = list(found)
-        while queue:
-            for turn_id in self.dependents.get(queue.pop(), ()):
-                if turn_id not in found:
-                    found.add(turn_id)
-                    queue.append(turn_id)
+        return _walk(start, self.dependents)
+
+    def sources(self) -> dict[str, list[str]]:
+        """The same links the other way: for each exchange, those it rests on directly."""
+        found: dict[str, list[str]] = {}
+        for source, dependents in self.dependents.items():
+            for turn_id in dependents:
+                found.setdefault(turn_id, []).append(source)
         return found
 
 
 def _bound_elsewhere(db: sqlite3.Connection, records: list[dict], claims: list[dict]) -> set[tuple[str, str]]:
-    """The backup's items that this vault holds under the same id but with another identity (F-4): a different record
-    fingerprint, or a claim with other text, evidence or predecessor, or whose evidence set the backup did not confirm."""
-    differ = set()
+    """The backup's items that would rest here on something the backup does not mean (F-4, F-9). Read before anything of
+    the backup is added:
+    - an item this vault holds under the same id with another identity: a different record fingerprint, or a claim with
+      other text, evidence or predecessor, or whose evidence set the backup did not confirm;
+    - everything that follows or cites one of these, however indirectly.
+
+    An item that names one the backup does not list is not covered: the backup says nothing about that one's identity."""
+    differ: set[tuple[str, str]] = set()
+    dependents: dict[tuple[str, str], list[tuple[str, str]]] = {}
     for record in records:
+        item = ("record", record["id"])
         row = db.execute("SELECT * FROM records WHERE id=?", (record["id"],)).fetchone()
         if row is not None and evidence_hash(row) != evidence_hash(record):
-            differ.add(("record", record["id"]))
+            differ.add(item)
+        if record["supersedes_id"] is not None:
+            dependents.setdefault(("record", record["supersedes_id"]), []).append(item)
     for claim in claims:
+        item = ("claim", claim["id"])
+        for source in claim["source_hashes"]:
+            dependents.setdefault(("record", source), []).append(item)
+        if claim["supersedes_id"] is not None:
+            dependents.setdefault(("claim", claim["supersedes_id"]), []).append(item)
         row = db.execute("SELECT text, supersedes_id FROM claims WHERE id=?", (claim["id"],)).fetchone()
         if row is None:
             continue
@@ -808,28 +846,40 @@ def _bound_elsewhere(db: sqlite3.Connection, records: list[dict], claims: list[d
         if ((row["text"], row["supersedes_id"], links) != (claim["text"], claim["supersedes_id"], dict(claim["source_hashes"]))
                 or (claim["evidence_set"] is None
                     and Vault._exists(db, "SELECT 1 FROM claim_evidence_sets WHERE claim_id=?", claim["id"]))):
-            differ.add(("claim", claim["id"]))
-    return differ
+            differ.add(item)
+    return _walk(differ, dependents)
 
 
-def _merge_conversations(db: sqlite3.Connection, conversations: list[dict], records: list[dict], claims: list[dict]) -> dict:
+def _merge_conversations(db: sqlite3.Connection, conversations: list[dict], elsewhere: set[tuple[str, str]]) -> dict:
     """Add a backup's conversations after its records, claims and tombstones were merged, in the same transaction.
 
     - Local state wins: a conversation already here (or sharing a turn id with one) is left as it is, never merged.
     - Tombstones dominate: a turn that uses an item this vault does not hold now (forgotten here or in the backup, not
-      restored, or here with another identity under the same id) stays out with everything that rests on it, and with the
-      manual title, counted in `cleared`: what Forget would have left.
+      restored, or `elsewhere`: resting here on another item than in the backup) stays out with everything that rests on
+      it, and with the manual title, counted in `cleared`: what Forget would have left. So does a turn that quotes one
+      whose id belongs to another exchange here.
+    - A restored turn can quote one that is in the backup but not here, because its conversation is here without it. The
+      link leads nowhere, so the turn is restricted; it takes over the references of everything behind that link, so a
+      later Forget still reaches it (F-8).
     """
     turns_in = [(turn["id"], conv["id"], turn["kind"], turn["items"]) for conv in conversations for turn in conv["turns"]]
-    existing = {t[0] for t in turns_in if Vault._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", t[0])}
+    lineage = _Lineage(turns_in, forget=True)
+    refs_of, existing, replaced = {}, set(), set()
+    for turn in (turn for conv in conversations for turn in conv["turns"]):
+        refs_of[turn["id"]] = turn["refs"]
+        row = db.execute("SELECT message, reply FROM conversation_turns WHERE id=?", (turn["id"],)).fetchone()
+        if row is not None:
+            existing.add(turn["id"])
+            if tuple(row) != (turn["message"], turn["reply"]):
+                replaced.add(turn["id"])
     live = {("record", r[0]) for r in db.execute("SELECT id FROM records")}
     live |= {("claim", r[0]) for r in db.execute("SELECT id FROM claims")}
-    if conversations:
-        live -= _bound_elsewhere(db, records, claims)
-    withheld_ids = _Lineage(turns_in, forget=True).reach(
-        turn["id"] for conv in conversations for turn in conv["turns"] if not turn["refs"] <= live)
+    live -= elsewhere
+    withheld_ids = lineage.reach({t for t, refs in refs_of.items() if not refs <= live}
+                                 | {t for source in replaced for t in lineage.dependents.get(source, ())})
     counts = dict.fromkeys(("conversations_restored", "conversation_turns_restored", "conversations_skipped_existing",
                             "conversation_turns_withheld"), 0)
+    restored: list[dict] = []
     insert_turn = (f"INSERT INTO conversation_turns(conversation_id, {', '.join(TURN_COLUMNS)}) "
                    f"VALUES ({', '.join('?' * (len(TURN_COLUMNS) + 1))})")
     for conv in conversations:
@@ -847,9 +897,19 @@ def _merge_conversations(db: sqlite3.Connection, conversations: list[dict], reco
             db.execute(insert_turn, (conv["id"], *(turn[k] for k in TURN_COLUMNS)))
             db.executemany("INSERT INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
                            [(turn["id"], *ref) for ref in sorted(turn["refs"])])
+        restored += turns[:kept]
         counts["conversations_restored"] += 1
         counts["conversation_turns_restored"] += kept
         counts["conversation_turns_withheld"] += withheld
+    absent = lineage.ids - existing - {turn["id"] for turn in restored}
+    behind: dict[str, set] = {}
+    sources = lineage.sources() if absent else {}
+    for turn in restored if absent else ():
+        for name in absent.intersection(_recall_links(turn["items"]) or ()):
+            if name not in behind:
+                behind[name] = set().union(*(refs_of[t] for t in _walk([name], sources) if t in refs_of))
+            db.executemany("INSERT OR IGNORE INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
+                           [(turn["id"], *ref) for ref in sorted(behind[name])])
     return counts
 
 
@@ -1618,14 +1678,9 @@ class Vault:
             restricted = self._restricted(db, lineage_limit) if rows else set()
             found = [{**dict(row), "restricted": row["id"] in restricted} for row in rows]
             if refs and found:
-                lineage = self._lineage(db)
-                behind: dict[str, list[str]] = {}
-                for source, dependents in lineage.dependents.items():
-                    for turn_id in dependents:
-                        behind.setdefault(turn_id, []).append(source)
-                lineage.dependents = behind       # the same walk, backwards
+                sources = self._lineage(db).sources()
                 for row in found:
-                    row["refs"] = sorted({ref for turn_id in lineage.reach([row["id"]]) for ref in self._turn_refs(db, turn_id)})
+                    row["refs"] = sorted({ref for turn_id in _walk([row["id"]], sources) for ref in self._turn_refs(db, turn_id)})
             return found
 
     def exchange_refs(self, turn_ids: list[str]) -> dict[str, list[str]]:
@@ -1672,7 +1727,7 @@ class Vault:
                 return None
             turns, sensitivity = [], self._effective(db)
             for t in db.execute("SELECT * FROM conversation_turns WHERE conversation_id=? ORDER BY seq", (conversation_id,)):
-                stored = json.loads(t["items"])
+                stored = _stored_items(t["items"]) or []
                 items = [h for h in (self._hydrate(db, i, sensitivity) for i in stored if i["type"] != "recall") if h is not None]
                 # An entry without a label was handed on when an exchange was deleted (`_remove_turns`): never quoted here.
                 recalled = [h for h in (self._recalled(db, i) for i in stored if i["type"] == "recall" and i.get("label"))
@@ -1704,7 +1759,8 @@ class Vault:
         up to the next cloud one, or, for a local exchange, only the next, which is as far as Forget needs. What was
         cloud-eligible stays so while everything behind it is (ADR-0015, decision 7). One exception fails closed: when a
         local exchange used a sensitive item, removing it restricts a cloud exchange directly after it, and removing that
-        one restricts what quotes it."""
+        one restricts what quotes it. The same can follow when the links handed on do not fit `MAX_ITEMS`: the exchange
+        then takes the references of everything behind them instead (F-10), local exchanges included."""
         turns = db.execute("SELECT id, conversation_id, kind, items FROM conversation_turns ORDER BY conversation_id, seq").fetchall()
         own = [t for t in turns if t["conversation_id"] == conversation_id]
         links = {t["id"]: _recall_links(t["items"]) for t in turns}
@@ -1741,12 +1797,25 @@ class Vault:
             db.executemany("INSERT OR IGNORE INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
                            [(turn_id, *ref) for ref in sorted(gained[turn_id])])
         items = {t["id"]: t["items"] for t in turns}
+        lineage = None
         for turn_id in relinked - gone:
             quoted = [e for e in json.loads(items[turn_id]) if e["type"] != "recall" or e["id"] in links[turn_id]]
             named = {e["id"] for e in quoted if e["type"] == "recall"}
-            missing = [{"id": min(gone), "type": "recall"}]     # if there is no room: it names one that is gone
             text = json.dumps(quoted + [{"id": i, "type": "recall"} for i in links[turn_id] if i not in named])
-            text = text if len(text) <= MAX_ITEMS else json.dumps(missing)
+            if len(text) > MAX_ITEMS:
+                # No room for the names. The references of everything behind them say the same to Forget and to the
+                # disclosure rule, unless something behind them cannot be followed: then one name that is no exchange's.
+                if lineage is None:
+                    lineage = _Lineage(((t["id"], t["conversation_id"], t["kind"], json.dumps(
+                        [{"id": i, "type": "recall"} for i in links[t["id"]]]) if links[t["id"]] is not None else "")
+                        for t in turns if t["id"] not in gone), forget=True)
+                    sources = lineage.sources()
+                behind = _walk(links[turn_id], sources)
+                db.executemany("INSERT OR IGNORE INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
+                               [(turn_id, *ref) for ref in sorted(set().union(*(self._refs(db, t) for t in behind)))])
+                lost = [] if lineage.ids >= behind and not lineage.broken & behind else [{"id": LINK_LOST, "type": "recall"}]
+                shown = [e for e in quoted if e["type"] != "recall" or e.get("label")]
+                text = next(t for t in (json.dumps(shown + lost), json.dumps(lost)) if len(t) <= MAX_ITEMS)
             db.execute("UPDATE conversation_turns SET items=? WHERE id=?", (text, turn_id))
         return sum(db.execute("DELETE FROM conversation_turns WHERE id=? AND conversation_id=?", (turn_id, conversation_id)).rowcount
                    for turn_id in gone)
@@ -2052,6 +2121,12 @@ class Vault:
             inserted.add(record["id"])
         return len(inserted), skipped
 
+    def _contradicted(self, db, claim: dict) -> bool:
+        """Whether a record here differs from the version this backup claim pins. Such a claim can be restored even when
+        what it rests on is another item here: the mismatch shows, takes its authority and keeps it on this device."""
+        rows = (db.execute("SELECT * FROM records WHERE id=?", (source,)).fetchone() for source in claim["source_hashes"])
+        return any(row is not None and evidence_hash(row) != claim["source_hashes"][row["id"]] for row in rows)
+
     def import_untrusted(self, payload: dict) -> dict:
         """Ordinary import: the file is external, untrusted content.
 
@@ -2111,7 +2186,8 @@ class Vault:
         merged predecessors-first; claim histories are validated and replayed through the
         storage lifecycle triggers, so prior authority is preserved but no illegal history can
         be written. Local state is never overwritten and the support of claims already in the
-        vault is never raised. Integrity of the backup file itself (signing) is not verified in V0.
+        vault is never raised. An item whose predecessor or evidence is another one here than in the backup is not
+        restored, nor is what follows it (`_bound_elsewhere`, `_contradicted`); it is counted as skipped. Integrity of the backup file itself (signing) is not verified in V0.
 
         Saved conversations already here are kept, except the turns the backup's deletions reach (the Forget
         triggers); a format 4 backup then adds its own (`_merge_conversations`, ADR-0020, PROPOSED).
@@ -2130,7 +2206,9 @@ class Vault:
             db.executemany("INSERT INTO tombstones(id,deleted_at) VALUES (?,?)", [(t["id"], t["deleted_at"]) for t in tombs])
             db.executemany("INSERT INTO claim_tombstones(id,deleted_at) VALUES (?,?)", [(t["id"], t["deleted_at"]) for t in claim_tombs])
             forgotten = live_before - db.execute("SELECT count(*) FROM claims").fetchone()[0]
-            imported, skipped_records = self._insert_records(db, records, set(), allow_correction=True)
+            elsewhere = _bound_elsewhere(db, records, claims)
+            imported, skipped_records = self._insert_records(db, records, {i for kind, i in elsewhere if kind == "record"},
+                                                             allow_correction=True)
             for claim in claims:
                 cid, predecessor = claim["id"], claim["supersedes_id"]
                 if self._exists(db, "SELECT 1 FROM claim_tombstones WHERE id=?", cid):
@@ -2143,7 +2221,8 @@ class Vault:
                     forgotten += 1
                     continue
                 pred = db.execute("SELECT status FROM claims WHERE id=?", (predecessor,)).fetchone() if predecessor else None
-                if (self._exists(db, "SELECT 1 FROM claims WHERE supersedes_id=?", cid)
+                if ((("claim", cid) in elsewhere and not self._contradicted(db, claim))
+                        or self._exists(db, "SELECT 1 FROM claims WHERE supersedes_id=?", cid)
                         or (pred is not None and pred["status"] != "superseded")
                         or (predecessor is not None and self._exists(db, "SELECT 1 FROM claims WHERE supersedes_id=?", predecessor))):
                     conflicts += 1   # supersession diverged from local state; local state wins
@@ -2153,7 +2232,7 @@ class Vault:
                 restored += 1
                 approved += claim["status"] == "approved"
             turns_cleared = turns_before - db.execute("SELECT count(*) FROM conversation_turns").fetchone()[0]
-            merged = _merge_conversations(db, conversations, records, claims)
+            merged = _merge_conversations(db, conversations, elsewhere)
         return {"imported": imported, "records_skipped": skipped_records, "claims_restored": restored,
                 "approved_claims_restored": approved, "claims_skipped_existing": existing,
                 "claims_skipped_conflict": conflicts, "claims_forgotten": forgotten,
