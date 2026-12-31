@@ -877,7 +877,7 @@ function openRevalidation(c){
  const list=$("reval-evidence");list.replaceChildren();const boxes=[];
  for(const src of c.sources){
   const row=el("label","reval-source");const box=document.createElement("input");box.type="checkbox";box.disabled=src.state!=="active";
-  const body=el("div","record-main");body.append(el("small","",`source ${src.id.slice(0,8)} · ${src.state}${src.sensitivity?" · "+src.sensitivity.toUpperCase():""}`),document.createTextNode(src.content??"(not in this vault)"));
+  const body=el("div","record-main");body.append(el("small","",`source ${src.id.slice(0,8)} · ${src.state}${src.sensitivity?" · stored label "+src.sensitivity.toUpperCase():""}`),document.createTextNode(src.content??"(not in this vault)"));
   row.append(box,body);boxes.push(box);list.append(row);
  }
  const ok=c.support==="supported";
@@ -900,7 +900,7 @@ function drawRecords(){
     const ck=el("input");ck.type="checkbox";ck.checked=state.selected.has(record.id);
     ck.setAttribute("aria-label","Pin record for conversations");ck.addEventListener("change",()=>{if(ck.checked){if(state.selected.size>=8){ck.checked=false;alert("Pin up to eight sources.");return}state.selected.add(record.id)}else state.selected.delete(record.id);drawContext()});
     const txt=el("div","record-main",record.content);top.append(ck,txt);wrapper.append(top);
-    const foot=el("div","record-foot");const t=el("span","tag"+(record.sensitivity==="sensitive"?" sensitive":""),record.sensitivity.toUpperCase());
+    const foot=el("div","record-foot");const t=el("span","tag"+(record.effective_sensitivity==="private"?"":" sensitive"),sensitivityTag(record.effective_sensitivity,record.sensitivity_basis));if(record.sensitivity_basis)t.title=BASIS_LABEL[record.sensitivity_basis]||BASIS_LABEL.own;
     const created=el("span","",displayDate(record.created_at));const actions=el("div","record-actions");
     const edit=el("button","","Correct");edit.addEventListener("click",()=>{$("edit-text").value=record.content;state.editId=record.id;$("edit-dialog").showModal()});
     const remove=el("button","","Forget");remove.addEventListener("click",async()=>{
@@ -910,7 +910,7 @@ function drawRecords(){
         const older=plan.records_forgotten-1;
         const shown=plan.claims.slice(0,5).map(c=>`  • [${c.status}] ${c.text}`).join("\n");
         const rest=plan.claims_forgotten>5?`\n  …and ${plan.claims_forgotten-5} more`:"";
-        if(!confirm(`Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\nThey are removed from the active vault and will not return on import or restore. In this tab's conversations, everything from the first message that used them onward is cleared. Backups and copies already sent to a provider may retain them.`))return;
+        if(!confirm(`Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\nThey are removed from the active vault and will not return on import or restore. In this tab's conversations, everything from the first message that used them onward is cleared. Backups and copies already sent to a provider may retain them. Later revisions of what you forget, and claims that replaced the claims it removes, stay restricted to this device.`))return;
         const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id)];
         const r=await vaultChange(`/api/memories/${encodeURIComponent(record.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"),result=>validForgetResult(plan,result));
         state.selected.delete(record.id);purgeForgotten([...r.record_ids.map(i=>"record:"+i),...r.claim_ids.map(i=>"claim:"+i)]);
@@ -930,16 +930,20 @@ function drawContext(){
   const pins=$("pins");pins.replaceChildren();pins.hidden=!chosen.length;if(!chosen.length)return;
   pins.append(el("span","pins-label","Pinned for your next messages:"));
   for(const r of chosen){
-    const chip=el("span","pin"+(r.sensitivity==="sensitive"?" sensitive":""),r.content.length>40?r.content.slice(0,40)+"…":r.content);chip.title=r.content;
+    const chip=el("span","pin"+(r.effective_sensitivity==="private"?"":" sensitive"),r.content.length>40?r.content.slice(0,40)+"…":r.content);chip.title=r.content;
     const x=button("×",()=>{state.selected.delete(r.id);drawRecords();drawContext()},"pin-remove");x.setAttribute("aria-label","Unpin");chip.append(x);pins.append(chip);
   }
   pins.append(button("Clear",()=>{state.selected.clear();drawRecords();drawContext()}));
 }
-const REASON_LABEL={invalid_state:"record in an unrecognized state — never used",superseded:"superseded",rejected:"rejected",contested:"contested",not_authoritative:"not approved memory",stale:"evidence corrected",orphaned:"evidence missing or unverified",revalidation_required:"made before schema 5 — awaits your revalidation",evidence_set_mismatch:"evidence links differ from their commitment — never used",sensitive_cloud:"sensitive — stays on this device",not_relevant:"not relevant to the message",duplicate:"duplicate content",budget_exceeded:"context budget exceeded"};
+// Effective sensitivity (ADR-0007): why an item stays on this device. Local text only; it names no other item.
+const BASIS_LABEL={own:"sensitive — stays on this device",evidence:"cites sensitive or unverifiable evidence — stays on this device",lineage:"corrects or supersedes something sensitive — stays on this device",lineage_unresolved:"an earlier version is missing or its history cannot be verified — stays on this device",active_with_correction:"a later correction exists, but this record is still marked current — stays on this device"};
+const sensitivityTag=(effective,basis)=>effective.toUpperCase()+(basis&&basis!=="own"?" · INHERITED":"");
+const REASON_LABEL={invalid_state:"record in an unrecognized state — never used",superseded:"superseded",rejected:"rejected",contested:"contested",not_authoritative:"not approved memory",stale:"evidence corrected",orphaned:"evidence missing or unverified",revalidation_required:"made before schema 5 — awaits your revalidation",evidence_set_mismatch:"evidence links differ from their commitment — never used",sensitive_cloud:BASIS_LABEL.own,not_relevant:"not relevant to the message",duplicate:"duplicate content",budget_exceeded:"context budget exceeded"};
 function itemNode(x){
  const node=el("div","context-item"+(x.role?"":" excluded"));
- const kind=x.role==="approved_memory"?"◆ approved memory":x.role==="evidence"?"▤ evidence":`✕ ${REASON_LABEL[x.reason]||x.reason}`;
- const meta=[x.label?`${kind} [${x.label}]`:kind,x.type==="claim"?`claim ${x.id.slice(0,8)} · ${x.status} · ${storedDate(x.created_at)?`recorded ${storedDate(x.created_at)}`:"recorded date not available"} · evidence ${x.source_ids.map(i=>i.slice(0,8)).join(", ")}`:`source ${x.id.slice(0,8)} · ${storedDate(x.created_at)||"date not available"}`,x.sensitivity.toUpperCase()];
+ const kind=x.role==="approved_memory"?"◆ approved memory":x.role==="evidence"?"▤ evidence":`✕ ${(x.reason==="sensitive_cloud"&&BASIS_LABEL[x.sensitivity_basis])||REASON_LABEL[x.reason]||x.reason}`;
+ const meta=[x.label?`${kind} [${x.label}]`:kind,x.type==="claim"?`claim ${x.id.slice(0,8)} · ${x.status} · ${storedDate(x.created_at)?`recorded ${storedDate(x.created_at)}`:"recorded date not available"} · evidence ${x.source_ids.map(i=>i.slice(0,8)).join(", ")}`:`source ${x.id.slice(0,8)} · ${storedDate(x.created_at)||"date not available"}`,sensitivityTag(x.sensitivity,x.sensitivity_basis)];
+ if(x.reason!=="sensitive_cloud"&&x.sensitivity_basis&&x.sensitivity_basis!=="own")meta.push(BASIS_LABEL[x.sensitivity_basis]);
  if(x.relevance.pinned)meta.push("PINNED");
  node.append(el("small","",meta.join(" · ")),document.createTextNode(x.content.length>280?x.content.slice(0,280)+"…":x.content));
  const why=el("button","text-button","Provenance ↗");why.type="button";why.addEventListener("click",()=>openProvenance(x.type==="claim"?"claim":"record",x.id));node.append(why);return node;
@@ -951,7 +955,7 @@ const provKey=x=>`${x.kind}:${x.id}`;
 function claimStatusLabel(c){return c.authoritative?"APPROVED MEMORY":c.status==="approved"?"APPROVED · NO LONGER AUTHORITATIVE":c.status.toUpperCase()+" · NOT AUTHORITATIVE"}
 function provItem(graph,node,note){
  const row=el("div","prov-item");const body=el("div","prov-text");
- const kind=node.kind==="claim"?[`claim · ${claimStatusLabel(node)} · ${SUPPORT_LABEL[node.support]}`,node.integrity!=="committed"?INTEGRITY_LABEL[node.integrity]||"EVIDENCE SET UNKNOWN":""].filter(Boolean).join(" · "):`source record · ${node.status.toUpperCase()} · ${node.sensitivity.toUpperCase()}`;
+ const kind=node.kind==="claim"?[`claim · ${claimStatusLabel(node)} · ${SUPPORT_LABEL[node.support]}`,node.integrity!=="committed"?INTEGRITY_LABEL[node.integrity]||"EVIDENCE SET UNKNOWN":""].filter(Boolean).join(" · "):`source record · ${node.status.toUpperCase()} · STORED LABEL ${node.sensitivity.toUpperCase()}`;
  body.append(el("small","",[kind,displayDate(node.created_at),note].filter(Boolean).join(" · ")),document.createTextNode(node.text_truncated?node.text+"…":node.text));
  const actions=el("div","record-actions");
  if(provKey(node)!==provKey(graph.focus)){const go=el("button","","Open");go.type="button";go.addEventListener("click",()=>openProvenance(node.kind,node.id));actions.append(go)}
@@ -1088,7 +1092,7 @@ async function init(){
  $("add-claim").addEventListener("click",async()=>{const text=$("claim-text").value.trim();const source_ids=selectedRecords().map(x=>x.id);if(!text||!source_ids.length){alert("Select at least one source record and write the claim.");return}try{await api("/api/claims",{method:"POST",body:JSON.stringify({text,source_ids})});$("claim-text").value="";await refreshClaims()}catch(e){alert(e.message)}});
  $("refresh").addEventListener("click",()=>refresh().catch(e=>alert(e.message)));
  $("search").addEventListener("keydown",e=>{if(e.key==="Enter")refresh().catch(err=>alert(err.message))});
- $("edit-form").addEventListener("submit",async e=>{e.preventDefault();if(recordTooLong($("edit-text").value)){alert(recordTooLong($("edit-text").value));return}try{const original=state.records.find(r=>r.id===state.editId);await api(`/api/memories/${encodeURIComponent(state.editId)}/correct`,{method:"POST",body:JSON.stringify({content:$("edit-text").value,sensitivity:original.sensitivity})});state.selected.delete(state.editId);$("edit-dialog").close();$("search").value="";await refresh();setStatus("Correction saved as new active revision.")}catch(err){alert(err.message)}});
+ $("edit-form").addEventListener("submit",async e=>{e.preventDefault();if(recordTooLong($("edit-text").value)){alert(recordTooLong($("edit-text").value));return}try{await api(`/api/memories/${encodeURIComponent(state.editId)}/correct`,{method:"POST",body:JSON.stringify({content:$("edit-text").value})});state.selected.delete(state.editId);$("edit-dialog").close();$("search").value="";await refresh();setStatus("Correction saved as new active revision.")}catch(err){alert(err.message)}});
  $("cancel-edit").addEventListener("click",()=>$("edit-dialog").close());
  $("prov-close").addEventListener("click",()=>$("prov-dialog").close());
  $("prov-hops").addEventListener("change",()=>{if(state.provFocus)openProvenance(state.provFocus.kind,state.provFocus.id)});

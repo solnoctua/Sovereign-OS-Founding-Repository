@@ -25,6 +25,7 @@ from typing import Iterator, Mapping
 from uuid import UUID, uuid4, uuid5
 
 from . import claims as rules
+from . import context
 
 # PRAGMA user_version. 0 = records-only vaults (ADR-0002). 1, 2, 3 = unreleased drafts (c847f9d, 708e9de, 36c9bbc).
 # 4 = ADR-0003 schema. 5 = the same tables, triggers and rules with the canonical tables below rebuilt
@@ -338,6 +339,7 @@ SCHEMA5_ADDITIONS = f"""
 # earliest turn of each conversation that used the forgotten item and every later turn (ADR-0008 §6.2's suffix rule),
 # clear that conversation's manual title and count what was cleared, so nothing derived from it survives Forget.
 MAX_MESSAGE, MAX_REPLY, MAX_TITLE = 16_000, 400_000, 120
+HISTORY_MATCH = 1_000   # leading characters of a reply that identify a saved exchange sent back as history
 
 
 def _purge_conversations(kind: str, table: str) -> str:
@@ -448,24 +450,136 @@ def _has_nul(*values) -> bool:
     return any(isinstance(v, str) and "\x00" in v for v in values)
 
 
-def _record_retrieval_state(record: Mapping, score: int) -> list:
-    """Policy projection of a relevant record for the retrieval fingerprint (ADR-0004).
+def _record_retrieval_state(record: Mapping, score: int, effective: tuple[str, str | None]) -> list:
+    """Policy projection of a relevant record for the retrieval fingerprint (ADR-0004, ADR-0007 §7.3).
 
     A record is immutable apart from its status (ADR-0003 triggers); its evidence hash pins the rest of
-    its identity (content, source, sensitivity, time, lineage) without carrying raw content.
+    its identity (content, source, sensitivity, time, lineage) without carrying raw content. Its effective
+    sensitivity and basis bind the policy-relevant state of every predecessor.
     """
-    return [record["id"], score, record["created_at"], record["status"], record["sensitivity"], evidence_hash(record)]
+    return [record["id"], score, record["created_at"], record["status"], record["sensitivity"], evidence_hash(record),
+            *effective]
 
 
-def _claim_retrieval_state(claim: Mapping, score: int) -> list:
-    """Policy projection of a relevant claim for the retrieval fingerprint (ADR-0004): everything the
-    Context Compiler's decisions about it depend on, derived from current evidence and never from stored
-    authority: lifecycle status, support, inherited sensitivity, authority, and each source's current
-    state and sensitivity plus the evidence hash its link pins."""
-    from .context import inherited_sensitivity   # the compiler's own rule, so the two cannot drift apart
-    return [claim["id"], score, claim["created_at"], claim["status"], claim["support"],
-            inherited_sensitivity(claim["sources"]), claim["authoritative"],
-            [[s["id"], s["state"], s["sensitivity"], claim["source_hashes"][s["id"]]] for s in claim["sources"]]]
+def _claim_retrieval_state(claim: Mapping, score: int, effective: tuple[str, str | None], sources: Mapping) -> list:
+    """Policy projection of a relevant claim for the retrieval fingerprint (ADR-0004, ADR-0007 §7.3): every
+    independent input of the Context Compiler's decisions about it, derived from current evidence and never from
+    stored authority: lifecycle status, support, effective sensitivity and basis, evidence-set integrity, authority,
+    and each source's current state, stored label, effective sensitivity and the evidence hash its link pins."""
+    return [claim["id"], score, claim["created_at"], claim["status"], claim["support"], *effective, claim["integrity"],
+            claim["authoritative"],
+            [[s["id"], s["state"], s["sensitivity"], sources[s["id"]][0], claim["source_hashes"][s["id"]]]
+             for s in claim["sources"]]]
+
+
+def _evidence_state(record: Mapping | None, pinned: str | None, digest: str | None) -> str:
+    """The state of one evidence link: its record's status only if the record is the one the link pinned."""
+    if record is None:
+        return "missing"
+    return record["status"] if pinned == digest else "unverified"   # a different identity, or never seen at link time
+
+
+class _Sensitivity:
+    """Effective sensitivity (ADR-0007) of records and claims in ONE open read snapshot.
+
+    SQL here only fetches rows; `context.SensitivityResolver` and `context.evidence_sensitivity` decide, for the
+    compiler, the library, the correction check, saved conversations and recall alike. With `rows` and
+    `claim_pointers` (the compiler's own full scans) no lineage query is made at all. Otherwise only the rows within
+    `limit` predecessors of what is asked are read, in batches. No claim text, note or decision history is read.
+    """
+    BATCH = 500
+
+    def __init__(self, db: sqlite3.Connection, limit: int, rows: list | None = None,
+                 claim_pointers: dict[str, object] | None = None):
+        self.db, self.limit = db, limit
+        self.complete = rows is not None
+        self.rows = {row["id"]: row for row in rows or ()}
+        self.nodes = {i: context.LineageNode.record(row["sensitivity"], row["status"], row["supersedes_id"])
+                      for i, row in self.rows.items()}
+        self.claim_pointers = dict(claim_pointers or {})
+        self.evidence: dict[str, str] = {}
+        self.hashes: dict[str, str] = {}
+        if self.complete:
+            corrected = {node.pointer for i, node in self.nodes.items() if isinstance(node.pointer, str) and node.pointer != i}
+            self.resolver = context.SensitivityResolver("own", self.nodes.get, corrected, limit)
+
+    def _select(self, sql: str, ids) -> Iterator[sqlite3.Row]:
+        ids = list(ids)
+        for start in range(0, len(ids), self.BATCH):
+            batch = ids[start:start + self.BATCH]
+            yield from self.db.execute(sql.format(",".join("?" * len(batch))), batch).fetchall()
+
+    def _reach(self, starts, pointer_of, load) -> set[str]:
+        """Every id within `limit` predecessors of a start, loading rows a level at a time. An id already seen was
+        reached with at least as many steps left, so shared ancestors are read once and cycles end."""
+        seen: set[str] = set()
+        level = set(starts)
+        for _ in range(self.limit + 1):
+            level -= seen
+            if not level:
+                break
+            seen |= level
+            load(level)
+            level = {p for p in map(pointer_of, level) if isinstance(p, str)}
+        return seen
+
+    def records(self, ids) -> dict[str, tuple[str, str | None]]:
+        ids = set(ids)
+        if self.complete:
+            return {i: self.resolver.resolve(i) for i in ids}
+
+        def load(level):
+            for row in self._select("SELECT id, supersedes_id, sensitivity, status FROM records WHERE id IN ({})",
+                                    level - self.nodes.keys()):
+                self.nodes[row["id"]] = context.LineageNode.record(row["sensitivity"], row["status"], row["supersedes_id"])
+        self._reach(ids, lambda i: self.nodes[i].pointer if i in self.nodes else None, load)
+        corrected = {row["supersedes_id"] for row in self._select(
+            "SELECT supersedes_id FROM records WHERE supersedes_id IN ({}) AND supersedes_id <> id", ids)}
+        # A new resolver per call: what it remembers holds only for walks that start where the rows were loaded.
+        resolver = context.SensitivityResolver("own", self.nodes.get, corrected, self.limit)
+        return {i: resolver.resolve(i) for i in ids}
+
+    def claims(self, ids, hydrated: Mapping[str, Mapping] | None = None) -> dict[str, tuple[str, str | None]]:
+        ids = set(ids)
+
+        def load(level):
+            if not self.complete:
+                self.claim_pointers.update((row["id"], row["supersedes_id"]) for row in self._select(
+                    "SELECT id, supersedes_id FROM claims WHERE id IN ({})", level - self.claim_pointers.keys()))
+        reached = self._reach(ids, self.claim_pointers.get, load)
+        self._derive_evidence({i for i in reached if i in self.claim_pointers}, hydrated or {})
+
+        def lookup(i):
+            return (context.LineageNode(self.evidence[i] == "private", self.claim_pointers[i])
+                    if i in self.evidence else None)
+        resolver = context.SensitivityResolver("evidence", lookup, limit=self.limit)
+        return {i: resolver.resolve(i) for i in ids}
+
+    def _derive_evidence(self, ids: set[str], hydrated: Mapping[str, Mapping]) -> None:
+        """Evidence-derived sensitivity of these claims, set-oriented; a claim already hydrated is not read again."""
+        ids = ids - self.evidence.keys()
+        state: dict[str, tuple[list[tuple[str, str]], str]] = {
+            i: ([(s["id"], s["state"]) for s in hydrated[i]["sources"]], hydrated[i]["integrity"]) for i in ids if i in hydrated}
+        rest = ids - state.keys()
+        links: dict[str, dict[str, str | None]] = {i: {} for i in rest}
+        for row in self._select("SELECT claim_id, record_id, evidence_sha256 FROM claim_sources WHERE claim_id IN ({})", rest):
+            links[row["claim_id"]][row["record_id"]] = row["evidence_sha256"]
+        committed = {row["claim_id"]: (row["link_count"], row["digest"]) for row in self._select(
+            "SELECT claim_id, link_count, digest FROM claim_evidence_sets WHERE claim_id IN ({})", rest)}
+        cited = {rid for hashes in links.values() for rid in hashes}
+        if not self.complete:
+            self.rows.update((row["id"], row) for row in self._select(
+                "SELECT * FROM records WHERE id IN ({})", cited - self.rows.keys()))
+        for rid in cited:
+            if rid in self.rows and rid not in self.hashes:
+                self.hashes[rid] = evidence_hash(self.rows[rid])
+        for i, hashes in links.items():
+            state[i] = ([(rid, _evidence_state(self.rows.get(rid), pinned, self.hashes.get(rid)))
+                         for rid, pinned in hashes.items()],
+                        rules.integrity_of(committed.get(i), (len(hashes), evidence_set_digest(i, hashes))))
+        effective = self.records({rid for sources, _ in state.values() for rid, _ in sources})
+        for i, (sources, integrity) in state.items():
+            self.evidence[i] = context.evidence_sensitivity([(st, effective[rid][0]) for rid, st in sources], integrity)
 
 
 def _encode_cursor(created_at: str, claim_id: str) -> str:
@@ -524,6 +638,11 @@ def _lineage_order(items: list[dict], final_status) -> list[dict]:
     if len(ordered) != len(items):
         raise ValueError("Cyclic supersession in import.")
     return ordered
+
+
+# Fixed text: it names no record, no predecessor and no reason (ADR-0007 §5).
+CORRECTION_RESTRICTED = ("This record is restricted to this device, directly or through an earlier version, so its correction "
+                         "cannot be marked private. Omit the classification or choose sensitive.")
 
 
 class Vault:
@@ -627,25 +746,34 @@ class Vault:
     def _record(row: sqlite3.Row) -> dict:
         return dict(row)
 
-    def add(self, content: str, sensitivity: str = "private", supersedes_id: str | None = None) -> dict:
+    def _effective(self, db: sqlite3.Connection, limit: int = context.POLICY.max_lineage_depth) -> _Sensitivity:
+        return _Sensitivity(db, limit)
+
+    def add(self, content: str, sensitivity: str | None = None, supersedes_id: str | None = None) -> dict:
+        """A new source record, or with `supersedes_id` the correction of one. An omitted `sensitivity` is `private` for
+        a new record; a correction inherits its predecessor's effective sensitivity and may never lower it (ADR-0007 §5)."""
         content = content.strip()
         if not content or len(content) > MAX_CONTENT:
             raise ValueError("Text must be between 1 and 10,000 characters.")
         if _has_nul(content, supersedes_id):
             raise ValueError("Text and record ids cannot contain a NUL character (ADR-0006, D-C).")
-        if sensitivity not in {"private", "sensitive"}:
+        if sensitivity not in {None, "private", "sensitive"}:
             raise ValueError("Invalid sensitivity.")
         record_id = str(uuid4())
         with self.connection(write=True) as db:
-            if supersedes_id and not self._exists(db, "SELECT 1 FROM records WHERE id=? AND status='active'", supersedes_id):
+            correction = supersedes_id is not None   # an empty id is a (legacy) id too, never "no predecessor"
+            if correction and not self._exists(db, "SELECT 1 FROM records WHERE id=? AND status='active'", supersedes_id):
                 raise KeyError("Record to correct was not found or is already superseded.")
-            if supersedes_id and (len(supersedes_id) > MAX_ID
-                                  or self._exists(db, "SELECT 1 FROM records WHERE supersedes_id=?", supersedes_id)):
+            if correction and (not 1 <= len(supersedes_id) <= MAX_ID
+                               or self._exists(db, "SELECT 1 FROM records WHERE supersedes_id=?", supersedes_id)):
                 # A new correction obeys the current rules even for a legacy predecessor.
                 raise ValueError("This record cannot be corrected: its legacy id or lineage is outside current V0 rules.")
+            inherited = self._effective(db).records([supersedes_id])[supersedes_id][0] if correction else "private"
+            if correction and sensitivity == "private" and inherited != "private":
+                raise ValueError(CORRECTION_RESTRICTED)
             # Inserting the correction is what supersedes its predecessor (storage trigger).
             db.execute("INSERT INTO records(id,content,sensitivity,status,created_at,supersedes_id) VALUES(?,?,?,?,?,?)",
-                       (record_id, content, sensitivity, "active", stamp(), supersedes_id))
+                       (record_id, content, sensitivity or inherited, "active", stamp(), supersedes_id))
             return self._record(db.execute("SELECT * FROM records WHERE id=?", (record_id,)).fetchone())
 
     def get(self, record_id: str) -> dict | None:
@@ -654,6 +782,8 @@ class Vault:
             return self._record(row) if row else None
 
     def search(self, q: str = "", limit: int = 50) -> list[dict]:
+        """Active records, newest first. `sensitivity` stays the stored label; `effective_sensitivity` and
+        `sensitivity_basis` are what the cloud boundary uses (ADR-0007)."""
         with self.connection() as db:
             if q.strip():
                 # Local substring retrieval only; first milestone favors inspectability.
@@ -663,16 +793,20 @@ class Vault:
                 ).fetchall()
             else:
                 rows = db.execute("SELECT * FROM records WHERE status='active' ORDER BY created_at DESC,id DESC LIMIT ?", (min(limit, 100),)).fetchall()
-            return [self._record(row) for row in rows]
+            effective = self._effective(db).records(row["id"] for row in rows)
+            return [{**self._record(row), "effective_sensitivity": effective[row["id"]][0],
+                     "sensitivity_basis": effective[row["id"]][1]} for row in rows]
 
-    def context_candidates(self, score, pinned_ids: list[str], limit: int) -> dict:
+    def context_candidates(self, score, pinned_ids: list[str], limit: int,
+                           lineage_limit: int = context.POLICY.max_lineage_depth) -> dict:
         """Local candidate retrieval for the Context Compiler (ADR-0004), in ONE read snapshot.
 
         `score(text) -> (score, matched_terms)` is the compiler's lexical relevance. Returns how each
         pinned id resolves (record | forgotten | claim | unknown); candidate records (the pinned ones,
         plus the `limit` best-matching active or superseded records); and candidate claims (the `limit`
         best-matching claims, plus up to `limit` that cite a candidate record), each with its derived
-        support and the state and sensitivity of every source. Facts only: the compiler decides.
+        support and the state of every source, and each item with its effective sensitivity and basis (ADR-0007),
+        derived from its whole lineage in this same snapshot. Facts only: the compiler decides.
         `retrieval_state` describes the complete relevant retrieval behind any truncation (match counts
         and an opaque fingerprint) so an approval also binds what lay below the cutoff.
         Read-only. Forgotten content cannot appear: Forget removes it and tombstones hold ids only.
@@ -698,17 +832,22 @@ class Vault:
                 pinned.append({"id": pid, "kind": kind})
             pinned_records = [p["id"] for p in pinned if p["kind"] == "record"]
 
+            rows = db.execute("SELECT * FROM records").fetchall()
+            claim_rows = db.execute("SELECT id, text, created_at, supersedes_id FROM claims").fetchall()
+            sensitivity = _Sensitivity(db, lineage_limit, rows, {row["id"]: row["supersedes_id"] for row in claim_rows})
+            effective = sensitivity.records(row["id"] for row in rows)
             matches, record_state = [], []
-            for row in db.execute("SELECT * FROM records").fetchall():
+            for row in rows:
                 points, _ = score(row["content"])
                 if points:
                     matches.append({"id": row["id"], "created_at": row["created_at"], "score": points})
-                    record_state.append(_record_retrieval_state(row, points))
+                    record_state.append(_record_retrieval_state(row, points, effective[row["id"]]))
             records = []
             for rid in dict.fromkeys(pinned_records + [m["id"] for m in best(matches)]):
                 row = db.execute("SELECT * FROM records WHERE id=?", (rid,)).fetchone()
                 points, terms = score(row["content"])
                 records.append({**{k: row[k] for k in ("id", "content", "sensitivity", "status", "created_at")},
+                                "effective_sensitivity": effective[rid][0], "sensitivity_basis": effective[rid][1],
                                 "score": points, "matched_terms": terms, "pinned": rid in pinned_records})
 
             derived: dict[str, dict] = {}
@@ -718,27 +857,35 @@ class Vault:
                     derived[cid] = self._get_claim(db, cid)
                 return derived[cid]
 
-            claim_matches, claim_state = [], []
-            for row in db.execute("SELECT id, text, created_at FROM claims").fetchall():
+            claim_matches = []
+            for row in claim_rows:
                 points, _ = score(row["text"])
                 if points:
                     claim_matches.append({"id": row["id"], "created_at": row["created_at"], "score": points})
-                    claim_state.append(_claim_retrieval_state(claim_of(row["id"]), points))
             linked = []
             if records:
                 marks = ",".join("?" * len(records))
                 linked = [{"id": r["id"], "created_at": r["created_at"], "score": 0} for r in db.execute(
                     f"""SELECT DISTINCT c.id, c.created_at FROM claims c JOIN claim_sources s ON s.claim_id = c.id
                         WHERE s.record_id IN ({marks})""", [r["id"] for r in records])]
-            linked_state = [_claim_retrieval_state(claim_of(m["id"]), 0) for m in linked]
+            relevant = {m["id"]: claim_of(m["id"]) for m in claim_matches + linked}
+            effective_claims = sensitivity.claims(relevant, relevant)
+
+            def cited(claim: dict) -> dict:
+                return sensitivity.records(s["id"] for s in claim["sources"])
+
+            def project(found: list[dict]) -> list[list]:
+                return [_claim_retrieval_state(relevant[m["id"]], m["score"], effective_claims[m["id"]],
+                                               cited(relevant[m["id"]])) for m in found]
+            claim_state, linked_state = project(claim_matches), project(linked)
             claims = []
             for cid in dict.fromkeys([m["id"] for m in best(claim_matches)] + [m["id"] for m in best(linked)]):
                 claim = claim_of(cid)
                 points, terms = score(claim["text"])
                 claims.append({**{k: claim[k] for k in ("id", "text", "origin", "status", "created_at", "support", "integrity",
                                                         "source_ids")},
-                               "sources": [{"id": s["id"], "state": s["state"], "sensitivity": s["sensitivity"]}
-                                           for s in claim["sources"]],
+                               "effective_sensitivity": effective_claims[cid][0],
+                               "sensitivity_basis": effective_claims[cid][1],
                                "score": points, "matched_terms": terms})
             # The complete relevant retrieval state before truncation, in this same snapshot: the policy
             # projection (not only membership and ranking) of every matching record and claim and of every
@@ -822,13 +969,9 @@ class Vault:
         for link in links:
             rid = link["record_id"]
             rec = db.execute("SELECT * FROM records WHERE id=?", (rid,)).fetchone()
-            if rec is None:
-                sources.append({"id": rid, "state": "missing", "content": None, "sensitivity": None})
-            elif link["evidence_sha256"] != evidence_hash(rec):
-                # Not the evidence this claim was made from (different identity, or never seen at link time).
-                sources.append({"id": rid, "state": "unverified", "content": rec["content"], "sensitivity": rec["sensitivity"]})
-            else:
-                sources.append({"id": rid, "state": rec["status"], "content": rec["content"], "sensitivity": rec["sensitivity"]})
+            state = _evidence_state(rec, link["evidence_sha256"], None if rec is None else evidence_hash(rec))
+            sources.append({"id": rid, "state": state, "content": None if rec is None else rec["content"],
+                            "sensitivity": None if rec is None else rec["sensitivity"]})
         claim["sources"] = sources
         # Support is derived from current evidence, never stored, so it cannot drift.
         claim["support"] = rules.support_of([s["state"] for s in sources])
@@ -1064,7 +1207,9 @@ class Vault:
 
         `recalled` (ADR-0015) names the earlier exchanges this reply quoted. The same fence applies to them, and the
         turn inherits every vault reference they hold, so a later Forget of an item an earlier exchange used also
-        removes this turn: what was derived through recall does not outlive what it was derived from."""
+        removes this turn: what was derived through recall does not outlive what it was derived from. A cloud reply is
+        also written from the earlier cloud exchanges of its conversation, and so was every exchange it quotes, so their
+        references are inherited too: deleting one of those exchanges never hides what later text rests on."""
         recalled = recalled or []
         refs = {("claim" if i["type"] == "claim" else "record", i["id"]) for i in items}
         kept = [{k: i.get(k) for k in ("id", "type", "role", "label", "pinned")} for i in items]
@@ -1077,7 +1222,14 @@ class Vault:
                 if not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", r["turn_id"]):
                     return {"stored": False, "reason": "forgotten"}
                 refs.update((k, i) for k, i in db.execute(
-                    "SELECT item_kind, item_id FROM conversation_turn_refs WHERE turn_id=?", (r["turn_id"],)))
+                    """SELECT r.item_kind, r.item_id FROM conversation_turns q JOIN conversation_turns t
+                       ON t.conversation_id = q.conversation_id AND (t.id = q.id OR (t.seq < q.seq AND t.kind = 'cloud'))
+                       JOIN conversation_turn_refs r ON r.turn_id = t.id WHERE q.id=?""", (r["turn_id"],)))
+            if kind == "cloud":
+                refs.update((k, i) for k, i in db.execute(
+                    """SELECT r.item_kind, r.item_id FROM conversation_turns t JOIN conversation_turn_refs r
+                       ON r.turn_id = t.id WHERE t.conversation_id=? AND t.kind = 'cloud' AND t.id IS NOT ?""",
+                    (conversation_id, replaces)))
             refs = sorted(refs)
             if self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", turn_id):
                 return {"stored": False, "reason": "duplicate"}
@@ -1111,23 +1263,26 @@ class Vault:
                                  FROM conversations c ORDER BY c.updated_at DESC, c.id""").fetchall()
         return [dict(r) for r in rows]
 
-    def _hydrate(self, db, item: dict) -> dict | None:
-        """An item as the interface shows it, read from the vault now (never from a stored copy of its text)."""
+    def _hydrate(self, db, item: dict, sensitivity: _Sensitivity) -> dict | None:
+        """An item as the interface shows it, read from the vault now (never from a stored copy of its text), with its
+        effective sensitivity as in a context preview."""
         if item["type"] == "claim":
             row = db.execute("SELECT * FROM claims WHERE id=?", (item["id"],)).fetchone()
             if row is None:
                 return None
             claim = self._claim(db, row)
+            effective = sensitivity.claims([claim["id"]])[claim["id"]]
             out = {"id": claim["id"], "type": "claim", "content": claim["text"], "created_at": claim["created_at"],
-                   "status": claim["status"], "sensitivity": claim.get("sensitivity", "private"),
+                   "status": claim["status"],
                    "source_ids": claim["source_ids"], "origin": claim["origin"], "support": claim.get("support")}
         else:
             row = db.execute("SELECT * FROM records WHERE id=?", (item["id"],)).fetchone()
             if row is None:
                 return None
+            effective = sensitivity.records([row["id"]])[row["id"]]
             out = {"id": row["id"], "type": "record", "content": row["content"], "created_at": row["created_at"],
-                   "status": row["status"], "sensitivity": row["sensitivity"]}
-        return {**out, "role": item.get("role"), "label": item.get("label"),
+                   "status": row["status"]}
+        return {**out, "sensitivity": effective[0], "sensitivity_basis": effective[1], "role": item.get("role"), "label": item.get("label"),
                 "relevance": {"score": None, "matched_terms": [], "pinned": bool(item.get("pinned")), "via": None}}
 
     _TITLE = """coalesce(c.custom_title, (SELECT substr(f.message, 1, 80) FROM conversation_turns f
@@ -1146,39 +1301,73 @@ class Vault:
                              WHERE t.id=?""", (item["id"],)).fetchone()
         return None if row is None else {**dict(row), "label": item.get("label"), "refs": self._turn_refs(db, item["id"])}
 
-    def recall_turns(self, exclude_conversation: str | None, limit: int) -> list[dict]:
+    def _restricted_from(self, db, lineage_limit: int, conversations=None) -> dict[str, int]:
+        """Per conversation, the first saved cloud exchange whose text may not leave the device: its reply was compiled
+        with an item that no longer exists or is effectively sensitive (ADR-0007). Every later exchange was written with
+        that one in its history, so it is restricted too: the suffix rule Forget applies (ADR-0008 §6.2). Local turns
+        are not a source of restriction: their answer is a fixed sentence and never becomes history."""
+        where, args = "", []
+        if conversations is not None:
+            where, args = f" AND t.conversation_id IN ({','.join('?' * len(conversations))})", list(conversations)
+        used = db.execute(f"""SELECT t.conversation_id, t.seq, r.item_kind, r.item_id FROM conversation_turns t
+                              JOIN conversation_turn_refs r ON r.turn_id = t.id WHERE t.kind = 'cloud'{where}""", args).fetchall()
+        sensitivity = self._effective(db, lineage_limit)
+        effective = {"record": sensitivity.records(u["item_id"] for u in used if u["item_kind"] == "record"),
+                     "claim": sensitivity.claims(u["item_id"] for u in used if u["item_kind"] == "claim")}
+        first: dict[str, int] = {}
+        for u in used:
+            if effective.get(u["item_kind"], {}).get(u["item_id"], ("sensitive",))[0] != "private":
+                first[u["conversation_id"]] = min(u["seq"], first.get(u["conversation_id"], u["seq"]))
+        return first
+
+    def recall_turns(self, exclude_conversation: str | None, limit: int,
+                     lineage_limit: int = context.POLICY.max_lineage_depth) -> list[dict]:
         """Saved exchanges another conversation may quote (ADR-0015), newest first, in ONE read snapshot.
 
         Only replies a model wrote (`kind = 'cloud'`), from conversations that are not archived and are not the one
-        being written. `restricted` is positive validation: an exchange may leave the device only if every vault
-        item its reply was compiled with still exists and is private (for a claim: it has evidence, and every source
-        exists and is private). `refs` are the kind-qualified items it depends on. Read-only; facts only."""
-        blocked = """EXISTS (SELECT 1 FROM conversation_turn_refs r WHERE r.turn_id = t.id AND (
-            (r.item_kind = 'record' AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = r.item_id AND x.sensitivity = 'private'))
-            OR (r.item_kind = 'claim' AND (
-                NOT EXISTS (SELECT 1 FROM claims k WHERE k.id = r.item_id)
-                OR NOT EXISTS (SELECT 1 FROM claim_sources s WHERE s.claim_id = r.item_id)
-                OR EXISTS (SELECT 1 FROM claim_sources s LEFT JOIN records x ON x.id = s.record_id
-                           WHERE s.claim_id = r.item_id AND (x.id IS NULL OR x.sensitivity != 'private'))))))"""
+        being written. `restricted` is positive validation by the compiler's own rule (`_restricted_from`): an exchange
+        may leave the device only if every vault item its reply, or an earlier reply of its conversation, was compiled
+        with still exists and is effectively private. `refs` are the kind-qualified items it depends on. Read-only."""
         with self.connection() as db:
             rows = db.execute(f"""SELECT t.id, t.conversation_id, t.message, t.reply, t.provider, t.model, t.created_at,
-                                  {self._TITLE} AS title, {blocked} AS restricted
+                                  {self._TITLE} AS title, t.seq
                                   FROM conversation_turns t JOIN conversations c ON c.id = t.conversation_id
                                   WHERE t.kind = 'cloud' AND c.archived_at IS NULL AND t.conversation_id != ?
                                   ORDER BY t.created_at DESC, t.id LIMIT ?""",
                               (exclude_conversation or "", limit)).fetchall()
-            return [{**dict(row), "restricted": bool(row["restricted"]), "refs": self._turn_refs(db, row["id"])}
-                    for row in rows]
+            first = self._restricted_from(db, lineage_limit) if rows else {}
+            return [{**{k: row[k] for k in row.keys() if k != "seq"},
+                     "restricted": row["conversation_id"] in first and row["seq"] >= first[row["conversation_id"]],
+                     "refs": self._turn_refs(db, row["id"])} for row in rows]
+
+    def restricted_history(self, history: list[dict],
+                           lineage_limit: int = context.POLICY.max_lineage_depth) -> list[str]:
+        """The saved exchanges a request would send again as conversation history although they are restricted.
+
+        The client sends earlier turns as text, so they are matched to saved turns by the person's exact message and
+        the opening of the reply (a long reply is shortened in its middle before it is sent). An exchange that was
+        never saved, or was deleted, cannot be recognised."""
+        sent = {(history[n]["content"], history[n + 1]["content"][:HISTORY_MATCH]) for n in range(0, len(history) - 1, 2)}
+        if not sent:
+            return []
+        with self.connection() as db:
+            messages = sorted({message for message, _ in sent})
+            saved = [t for t in db.execute(f"""SELECT id, conversation_id, seq, message, reply FROM conversation_turns
+                                               WHERE kind = 'cloud' AND message IN ({','.join('?' * len(messages))})
+                                               ORDER BY conversation_id, seq""", messages)
+                     if (t["message"], t["reply"][:HISTORY_MATCH]) in sent]
+            first = self._restricted_from(db, lineage_limit, sorted({t["conversation_id"] for t in saved})) if saved else {}
+            return [t["id"] for t in saved if t["conversation_id"] in first and t["seq"] >= first[t["conversation_id"]]]
 
     def get_conversation(self, conversation_id: str) -> dict | None:
         with self.connection() as db:
             conv = db.execute("SELECT * FROM conversations WHERE id=?", (conversation_id,)).fetchone()
             if conv is None:
                 return None
-            turns = []
+            turns, sensitivity = [], self._effective(db)
             for t in db.execute("SELECT * FROM conversation_turns WHERE conversation_id=? ORDER BY seq", (conversation_id,)):
                 stored = json.loads(t["items"])
-                items = [h for h in (self._hydrate(db, i) for i in stored if i["type"] != "recall") if h is not None]
+                items = [h for h in (self._hydrate(db, i, sensitivity) for i in stored if i["type"] != "recall") if h is not None]
                 recalled = [h for h in (self._recalled(db, i) for i in stored if i["type"] == "recall") if h is not None]
                 turns.append({k: t[k] for k in ("id", "seq", "kind", "message", "reply", "provider", "model",
                                                  "reported_model", "created_at")}
@@ -1479,7 +1668,9 @@ class Vault:
         corrected here, or would correct local evidence. Live claims (file status proposed,
         approved or contested) arrive as new `proposed` claims with origin `imported` and a
         deterministic id derived from the file's id; history/approvals in the file are noted,
-        not trusted, and they attach only to evidence present in the vault. The file's
+        not trusted, and they attach only to evidence present in the vault. A claim that names a
+        predecessor keeps that lineage as the namespaced id the predecessor would receive here (ADR-0007
+        §6): it normally names nothing, so the claim stays restricted to this device. The file's
         tombstones only filter the file's own content.
         """
         records, tombs, claims, claim_tombs = self._parse(payload, trusted=False)
@@ -1491,11 +1682,16 @@ class Vault:
             now = stamp()
             for claim in claims:
                 original, cid = claim["id"], str(uuid5(IMPORT_NAMESPACE, claim["id"]))
+                predecessor = None if claim["supersedes_id"] is None else str(uuid5(IMPORT_NAMESPACE, claim["supersedes_id"]))
                 forgotten = lambda i: self._exists(db, "SELECT 1 FROM claim_tombstones WHERE id=?", i)
                 if (claim["status"] in ("rejected", "superseded") or not claim["source_ids"] or original in file_claim_tombs
                         or forgotten(original) or forgotten(cid)
                         or self._exists(db, "SELECT 1 FROM claims WHERE id IN (?,?)", cid, original)   # already here, genuine or imported
                         or self._exists(db, "SELECT 1 FROM claims WHERE supersedes_id=?", cid)          # already replaced here
+                        # The storage lineage rule would refuse these, and one claim must not abort the import.
+                        or (predecessor is not None and (
+                            self._exists(db, "SELECT 1 FROM claims WHERE id=? AND status <> 'superseded'", predecessor)
+                            or self._exists(db, "SELECT 1 FROM claims WHERE supersedes_id=?", predecessor)))
                         or any(r in file_tombs for r in claim["source_ids"])):
                     skipped_claims += 1
                     continue
@@ -1508,7 +1704,7 @@ class Vault:
                 hashes = {rec["id"]: evidence_hash(rec) for rec in evidence}
                 note = (f"Imported from an untrusted file (file claim {original[:64]}, stated origin {claim['origin']}, "
                         f"status {claim['status']}; not trusted).")
-                self._insert_claim(db, cid, claim["text"], hashes, "imported", None, now, [{"at": now, "note": note}],
+                self._insert_claim(db, cid, claim["text"], hashes, "imported", predecessor, now, [{"at": now, "note": note}],
                                    self._creation_set(cid, hashes, now))
                 imported_claims += 1
         return {"imported": imported, "records_skipped": skipped_records,

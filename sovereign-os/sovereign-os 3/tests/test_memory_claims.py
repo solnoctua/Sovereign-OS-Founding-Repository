@@ -56,7 +56,7 @@ def test_model_claim_defaults_to_proposed_with_provenance(client):
     assert c["sources"]==[{"id":rec["id"],"state":"active","content":rec["content"],"sensitivity":"private"}]
     assert statuses(c)==[(None,"proposed","model")]
     assert claim(client,[rec["id"]])["origin"]=="human"
-    assert client.get("/api/memories").json()["records"]==[rec]   # evidence unchanged
+    assert client.get("/api/memories").json()["records"]==[{**rec,"effective_sensitivity":"private","sensitivity_basis":None}]   # evidence unchanged
 
 @pytest.mark.parametrize("smuggled",[{"status":"approved"},{"status":"contested"},{"history":[]},
                                      {"authoritative":True},{"supersedes_id":"x"},{"origin":"model"},{"origin":"human"}])
@@ -219,7 +219,7 @@ def test_deleting_a_claim_forgets_it(client):
     rec=create(client)
     c=claim(client,[rec["id"]])
     assert client.delete(f"/api/claims/{c['id']}").status_code==200
-    assert claims(client)=={} and client.get("/api/memories").json()["records"]==[rec]
+    assert claims(client)=={} and client.get("/api/memories").json()["records"]==[{**rec,"effective_sensitivity":"private","sensitivity_basis":None}]
 
 # 8. Export / trusted restore preserves claim state and provenance
 

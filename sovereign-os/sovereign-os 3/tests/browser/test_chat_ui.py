@@ -851,6 +851,35 @@ def test_f5_a_late_local_result_cannot_bring_back_a_deleted_claim(page, server):
     assert "EXCLUDED_LOCAL_751" not in held_state(page)
 
 
+def test_a_correction_keeps_its_restriction_and_the_interface_says_why(page, server):
+    """ADR-0007 §5 and §7.5: the dialog sends no classification; library, preview and Forget explain the restriction."""
+    vault = server["app"].state.vault
+    old = vault.add("Lantern casing drawing, first draft.")
+    vault.add("Lantern casing drawing, second draft.", supersedes_id=old["id"])
+    secret = vault.add("Lantern casing supplier.", "sensitive")
+    reseed(page, lambda: vault.delete(old["id"]))                             # the second draft's history is now missing
+    page.click("button[data-view=memory]")
+    row = page.locator(".record", has_text="second draft")
+    expect(row.locator(".tag")).to_have_text("SENSITIVE · INHERITED")
+    expect(page.locator(".record", has_text="Lantern casing supplier.").locator(".tag")).to_have_text("SENSITIVE")
+    page.locator(".record", has_text="Lantern casing supplier.").get_by_role("button", name="Correct").click()
+    expect(page.locator("#edit-dialog")).to_contain_text("A correction keeps the restriction of the record it corrects.")
+    page.fill("#edit-text", "Lantern casing supplier, corrected.")
+    with page.expect_request("**/correct") as sent:
+        page.get_by_role("button", name="Save correction").click()
+    assert sent.value.post_data_json == {"content": "Lantern casing supplier, corrected."}
+    expect(page.locator(".record", has_text="supplier, corrected").locator(".tag")).to_have_text("SENSITIVE")
+    assert vault.get(secret["id"]) is None
+    asked = []
+    page.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    row.get_by_role("button", name="Forget").click()
+    page.click("button[data-view=chat]")
+    say(page, "What about the Lantern casing?", "kimi")
+    card = page.locator(".msg.review")
+    expect(card).to_contain_text("an earlier version is missing or its history cannot be verified — stays on this device")
+    assert "stay restricted to this device" in asked[0]
+
+
 def test_f5_a_late_cloud_reply_cannot_recache_a_forgotten_excluded_record(page, server):
     calls, gate = server["calls"], server["provider_gate"]
     reseed(page, lambda: server["app"].state.vault.add(SECRET, "sensitive"))

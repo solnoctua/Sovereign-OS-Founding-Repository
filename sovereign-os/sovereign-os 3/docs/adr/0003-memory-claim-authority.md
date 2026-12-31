@@ -72,6 +72,7 @@ Two adversarial audits shaped this revision:
   - A record or claim cannot be inserted after its successor exists, which also makes cycles impossible.
   - A claim replacement requires its predecessor to be already `superseded`, or absent (for example, forgotten).
   - A record correction may name an `active` predecessor (it is superseded by the insert) or an already-superseded one with no successor.
+  - *Amended by [ADR-0007](0007-lineage-sensitivity.md) §5 (PROPOSED, implemented on a branch):* `POST /api/memories/{id}/correct` takes an optional `sensitivity`. Omitted, the correction is stored with its predecessor's effective sensitivity; `private` for a restricted predecessor is refused with 422 and nothing is written. No trigger enforces this: a correction written another way stays restricted when it is read.
 - **Payload chains are validated:** no self-supersession, duplicate IDs, forks or cycles, and an item with a successor in the payload must be `superseded`. Valid chains are applied predecessors-first, whatever their order in the file.
 
 ### Concurrency
@@ -103,7 +104,7 @@ Two adversarial audits shaped this revision:
 | Records | added as new evidence only | merged predecessors-first |
 | Never introduced (both) | a record that already exists (never replaced); one forgotten here; one cited by a claim already in the vault (would raise that claim's support); one whose correction is already here | same |
 | Correcting local evidence | refused (an untrusted file cannot change local state) | allowed if unambiguous; it only lowers support |
-| Claims | live claims (`proposed`/`approved`/`contested` in the file) become new `proposed` claims, `origin = imported`, with a deterministic namespaced ID (UUIDv5 of the file's ID), so a file can never occupy a genuine claim's ID; history and approvals are noted, not trusted; attached only to evidence present here; `rejected`/`superseded` skipped | history validated and replayed through the lifecycle triggers; prior authority preserved |
+| Claims | live claims (`proposed`/`approved`/`contested` in the file) become new `proposed` claims, `origin = imported`, with a deterministic namespaced ID (UUIDv5 of the file's ID), so a file can never occupy a genuine claim's ID; history and approvals are noted, not trusted; attached only to evidence present here; `rejected`/`superseded` skipped. *ADR-0007 §6 (PROPOSED):* a predecessor named in the file is kept as its namespaced ID, so the claim stays restricted to this device; a claim whose predecessor here is not `superseded`, or already has a successor, is skipped | history validated and replayed through the lifecycle triggers; prior authority preserved |
 | File tombstones | only filter the file's own content; **cannot delete local data** | **dominate**: matching local records are forgotten with dependent claims; matching local claims are forgotten |
 | Claims on forgotten evidence | skipped | skipped and tombstoned |
 | Existing local claims | never changed; support never raised | never changed; support never raised |

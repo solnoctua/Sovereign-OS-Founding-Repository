@@ -28,6 +28,12 @@ class NoteIn(BaseModel):
     sensitivity: Literal["private", "sensitive"] = "private"
 
 
+class CorrectionIn(BaseModel):
+    # Omitted, the correction inherits the record's effective sensitivity; it can never lower it (ADR-0007 §5).
+    content: str = Field(min_length=1, max_length=10000)
+    sensitivity: Literal["private", "sensitive"] | None = None
+
+
 class ClaimIn(BaseModel):
     # extra="forbid": a client-supplied `status` is rejected, not silently ignored.
     model_config = ConfigDict(extra="forbid")
@@ -300,7 +306,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     # `:path` because ADR-0002 accepted record ids of any text, including "/"; such a legacy record
     # must still be previewable, correctable and above all forgettable.
     @app.post("/api/memories/{record_id:path}/correct")
-    def correct(record_id: str, note: NoteIn):
+    def correct(record_id: str, note: CorrectionIn):
         try:
             return vault.add(note.content, note.sensitivity, supersedes_id=record_id)
         except KeyError as e:
