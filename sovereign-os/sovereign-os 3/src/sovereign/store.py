@@ -555,6 +555,9 @@ class Vault:
     def __init__(self, path: str):
         self.path = path
         Path(path).parent.mkdir(parents=True, exist_ok=True)
+        # Counts trusted restores in this process. A restore deletes every conversation, which would otherwise make a
+        # conversation look the same as before it; a reply requested before a restore is never saved after it.
+        self._generation = 0
         self._migrate()
 
     def _migrate(self) -> None:
@@ -1102,7 +1105,7 @@ class Vault:
                     model: str | None, reported_model: str | None, usage: dict | None, items: list[dict],
                     replaces: str | None = None, recalled: list[dict] | None = None,
                     files: list[dict] | None = None, web: dict | None = None,
-                    revision: int | None = None) -> dict:
+                    revision: str | None = None) -> dict:
         """Store one completed turn. Refused, storing nothing, when an item it was compiled with no longer exists
         (forgotten while the reply was being written): the same fence the tab applies (ADR-0008 §6.2).
 
@@ -1115,7 +1118,8 @@ class Vault:
 
         `revision` is `conversation_revision` as read before the reply was requested. A reply is written from the
         conversation's earlier exchanges even when its own question retrieved nothing, so if Forget cleared any of
-        this conversation in the meantime the reply is refused too: a late save must not restore what Forget removed."""
+        this conversation in the meantime the reply is refused too: a late save must not restore what Forget removed.
+        The same holds when the conversation was deleted or a trusted restore ran in the meantime."""
         recalled = recalled or []
         refs = {("claim" if i["type"] == "claim" else "record", i["id"]) for i in items}
         kept = [{k: i.get(k) for k in ("id", "type", "role", "label", "pinned")} for i in items]
@@ -1124,9 +1128,7 @@ class Vault:
         with self.connection(write=True) as db:
             if any(self._item_gone(db, i) for i in items):
                 return {"stored": False, "reason": "forgotten"}
-            # A conversation deleted while its reply was written is not brought back; one that did not exist yet (its
-            # first exchange) may have been created since, but not cleared.
-            if revision is not None and (now := self._revision(db, conversation_id)) != revision and (revision, now) != (-1, 0):
+            if revision is not None and self._revision(db, conversation_id) != revision:
                 return {"stored": False, "reason": "forgotten"}
             for r in recalled:
                 if not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", r["turn_id"]):
@@ -1157,14 +1159,13 @@ class Vault:
             db.execute("UPDATE conversations SET updated_at=? WHERE id=?", (at, conversation_id))
         return {"stored": True, "seq": seq}
 
-    @staticmethod
-    def _revision(db, conversation_id: str) -> int:
+    def _revision(self, db, conversation_id: str) -> str:
         row = db.execute("SELECT cleared FROM conversations WHERE id=?", (conversation_id,)).fetchone()
-        return -1 if row is None else row[0]
+        return f"{self._generation}:{'none' if row is None else row[0]}"
 
-    def conversation_revision(self, conversation_id: str) -> int:
-        """How many of this conversation's exchanges Forget has cleared, or -1 when it does not exist. It only grows, and only through
-        Forget."""
+    def conversation_revision(self, conversation_id: str) -> str:
+        """Changes whenever Forget clears any of this conversation, the conversation is deleted or created, or a
+        trusted restore runs. A reply is saved only if this is what it was when the reply was requested."""
         with self.connection() as db:
             return self._revision(db, conversation_id)
 
@@ -1638,6 +1639,7 @@ class Vault:
         with self.connection(write=True) as db:
             # A trusted restore clears every saved conversation (founder decision 2026-11-29, ADR-0014): what it
             # forgets or reintroduces cannot be traced through conversation text. Backups never contain conversations.
+            self._generation += 1
             conversations_cleared = db.execute("DELETE FROM conversations").rowcount
             live_before = db.execute("SELECT count(*) FROM claims").fetchone()[0]
             db.executemany("INSERT INTO tombstones(id,deleted_at) VALUES (?,?)", [(t["id"], t["deleted_at"]) for t in tombs])

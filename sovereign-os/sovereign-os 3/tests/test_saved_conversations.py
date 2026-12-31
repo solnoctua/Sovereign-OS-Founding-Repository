@@ -226,7 +226,23 @@ def test_a_reply_is_not_saved_when_forget_cleared_its_conversation_during_the_ca
     assert vault.record_turn("c1", "late", revision=before, **turn) == {"stored": False, "reason": "forgotten"}
     assert turns(client) == []
     assert vault.record_turn("c1", "next", revision=vault.conversation_revision("c1"), **turn)["stored"] is True
-    assert vault.conversation_revision("never-saved") == -1
+
+
+def test_a_reply_requested_before_a_trusted_restore_or_a_deletion_is_not_saved_after_it(client):
+    gone = note(client, "Lantern stores readings in SQLite.")
+    ask_local(client, "Where does Lantern store readings?", turn="t1")
+    vault = client.app.state.vault
+    turn = dict(kind="cloud", message="And then?", reply="Still SQLite.", provider="anthropic", model="m",
+                reported_model=None, usage=None, items=[])
+    before = vault.conversation_revision("c1")
+    backup = vault.export()
+    vault.restore_trusted(backup)                                          # clears every conversation; no Forget ran
+    assert vault.record_turn("c1", "late", revision=before, **turn) == {"stored": False, "reason": "forgotten"}
+    assert vault.record_turn("c1", "fresh", revision=vault.conversation_revision("c1"), **turn)["stored"] is True
+    before = vault.conversation_revision("c1")
+    assert client.delete("/api/conversations/c1").status_code == 200       # deleted while a reply was being written
+    assert vault.record_turn("c1", "late-2", revision=before, **turn) == {"stored": False, "reason": "forgotten"}
+    assert turns(client) == [] and gone
 
 
 def test_the_ask_path_binds_the_save_to_the_conversation_as_it_was_when_the_request_began(client, cloud, monkeypatch):
