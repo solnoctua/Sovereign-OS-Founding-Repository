@@ -455,6 +455,13 @@ def _office(data: bytes) -> tuple[str, str, str]:
             sheets.append("\n".join(rows))
         return "xlsx", "\n\n".join(sheets), note
     slides = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)), key=number)
+    if slides and {"ppt/presentation.xml", "ppt/_rels/presentation.xml.rels"} <= set(names):
+        # File numbers say when a slide was made; the presentation says where it is shown.
+        targets = {r.get("Id"): r.get("Target", "") for r in xml("ppt/_rels/presentation.xml.rels")}
+        shown = [targets.get(next((v for k, v in s.attrib.items() if k.endswith("}id")), None), "")
+                 for s in xml("ppt/presentation.xml").iter() if local(s) == "sldId"]
+        shown = [t.lstrip("/") if t.startswith("/") else posixpath.normpath("ppt/" + t) for t in shown]
+        slides = [n for n in dict.fromkeys(shown) if n in slides] or slides
     if slides:
         out = []
         for n, name in enumerate(slides, 1):

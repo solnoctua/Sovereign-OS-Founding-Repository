@@ -308,7 +308,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                  "retrieval_question_chars": context.POLICY.retrieval_question_chars,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
                 "files": {"max_file_bytes": attachments.MAX_FILE_BYTES, "max_files": attachments.MAX_FILES,
-                          "max_request_chars": attachments.MAX_REQUEST_CHARS},
+                          "max_request_chars": attachments.MAX_REQUEST_CHARS, "max_request_pages": attachments.MAX_REQUEST_PAGES},
                 "preferences": read_preferences(vault.path),
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
 

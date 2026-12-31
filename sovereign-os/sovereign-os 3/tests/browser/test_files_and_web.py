@@ -261,3 +261,15 @@ def test_a_stopped_search_lists_its_queries_and_a_retry_honours_the_switch(page,
     approve(page)
     expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone")
     assert "tools" in server["sent"][0] and "tools" not in server["sent"][1]
+
+
+def test_files_past_the_page_picture_limit_are_kept_as_text(page, server):
+    if page.size == "phone":
+        return
+    page.evaluate("state.files.max_request_pages=2")
+    attach(page, ("a.pdf", pdf("One", "Two")), ("b.pdf", pdf("Three")))
+    expect(page.locator("#draft-files .file-open")).to_have_text(["a.pdf", "b.pdf"])
+    expect(page.locator("#draft-files .file-chip").first).to_contain_text("2 pages")
+    expect(page.locator("#draft-files .file-chip").last).not_to_contain_text("page")
+    send(page, "Compare them")
+    expect(page.locator(".msg.review")).to_contain_text("Read as text only, because this conversation holds its limit of page pictures")

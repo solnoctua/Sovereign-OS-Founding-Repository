@@ -441,7 +441,11 @@ async function attachFiles(list){
       const data=await new Promise((done,fail)=>{const r=new FileReader();r.onload=()=>done(String(r.result).split(",",2)[1]||"");r.onerror=()=>fail(new Error("it could not be opened"));r.readAsDataURL(picked)});
       const file=await api("/api/files/read",{method:"POST",body:JSON.stringify({name:entry.name,data})});
       if(!wanted())continue;                                  // removed while it was being read
-      const total=[...carriedFiles(),...state.draftFiles.filter(f=>f.file).map(f=>f.file)].reduce((n,f)=>n+f.text.length,file.text.length);
+      const others=[...carriedFiles(),...state.draftFiles.filter(f=>f.file).map(f=>f.file)],total=others.reduce((n,f)=>n+f.text.length,file.text.length);
+      if(others.reduce((n,f)=>n+(f.pages?.length||0),file.pages?.length||0)>state.files.max_request_pages){
+        if(file.kind==="image"||!file.text.trim())throw new Error(`this conversation already holds its limit of ${state.files.max_request_pages} page pictures`);
+        file.pages=[];file.note=("Read as text only, because this conversation holds its limit of page pictures: formulas and figures may be lost. "+(file.note||"")).slice(0,500);
+      }
       if(total>state.files.max_request_chars)throw new Error("this conversation's files would hold too much text");
       Object.assign(entry,{status:"ready",file});
     }catch(e){if(!wanted())continue;Object.assign(entry,{status:"error",error:e.message})}
