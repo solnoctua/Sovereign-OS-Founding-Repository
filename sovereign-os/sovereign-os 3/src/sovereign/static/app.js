@@ -105,6 +105,7 @@ async function loadConversations(){
     archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)}));
 }
 async function openChat(chat){
+  state.draftWeb=false;
   if(!chat.loaded){
     try{
       const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
@@ -184,17 +185,23 @@ function historyBefore(chat,turn){
   const history=kept.map(m=>{const content=clip(m.content,limit);if(content!==m.content)clipped++;return {...m,content}});
   return {history,trimmed:eligible.length-kept.length,clipped};
 }
-// The files a turn carries, in the order they were attached, so [F1] stays the same file from one message to the next:
-// those of the earlier cloud exchanges, then its own (ADR-0025). A file attached to a local search never travels.
+// The files a turn carries: those of the earlier cloud exchanges, then its own (ADR-0025). Each keeps the number it was
+// first sent under, so [F2] stays the same file after an earlier exchange is removed. Files of a local search never travel.
 function filesFor(chat,turn){
   const stop=chat.turns.findIndex(t=>t.id===(turn.replaces||turn.id));
   const earlier=chat.turns.slice(0,stop<0?chat.turns.length:stop).filter(t=>t.status==="done"&&t.provider!=="local").flatMap(t=>t.files||[]);
   return [...earlier.map(f=>({...f,earlier:true})),...(turn.files||[]).map(f=>({...f,earlier:false}))];
 }
-const wireFiles=files=>files.map(({name,kind,text,note,earlier})=>({name,kind,text,note:note||"",earlier:!!earlier}));
+function numberFiles(chat,turn){
+  if(!turn.files?.length)return;
+  let n=filesFor(chat,turn).filter(f=>f.earlier).reduce((top,f)=>Math.max(top,f.number||0),0);
+  turn.files=turn.files.map(f=>({...f,number:++n}));
+}
+const wireFiles=files=>files.map(({name,kind,text,note,earlier,number})=>({name,kind,text,note:note||"",earlier:!!earlier,...(number?{number}:{})}));
 const searchable=id=>!!state.providers.find(p=>p.id===id)?.web_search;
 const webWanted=()=>activeChat()?!!activeChat().web:state.draftWeb;
 function cloudRequest(chat,turn){
+  numberFiles(chat,turn);
   const files=wireFiles(filesFor(chat,turn));
   const {history,trimmed,clipped}=historyBefore(chat,turn);
   return {request:{question:turn.message,provider:turn.provider,...(turn.model?{model:turn.model}:{}),stream:!!turn.stream,options:turn.options||{},visuals:!!turn.visuals,source_ids:turn.pins,conversation:{history},conversation_id:chat.id,...(turn.recall===false?{recall:false}:{}),...(turn.web?{web:true}:{}),...(files.length?{files}:{})},trimmed,clipped};
@@ -402,11 +409,13 @@ function regenerate(chat,turn){
 function editLast(chat,turn){
   if(turn.status==="done"&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
+  if(["done","local"].includes(turn.status))sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"});   // or a reload brings it back
   $("message").value=turn.message;restoreFiles(turn);autosize();draw(chat);$("message").focus();
 }
 function restoreFiles(turn){
-  if(state.draftFiles.length||!turn.files?.length)return;
-  state.draftFiles=turn.files.map(file=>({id:uid(),name:file.name,status:"ready",file}));drawDraftFiles();
+  // The message returns with its own files; ones attached to the draft meanwhile stay, visibly, after them.
+  if(!turn.files?.length)return;
+  state.draftFiles=[...turn.files.map(({number,...file})=>({id:uid(),name:file.name,status:"ready",file})),...state.draftFiles];drawDraftFiles();
 }
 // --- Files and web search (ADR-0025) ------------------------------------------------------------------------------
 // The server reads a file into text on this computer and forgets it; the tab holds the text until its message is sent.
@@ -415,17 +424,18 @@ function carriedFiles(){const chat=activeChat();return chat?filesFor(chat,{id:"n
 async function attachFiles(list){
   for(const picked of list){
     const held=carriedFiles().length+state.draftFiles.filter(f=>f.status!=="error").length;
-    const entry={id:uid(),name:picked.name||"file",status:"reading"};state.draftFiles.push(entry);drawDraftFiles();
+    const entry={id:uid(),name:picked.name||"file",status:"reading"},wanted=()=>state.draftFiles.includes(entry);state.draftFiles.push(entry);drawDraftFiles();
     try{
       if(held>=state.files.max_files)throw new Error(`one conversation carries at most ${state.files.max_files} files`);
       if(picked.size>state.files.max_file_bytes)throw new Error(`it is larger than ${Math.round(state.files.max_file_bytes/1048576)} MB`);
       if(!picked.size)throw new Error("it is empty");
       const data=await new Promise((done,fail)=>{const r=new FileReader();r.onload=()=>done(String(r.result).split(",",2)[1]||"");r.onerror=()=>fail(new Error("it could not be opened"));r.readAsDataURL(picked)});
       const file=await api("/api/files/read",{method:"POST",body:JSON.stringify({name:entry.name,data})});
+      if(!wanted())continue;                                  // removed while it was being read
       const total=[...carriedFiles(),...state.draftFiles.filter(f=>f.file).map(f=>f.file)].reduce((n,f)=>n+f.text.length,file.text.length);
       if(total>state.files.max_request_chars)throw new Error("this conversation's files would hold too much text");
       Object.assign(entry,{status:"ready",file});
-    }catch(e){Object.assign(entry,{status:"error",error:e.message})}
+    }catch(e){if(!wanted())continue;Object.assign(entry,{status:"error",error:e.message})}
     drawDraftFiles();
   }
 }
@@ -435,7 +445,9 @@ function drawDraftFiles(){
     const chip=el("span","pin file-chip"+(f.status==="error"?" failed":""));
     if(f.status==="ready"){const open=button(f.name,()=>showFile(f.file),"file-open");open.title="Show the text a model would receive";chip.append(open,el("small","",fileSize(f.file)))}
     else chip.append(el("span","",f.status==="reading"?`Reading ${f.name}…`:`${f.name} was not attached: ${f.error}`));
-    if(f.status!=="reading"){const x=button("×",()=>{state.draftFiles=state.draftFiles.filter(d=>d!==f);drawDraftFiles()},"pin-remove");x.setAttribute("aria-label",`Remove ${f.name}`);chip.append(x)}
+    const x=button("×",()=>{const at=state.draftFiles.indexOf(f);state.draftFiles=state.draftFiles.filter(d=>d!==f);drawDraftFiles();
+      const rest=box.querySelectorAll(".pin-remove");(rest[Math.min(at,rest.length-1)]||$("message")).focus()},"pin-remove");
+    x.setAttribute("aria-label",`Remove ${f.name}`);chip.append(x);
     box.append(chip);
   }
   updateComposer();
@@ -452,11 +464,12 @@ function showFile(f){
 }
 function drawWeb(){
   const b=$("web-toggle"),can=searchable($("provider").value),on=can&&webWanted();
-  b.disabled=!can;b.setAttribute("aria-pressed",String(on));b.setAttribute("aria-label",`Web search ${on?"on":"off"}`);
-  b.title=!can?"Web search is available with Claude and ChatGPT.":on?"Web search is on for this conversation. The model may search when it helps.":"Let the model search the web in this conversation";
+  const held=["preparing","review","blocked"].includes(pendingTurn(activeChat())?.status);   // its request is already fixed
+  b.disabled=!can||held;b.setAttribute("aria-pressed",String(on));b.setAttribute("aria-label",`Web search ${on?"on":"off"}`);
+  b.title=!can?"Web search is available with Claude and ChatGPT.":held?"Approve or cancel the message above first.":on?"Web search is on for this conversation. The model may search when it helps.":"Let the model search the web in this conversation";
 }
 function toggleWeb(){
-  const chat=activeChat();if(chat)chat.web=!chat.web;else state.draftWeb=!state.draftWeb;
+  const chat=activeChat();if(chat){chat.web=!chat.web;if(!chat.web&&chat.grant)chat.grant.web=false}else state.draftWeb=!state.draftWeb;
   updateComposer();
 }
 const pageKey=u=>{try{return new URL(u).href}catch{return null}};
@@ -685,7 +698,7 @@ function reviewCard(chat,turn){
     const quoted=plan.recall?.included||[],writers=[...new Set(quoted.map(r=>r.provider).filter(p=>p!==turn.provider))];
     if(quoted.length)parts.push(`passages from ${quoted.length} earlier exchange${s(quoted.length)} in your other conversations`);
     card.append(el("p","review-summary",`Leaves this device: ${listJoin(parts)}.`));
-    if(turn.web)card.append(el("p","warn web-warning",`Web search is on: ${provider} may search the web for this message. The model writes the search queries itself and is told to keep your private details out of them, but VELA cannot check a query before it is sent. The queries are listed with the reply.`));
+    if(turn.web)card.append(el("p","warn web-warning",`Web search is on: ${provider} may search the web for this message. The model writes the search queries itself and is told to keep your private details out of them, but VELA cannot check a query before it is sent. The queries are listed with the reply${turn.provider==="claude-subscription"?"; Claude's search helper may reword them":""}.`));
     if(partial.length)card.append(el("p","micro",`Only part of ${partial.length===1?`"${partial[0].name}"`:`${partial.length} files`} fits: the opening and the passages closest to your message are sent, and the model is told so.`));
     if(writers.length)card.append(el("p","warn",`The earlier passages include replies written by ${listJoin(writers.map(providerName))}: approving sends them to ${provider}.`));
     if(searchedPart(turn.message))card.append(el("p","micro search-scope",searchedPart(turn.message)));
@@ -709,7 +722,7 @@ function reviewCard(chat,turn){
   if(plan.files){
     const d=el("details","items");d.open=true;d.append(el("summary","",`Files to send (${plan.files.files.length})`));
     const held=filesFor(chat,turn);
-    plan.files.files.forEach((f,i)=>{const node=el("div","context-item");node.append(el("small","",[`▢ file [${f.label}]`,f.earlier?"attached earlier in this conversation":"attached to this message",f.sent_chars===f.chars?`${compact(f.chars)} characters, all sent`:`${compact(f.sent_chars)} of ${compact(f.chars)} characters sent`].join(" · ")),held[i]?fileChip(held[i]):document.createTextNode(f.name));d.append(node)});
+    plan.files.files.forEach((f,i)=>{const node=el("div","context-item");node.append(el("small","",[`▢ file [${f.label}]`,f.earlier?"attached earlier in this conversation":"attached to this message",f.sent_chars===f.chars?`${compact(f.chars)} characters, all sent`:`${compact(f.sent_chars)} of ${compact(f.chars)} characters sent`].join(" · ")),held[i]?fileChip(held[i]):document.createTextNode(f.name));if(f.note)node.append(el("small","file-note",f.note));d.append(node)});
     card.append(d);
   }
   if(plan.outbound){const d=el("details","payload");d.append(el("summary","","Exact payload"),el("pre","",plan.outbound.messages.map(m=>`[${m.role}]\n${m.content}`).join("\n\n")));card.append(d)}
@@ -753,7 +766,7 @@ function replyView(chat,turn,isLast){
   const quoted=turn.context?.recall?.included||[],earlierLabels=new Map(quoted.map(r=>[r.label,r]));
   const sentFiles=filesFor(chat,turn);
   const cite=label=>{
-    if(label[0]==="F"){const f=sentFiles[Number(label.slice(1))-1];if(!f)return el("span","cite unknown",`[${label}]`);const chip=button(label,()=>showFile(f),"cite");chip.title=`File: ${f.name}`;return chip}
+    if(label[0]==="F"){const f=sentFiles.find(x=>x.number===Number(label.slice(1)));if(!f)return el("span","cite unknown",`[${label}]`);const chip=button(label,()=>showFile(f),"cite");chip.title=`File: ${f.name}`;return chip}
     const r=earlierLabels.get(label);
     if(r){const chip=button(label,()=>openConversation(r.conversation_id),"cite");chip.title=`Earlier conversation: ${r.title||"Untitled"}`;return chip}
     const x=labels.get(label);if(!x)return el("span","cite unknown",`[${label}]`);

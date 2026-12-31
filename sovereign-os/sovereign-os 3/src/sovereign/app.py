@@ -104,12 +104,19 @@ class AttachedFile(BaseModel):
     kind: Literal[attachments.KINDS]
     text: Text = Field(min_length=1, max_length=attachments.MAX_FILE_CHARS)
     note: Text = Field(default="", max_length=attachments.MAX_NOTE)
+    number: int | None = Field(default=None, ge=1, le=9999)      # its [F<number>] for the life of the conversation
     earlier: bool = False           # attached to an earlier message of this conversation
 
 
 def _bounded_files(files: list[AttachedFile]) -> list[AttachedFile]:
     if sum(len(f.text) for f in files) > attachments.MAX_REQUEST_CHARS:
         raise ValueError("The attached files hold too much text for one request. Remove one of them.")
+    if all(f.number is None for f in files):
+        for n, f in enumerate(files, 1):
+            f.number = n
+    numbers = [f.number or 0 for f in files]
+    if numbers != sorted(set(numbers)) or 0 in numbers:
+        raise ValueError("File numbers must rise from one file to the next.")
     return files
 
 

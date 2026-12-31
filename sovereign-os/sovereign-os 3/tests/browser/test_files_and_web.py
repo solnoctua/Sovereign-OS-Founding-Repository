@@ -183,3 +183,50 @@ def test_turning_search_on_needs_a_new_review_and_local_routes_never_offer_it(pa
     send(page, "Local with a file")
     expect(page.locator("#composer-note")).to_contain_text("Choose a model to use these files")
     expect(page.locator("#message")).to_have_value("Local with a file")
+
+
+def approve(page, name="Approve & send"):
+    page.get_by_role("button", name=name).click()
+
+
+def test_edit_remove_and_cancel_keep_each_message_with_its_own_files(page, server):
+    if page.size == "phone":
+        return
+    page.on("dialog", lambda d: d.accept())
+    send_with = lambda name, text: (attach(page, (name, name.encode())), expect(page.locator("#draft-files .file-chip")).to_have_count(1), send(page, text))   # noqa: E731
+    send_with("one.txt", "First")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone")
+    send_with("two.txt", "Second")
+    approve(page)
+    expect(page.locator(".msg.assistant")).to_have_count(2)
+    page.get_by_role("button", name="Remove this message and its reply").first.click()     # [F1] was one.txt; it must not become two.txt
+    expect(page.locator(".msg.assistant")).to_have_count(1)
+    expect(page.locator(".msg.assistant .cite.unknown")).to_have_text("[F1]")
+    attach(page, ("draft.txt", b"draft"))
+    expect(page.locator("#draft-files .file-chip")).to_have_count(1)
+    page.get_by_role("button", name="Edit", exact=True).click()
+    expect(page.locator("#draft-files .file-open")).to_have_text(["two.txt", "draft.txt"])
+    page.get_by_role("button", name="Remove draft.txt").press("Enter")
+    expect(page.get_by_role("button", name="Remove two.txt")).to_be_focused()
+    page.reload()
+    expect(page.locator(".chat-open")).to_have_count(1)
+    page.locator(".chat-open").first.click()
+    expect(page.locator(".msg.assistant")).to_have_count(0)                      # the edited exchange does not return
+
+
+def test_search_cannot_be_switched_during_a_review_and_turning_it_off_withdraws_it(page, server):
+    if page.size == "phone":
+        return
+    server["release"].set()
+    page.click("#web-toggle")
+    send(page, "First question")
+    expect(page.locator(".msg.review")).to_be_visible()
+    expect(page.locator("#web-toggle")).to_be_disabled()
+    approve(page, "Approve for this conversation")
+    expect(page.locator(".msg.assistant .web-sources")).to_be_visible()
+    page.click("#web-toggle")
+    page.click("#web-toggle")
+    send(page, "Second question")
+    expect(page.locator(".msg.review .web-warning")).to_be_visible()             # on again: asked again
+    assert len(server["sent"]) == 1

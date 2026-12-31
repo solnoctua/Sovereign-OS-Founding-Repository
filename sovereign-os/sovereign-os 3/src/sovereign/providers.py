@@ -364,16 +364,20 @@ def _complete_nonstream(data: dict, provider: str, trail=None):
     if provider == "openai":
         if data.get("status") != "completed":
             raise ProviderError("incomplete")
-        texts = []
+        texts, gap = [], False
         for item in data.get("output", []):
             if item.get("type") == "reasoning":
                 continue
             if trail is not None:
                 _openai_item(item, trail)
                 if item.get("type") == "web_search_call":
+                    gap = True
                     continue
             if item.get("type") != "message":
                 raise ProviderError("protocol")
+            if gap and texts:
+                texts.append("\n\n")
+            gap = False
             for block in item.get("content", []):
                 if block.get("type") == "output_text":
                     texts.append(block["text"])
@@ -387,13 +391,17 @@ def _complete_nonstream(data: dict, provider: str, trail=None):
             raise ProviderError("refusal")
         if data.get("stop_reason") != "end_turn":
             raise ProviderError("incomplete")
-        texts = []
+        texts, gap = [], False
         for block in data.get("content", []):
             if block.get("type") == "text":
+                if gap and texts:
+                    texts.append("\n\n")
+                gap = False
                 texts.append(block["text"])
                 if trail is not None:
                     texts.append(_anthropic_citations(block.get("citations") or [], trail))
             elif trail is not None and block.get("type") == "server_tool_use" and block.get("name") == "web_search":
+                gap = True
                 trail.query((block.get("input") or {}).get("query"))
             elif trail is not None and block.get("type") == "web_search_tool_result":
                 _anthropic_results(block, trail)
@@ -411,6 +419,7 @@ def _complete_nonstream(data: dict, provider: str, trail=None):
 
 async def _stream_events(response, provider: str, trail=None):
     """One reply as events. `trail` is given only when web search was approved; without it any tool is refused."""
+    gap = wrote = False     # text written before a search is a separate paragraph from what follows it
     blocks = {}             # Claude's open content blocks: index -> partial query text or citations
     usage, reason = _usage(None, provider), None
     terminal = False
@@ -459,7 +468,8 @@ async def _stream_events(response, provider: str, trail=None):
             raise ProviderError("rate_limit" if code == "subscription_sharing_usage_limit_exceeded" else "unavailable")
         if provider == "openai":
             if kind in {"response.output_text.delta", "response.refusal.delta"}:
-                yield _delta(event["delta"])
+                yield _delta(("\n\n" if gap and wrote else "") + event["delta"])
+                gap, wrote = False, True
             elif kind == "response.completed":
                 if event.get("response", {}).get("status") != "completed":
                     raise ProviderError("incomplete")
@@ -478,6 +488,7 @@ async def _stream_events(response, provider: str, trail=None):
             elif kind == "response.output_item.added" and event.get("item", {}).get("type") not in {"message", "reasoning"}:
                 if trail is None or event.get("item", {}).get("type") != "web_search_call":
                     raise ProviderError("protocol")
+                gap = True
                 yield _searching()
         else:
             if kind == "message_start":
@@ -486,6 +497,7 @@ async def _stream_events(response, provider: str, trail=None):
                 block = event.get("content_block", {})
                 if trail is not None and block.get("type") == "server_tool_use" and block.get("name") == "web_search":
                     blocks[event.get("index")] = ""
+                    gap = True
                     yield _searching()
                 elif trail is not None and block.get("type") == "web_search_tool_result":
                     _anthropic_results(block, trail)
@@ -503,11 +515,14 @@ async def _stream_events(response, provider: str, trail=None):
                 elif _anthropic_citations(held, trail):
                     yield _delta(_anthropic_citations(held, trail))
             elif kind == "content_block_delta" and event.get("delta", {}).get("type") == "text_delta":
-                yield _delta(event["delta"]["text"])
+                yield _delta(("\n\n" if gap and wrote else "") + event["delta"]["text"])
+                gap, wrote = False, True
             elif kind == "message_delta":
                 reason = event.get("delta", {}).get("stop_reason") or reason
                 if event.get("usage"):
                     usage["output_tokens"] = _integer(event["usage"].get("output_tokens"))
+                    if trail is not None:       # pages a search returned are read as input after the reply began
+                        usage["input_tokens"] = _integer(event["usage"].get("input_tokens")) or usage["input_tokens"]
             elif kind == "message_stop":
                 if reason == "refusal":
                     raise ProviderError("refusal")

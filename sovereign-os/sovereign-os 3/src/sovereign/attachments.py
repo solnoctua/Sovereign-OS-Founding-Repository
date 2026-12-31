@@ -17,6 +17,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 
 VERSION = "sovereign.files.v0"
 MAX_FILE_BYTES = 25 * 1024 * 1024
@@ -27,6 +28,8 @@ MAX_NAME, MAX_NOTE = 200, 500
 KINDS = ("text", "pdf", "docx", "xlsx", "pptx")
 PARSE_SECONDS = 60
 _MAX_UNZIPPED = 200 * 1024 * 1024
+_MAX_ELEMENTS = 2_000_000           # XML elements held at once; markup weighs far more in memory than on disk
+_PARSERS = threading.BoundedSemaphore(2)      # parser processes at once
 
 
 class FileError(ValueError):
@@ -95,8 +98,9 @@ def extract(name: str, data: bytes) -> dict:
 
 def _parse_isolated(data: bytes) -> tuple[str, str, str]:
     try:
-        done = subprocess.run([sys.executable, "-I", __file__], input=data, capture_output=True, env={}, cwd="/",
-                              timeout=PARSE_SECONDS, check=False)
+        with _PARSERS:
+            done = subprocess.run([sys.executable, "-I", __file__], input=data, capture_output=True, env={}, cwd="/",
+                                  timeout=PARSE_SECONDS, check=False)
         out = json.loads(done.stdout) if done.returncode == 0 else {}
     except subprocess.TimeoutExpired:
         raise FileError("This file took too long to read.") from None
@@ -164,7 +168,7 @@ def select(files: list[dict], score, quote, provider: str, policy: FilePolicy = 
                     ranges[-1] = (ranges[-1][0], cuts[i][1])
                 else:
                     ranges.append(cuts[i])
-        chosen.append({"label": f"F{n}", "name": quote(file["name"]), "kind": file["kind"], "earlier": bool(file.get("earlier")),
+        chosen.append({"label": f"F{file.get('number') or n}", "note": quote(file.get("note") or ""), "name": quote(file["name"]), "kind": file["kind"], "earlier": bool(file.get("earlier")),
                        "chars": len(text), "sent_chars": sum(b - a for a, b in ranges), "ranges": ranges,
                        "sha256": hashlib.sha256(file["text"].encode("utf-8")).hexdigest(),
                        "passages": [text[a:b] for a, b in ranges]})
@@ -178,7 +182,8 @@ def payload(selection: dict) -> list[dict]:
         whole = f["sent_chars"] == f["chars"]
         out.append({"label": f["label"], "name": f["name"], "type": f["kind"],
                     "attached": "earlier in this conversation" if f["earlier"] else "with this message",
-                    "complete": whole,
+                    "all_extracted_text_sent": whole,
+                    **({"extraction_note": f["note"]} if f["note"] else {}),
                     **({"text": f["passages"][0]} if whole else
                        {"length_in_characters": f["chars"],
                         "passages": [{"characters": f"{a + 1}-{b}", "text": t} for (a, b), t in zip(f["ranges"], f["passages"])]})})
@@ -188,7 +193,7 @@ def payload(selection: dict) -> list[dict]:
 def describe(selection: dict) -> dict:
     """What the preview lists about the files. Their text is in the exact payload, not repeated here."""
     return {**{k: selection[k] for k in ("policy_version", "budget")},
-            "files": [{k: f[k] for k in ("label", "name", "kind", "earlier", "chars", "sent_chars")} for f in selection["files"]]}
+            "files": [{k: f[k] for k in ("label", "name", "kind", "note", "earlier", "chars", "sent_chars")} for f in selection["files"]]}
 
 
 # --- The isolated parser (runs as a script; standard library and pypdf only) -------------------------------------
@@ -224,17 +229,45 @@ def _office(data: bytes) -> tuple[str, str, str]:
     archive = zipfile.ZipFile(io.BytesIO(data))
     names, budget = set(archive.namelist()), [_MAX_UNZIPPED]
 
-    def xml(name: str):
+    local = lambda node: node.tag.rsplit("}", 1)[-1]                       # noqa: E731
+
+    class Enough(Exception):
+        pass
+
+    class Builder(ET.TreeBuilder):
+        """Refuses declarations and too much markup, drops the second copy Word keeps of a text box, and hands each
+        finished spreadsheet row to `row` and forgets it, so a sheet is never held whole."""
+        def __init__(self, row=None):
+            super().__init__()
+            self.row, self.held = row, 0
+
+        def doctype(self, *_):
+            raise FileError("This file contains markup that is not allowed in Office files.")
+
+        def start(self, tag, attrs):
+            self.held += 1
+            if self.held > _MAX_ELEMENTS:
+                raise FileError("This file is too large once unpacked.")
+            return super().start(tag, attrs)
+
+        def end(self, tag):
+            node, name = super().end(tag), tag.rsplit("}", 1)[-1]
+            if name == "Fallback":
+                node.clear()
+            elif name == "row" and self.row:
+                self.row(node)
+                node.clear()
+                self.held = 0
+            return node
+
+    def xml(name: str, row=None):
         with archive.open(name) as member:
             raw = member.read(budget[0] + 1)
         budget[0] -= len(raw)
         if budget[0] < 0:
             raise FileError("This file is too large once unpacked.")
-        if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
-            raise FileError("This file contains markup that is not allowed in Office files.")
-        return ET.fromstring(raw)
+        return ET.fromstring(raw, ET.XMLParser(target=Builder(row)))
 
-    local = lambda node: node.tag.rsplit("}", 1)[-1]                       # noqa: E731
     number = lambda name: int(re.search(r"(\d+)\.xml$", name).group(1))     # noqa: E731
 
     def words(node) -> str:                   # the visible text of one paragraph
@@ -249,6 +282,13 @@ def _office(data: bytes) -> tuple[str, str, str]:
                 out.append("\n")
         return "".join(out)
 
+    def paragraphs(node):                     # not the ones inside another: `words` already reads those
+        for child in node:
+            if local(child) == "p":
+                yield child
+            else:
+                yield from paragraphs(child)
+
     if "word/document.xml" in names:
         lines = []
 
@@ -258,7 +298,7 @@ def _office(data: bytes) -> tuple[str, str, str]:
                 if tag == "p":
                     lines.append(words(child))
                 elif tag == "tr":
-                    lines.append("\t".join(" ".join(words(p) for p in cell.iter() if local(p) == "p")
+                    lines.append("\t".join(" ".join(words(p) for p in paragraphs(cell))
                                            for cell in child if local(cell) == "tc"))
                 else:
                     walk(child)
@@ -281,7 +321,9 @@ def _office(data: bytes) -> tuple[str, str, str]:
             if path not in names or size > 2 * MAX_FILE_CHARS:
                 continue
             rows = [f"[Sheet: {sheet.get('name', '')}]"]
-            for row in (r for r in xml(path).iter() if local(r) == "row"):
+
+            def read(row):
+                nonlocal size
                 cells = []
                 for cell in row:
                     ref, column = re.match(r"[A-Z]{1,3}", cell.get("r", "")), 0
@@ -298,17 +340,25 @@ def _office(data: bytes) -> tuple[str, str, str]:
                     elif kind == "b":
                         value = "TRUE" if value == "1" else "FALSE"
                     cells.append(value.replace("\n", " ").replace("\t", " "))
+                    size += len(value)                      # per cell: many cells can repeat one long shared text
+                    if size > 2 * MAX_FILE_CHARS:
+                        break
                 rows.append("\t".join(cells).rstrip("\t"))
-                size += len(rows[-1])
+                size += len(cells)
                 if size > 2 * MAX_FILE_CHARS:
-                    break
+                    raise Enough
+
+            try:
+                xml(path, read)
+            except Enough:
+                pass
             sheets.append("\n".join(rows))
         return "xlsx", "\n\n".join(sheets), "Cell values only: dates can appear as Excel day numbers; charts are not read."
     slides = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)), key=number)
     if slides:
         out = []
         for n, name in enumerate(slides, 1):
-            out.append(f"[Slide {n}]\n" + "\n".join(words(p) for p in xml(name).iter() if local(p) == "p"))
+            out.append(f"[Slide {n}]\n" + "\n".join(words(p) for p in paragraphs(xml(name))))
         return "pptx", "\n\n".join(out), "Slide text only: pictures, charts and speaker notes are not read."
     raise FileError("This file type cannot be read yet. Use PDF, Word, Excel, PowerPoint, text, CSV or code.")
 

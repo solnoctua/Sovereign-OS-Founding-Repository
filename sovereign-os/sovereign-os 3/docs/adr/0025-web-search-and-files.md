@@ -28,10 +28,13 @@ internet, and imported content being data, never instructions.
    token-bound request. A conversation approval (ADR-0016) covers search only if search was on when it was given;
    turning it on later brings the review back.
 4. **At most 8 searches** in one reply where the provider accepts a limit (16 calls on the OpenAI API, which counts
-   opening a page). The ChatGPT plan route rejects that field, so only the stream limits bound it there.
+   opening a page). The ChatGPT plan route rejects that field, so only the stream limits bound it there. On the Claude
+   subscription the limit is 8 calls to the search tool; each is a request to a helper that may run several searches.
 5. **The model writes the queries**, and it can see the approved context while it does. It is told to keep private
    details out of them. That is an instruction, not a control. The review says so before the first send; each query is
-   shown while it runs and listed with the reply.
+   shown while it runs and listed with the reply. On the Claude subscription that is the query given to the helper,
+   which can word its own searches differently; those are not reported to Sovereign.
+   Turning search off also withdraws it from the conversation approval, and it cannot be switched during a review.
 6. **Links:** an address in a reply is a live link only if the provider returned it as a source for that turn. Every
    other address stays inert text. Links open a new tab with no opener and no referrer, and nothing is preloaded.
 7. **Claude subscription:** `WebSearch` is the only tool offered and only while search is on. The start-up report must
@@ -45,7 +48,8 @@ internet, and imported content being data, never instructions.
 9. **In the request:** the text travels in its own labelled block (`[F1]`, `[F2]`...), marked as untrusted data. It is
    part of the exact preview and the token. It is not memory, not evidence and not authority.
 10. **Budget:** 200,000 characters of file text per request, 40,000 for Ollama. A larger file sends its opening and the
-    passages closest to the message. The review and the model are both told that it is partial.
+    passages closest to the message. The review and the model are both told that it is partial, and what extraction
+    could not read (scanned pages, for example). A file keeps its number for the life of the conversation.
 11. **Limits:** 25 MB and 1,000,000 characters per file, 20 files and 5,000,000 characters per request.
 12. **Local-only stays local:** in local mode nothing is sent, and there is no fallback to another route.
 
@@ -76,6 +80,8 @@ local stand-in for its API.
   search off is the control. OpenAI's hosted search can open live pages.
 - The Claude runtime adds some environment text of its own to the system prompt; the preview does not show it.
 - Files are sent again with every later message of the conversation, which uses tokens each time.
+- A Claude API reply that pauses for a very long search ends as incomplete and is not saved.
+- Draft files, like the draft message, stay in the composer when the person switches conversation.
 - No pictures, scans or OCR. Excel dates appear as day numbers. PDF tables lose their layout.
 - Claude API search is billed separately ($10 per 1,000 searches when read), beyond the token price shown.
 - The parser process has no keys and is limited in time and size, but it runs as the same user, with file and network

@@ -202,7 +202,8 @@ def test_any_other_tool_ends_the_request(monkeypatch, enabled, web, messages):
     assert raised.value.code == "protocol"
 
 
-def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_the_query(monkeypatch, enabled, tmp_path):
+@pytest.mark.parametrize("asked", [1, 12])
+def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_the_query(monkeypatch, enabled, tmp_path, asked):
     """The real bundled program against a local stand-in for Anthropic's API: no account, no internet."""
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -235,7 +236,7 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
             elif "tool_result" in json.dumps(body["messages"]):
                 data = reply([{"type": "text", "text": f"It is 12 ([Prices]({PAGE}))."}], "end_turn")
             else:
-                data = reply([{"type": "tool_use", "id": "toolu_1", "name": "WebSearch", "input": {"query": "lantern price"}}], "tool_use")
+                data = reply([{"type": "tool_use", "id": f"toolu_{n}", "name": "WebSearch", "input": {"query": "lantern price"}} for n in range(asked)], "tool_use")
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
             self.send_header("content-length", str(len(data)))
@@ -260,4 +261,5 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
     offered = {t["name"] for body in requests for t in body.get("tools", []) if not t.get("defer_loading")}
     assert offered == {"WebSearch", "web_search"}                     # nothing that reads files, runs commands or fetches
     searches = [json.dumps(b) for b in requests if any(t.get("name") == "web_search" for t in b.get("tools", []))]
-    assert len(searches) == 1 and "SYSTEM-FROM-COMPILER" not in searches[0] and "MESSAGE:" not in searches[0]
+    assert len(searches) == min(asked, 8)                             # the runtime itself stops at the limit
+    assert not any("SYSTEM-FROM-COMPILER" in s or "MESSAGE:" in s for s in searches)

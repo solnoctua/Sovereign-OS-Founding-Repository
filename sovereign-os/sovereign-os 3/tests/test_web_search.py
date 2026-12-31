@@ -150,3 +150,27 @@ def test_the_trail_is_bounded_and_falls_back_to_the_pages_found():
     out = trail.finish("no citation")
     assert len(out["queries"]) == web.MAX_QUERIES and len(out["sources"]) == 10 and out["cited"] is False
     assert [s["url"] for s in trail.finish("see https://example.com/77.")["sources"]] == ["https://example.com/77"]
+
+
+def test_text_before_and_after_a_search_stays_apart_and_searched_pages_count_as_input(keys, monkeypatch):
+    call = {"type": "server_tool_use", "name": "web_search", "input": {"query": "q"}}
+    first, last = {"type": "text", "text": "Looking."}, {"type": "text", "text": "# Prices"}
+    stream = sse({"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}},
+                 {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Looking."}},
+                 {"type": "content_block_start", "index": 1, "content_block": {**call, "input": {}}},
+                 {"type": "content_block_stop", "index": 1},
+                 {"type": "content_block_delta", "index": 2, "delta": {"type": "text_delta", "text": "# "}},
+                 {"type": "content_block_delta", "index": 2, "delta": {"type": "text_delta", "text": "Prices"}},
+                 {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"input_tokens": 70, "output_tokens": 5}},
+                 {"type": "message_stop"})
+    _, events, done = run(monkeypatch, "anthropic", stream)
+    assert text_of(events) == "Looking.\n\n# Prices" and done["usage"]["input_tokens"] == 70
+    whole = {"stop_reason": "end_turn", "content": [first, call, last], "usage": {}}
+    assert run(monkeypatch, "anthropic", json.dumps(whole).encode(), stream=False)[1] == "Looking.\n\n# Prices"
+    say = lambda t: {"type": "message", "content": [{"type": "output_text", "text": t}]}   # noqa: E731
+    output = [say("Looking."), SEARCH, say("# Prices")]
+    stream = sse({"type": "response.output_text.delta", "delta": "Looking."}, {"type": "response.output_item.added", "item": {"type": "web_search_call"}},
+                 {"type": "response.output_text.delta", "delta": "# "}, {"type": "response.output_text.delta", "delta": "Prices"},
+                 {"type": "response.completed", "response": {"status": "completed", "output": output, "usage": {}}})
+    assert text_of(run(monkeypatch, "openai", stream)[1]) == "Looking.\n\n# Prices"
+    assert run(monkeypatch, "openai", json.dumps({"status": "completed", "output": output, "usage": {}}).encode(), stream=False)[1] == "Looking.\n\n# Prices"

@@ -226,7 +226,7 @@ def test_a_reply_is_not_saved_when_forget_cleared_its_conversation_during_the_ca
     assert vault.record_turn("c1", "late", revision=before, **turn) == {"stored": False, "reason": "forgotten"}
     assert turns(client) == []
     assert vault.record_turn("c1", "next", revision=vault.conversation_revision("c1"), **turn)["stored"] is True
-    assert vault.conversation_revision("never-saved") == 0
+    assert vault.conversation_revision("never-saved") == -1
 
 
 def test_the_ask_path_binds_the_save_to_the_conversation_as_it_was_when_the_request_began(client, cloud, monkeypatch):

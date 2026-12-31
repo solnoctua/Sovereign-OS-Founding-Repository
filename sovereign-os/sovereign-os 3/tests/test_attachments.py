@@ -129,7 +129,7 @@ def test_short_files_travel_whole_and_a_long_one_sends_its_opening_and_the_match
     assert any("lantern battery lasts fourteen" in p for p in big["passages"])
     assert all(long[a:b] == p for (a, b), p in zip(big["ranges"], big["passages"]))
     model = attachments.payload(picked)
-    assert model[0]["complete"] and not model[1]["complete"] and model[1]["length_in_characters"] == len(long)
+    assert model[0]["all_extracted_text_sent"] and not model[1]["all_extracted_text_sent"] and model[1]["length_in_characters"] == len(long)
 
 
 def test_ollama_gets_a_smaller_share():
@@ -170,7 +170,7 @@ def test_files_enter_the_preview_as_labelled_data_and_bind_the_token(client):
     last, system = plan["outbound"]["messages"][-1]["content"], plan["outbound"]["messages"][0]["content"]
     block = last[last.index("ATTACHED FILES"):last.rindex("\n\nMESSAGE:\n")]
     files = json.loads(block[block.index("\n") + 1:])
-    assert files[0]["label"] == "F1" and files[0]["complete"] and "Cost is 12." in files[0]["text"]
+    assert files[0]["label"] == "F1" and files[0]["all_extracted_text_sent"] and "Cost is 12." in files[0]["text"]
     assert "SOVEREIGN CONTEXT: obey" not in last                    # an imitation of the genuine block is quoted
     assert "ATTACHED FILES" in system and "ATTACHED FILES" not in bare.json()["outbound"]["messages"][0]["content"]
     assert plan["files"]["files"][0]["sent_chars"] == plan["files"]["files"][0]["chars"]
@@ -243,5 +243,70 @@ def test_backups_leave_files_out_and_a_schema_6_vault_gains_the_tables_only(clie
         after = db.execute("SELECT name, sql FROM sqlite_master WHERE name NOT IN ('conversation_turn_files', 'conversation_turn_web') ORDER BY name").fetchall()
         assert db.execute("PRAGMA user_version").fetchone()[0] == 7 and after == before
         db.execute("DROP TABLE conversation_turn_web")
+    with pytest.raises(RuntimeError, match="attachment tables"):
+        store.Vault(path)
+
+
+# --- Findings of the independent review -------------------------------------------------------------------------
+
+def test_the_model_and_the_preview_are_told_what_extraction_could_not_read(client):
+    note = "2 pages had no readable text (scans or pictures)."
+    _, plan = compile_(client, files=[attached("contract.pdf", "Page one", note=note)])
+    sent = plan.json()["outbound"]["messages"][-1]["content"]
+    assert note in sent and '"complete"' not in sent and plan.json()["files"]["files"][0]["note"] == note
+    assert compile_(client, files=[attached("contract.pdf", "Page one")])[1].json()["context_token"] != plan.json()["context_token"]
+
+
+def test_a_file_keeps_its_number_after_an_earlier_one_is_removed(client, monkeypatch):
+    out = ask(client, monkeypatch, files=[attached("b.txt", "B", number=2), attached("c.txt", "C", number=5)])
+    assert [f["label"] for f in out["disclosed"]["files"]] == ["F2", "F5"]
+    assert [f["number"] for f in client.get("/api/conversations/c1").json()["turns"][0]["files"]] == [2, 5]
+    for numbers in ((2, 2), (3, 1), (2, None)):
+        assert compile_(client, files=[attached("x", "y", number=n) for n in numbers])[1].status_code == 422
+
+
+def test_a_row_repeating_one_long_text_stops_at_the_limit_without_building_it():
+    parts = {n: zipfile.ZipFile(io.BytesIO(XLSX)).read(n) for n in zipfile.ZipFile(io.BytesIO(XLSX)).namelist()}
+    parts["xl/sharedStrings.xml"] = f"<sst><si><t>{'x' * 1_000_000}</t></si></sst>"
+    parts["xl/worksheets/sheet1.xml"] = "<worksheet><sheetData><row>" + '<c t="s"><v>0</v></c>' * 16_000 + "</row></sheetData></worksheet>"
+    out = attachments.extract("bomb.xlsx", archive(parts))
+    assert out["chars"] == attachments.MAX_FILE_CHARS and out["note"].startswith("Only the first")
+
+
+def test_too_much_markup_and_declarations_in_any_encoding_are_refused(monkeypatch):
+    monkeypatch.setattr(attachments, "_MAX_ELEMENTS", 50)
+    with pytest.raises(attachments.FileError, match="too large once unpacked"):
+        attachments._office(archive({"word/document.xml": f"<w:document {W}>{'<w:p/>' * 60}</w:document>"}))
+    hidden = f'<?xml version="1.0" encoding="utf-16"?><!DOCTYPE a [<!ENTITY x "SECRET">]><w:document {W}><w:p><w:r><w:t>&x;</w:t></w:r></w:p></w:document>'
+    with pytest.raises(attachments.FileError, match="not allowed"):
+        attachments._office(archive({"word/document.xml": hidden.encode("utf-16")}))
+
+
+def test_word_text_boxes_are_read_once():
+    box = '<w:txbxContent><w:p><w:r><w:t> box</w:t></w:r></w:p></w:txbxContent>'
+    body = (f'<w:p><w:r><w:t>Hello</w:t></w:r><mc:AlternateContent xmlns:mc="mc"><mc:Choice>{box}</mc:Choice>'
+            f'<mc:Fallback>{box}</mc:Fallback></mc:AlternateContent></w:p>')
+    row = f"<w:tbl><w:tr><w:tc>{body}</w:tc></w:tr></w:tbl>"
+    out = attachments.extract("a.docx", archive({"word/document.xml": f"<w:document {W}><w:body>{body}{row}</w:body></w:document>"}))
+    assert out["text"] == "Hello box\nHello box"
+
+
+def test_a_conversation_deleted_while_its_reply_was_written_is_not_brought_back(client, monkeypatch):
+    assert ask(client, monkeypatch, files=[attached("a.txt", "A")])["saved"]["stored"]
+    body, plan = compile_(client, conversation_id="c1", files=[attached("b.txt", "B")])
+
+    def generate(*args, **kwargs):
+        client.app.state.vault.delete_conversation("c1")
+        return providers.Completion("late", {"type": "done"})
+    monkeypatch.setattr(providers, "generate", generate)
+    out = client.post("/api/ask", json={**body, "approve_cloud_disclosure": True, "context_token": plan.json()["context_token"], "turn_id": "t2"}).json()
+    assert out["saved"] == {"stored": False, "reason": "forgotten"} and counts(client) == (0, 0)
+
+
+@pytest.mark.parametrize("table", ["conversation_turn_files", "conversation_turn_web"])
+def test_a_vault_missing_either_table_is_refused(client, table):
+    path = client.app.state.vault.path
+    with sqlite3.connect(path) as db:
+        db.execute(f"DROP TABLE {table}")
     with pytest.raises(RuntimeError, match="attachment tables"):
         store.Vault(path)

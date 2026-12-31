@@ -574,7 +574,8 @@ class Vault:
                     raise RuntimeError(f"Vault reports schema {version} but lacks its conversation tables; refusing rather than guessing.")
                 if version == 6:
                     self._migrate_to_7(db)                                                      # 6 -> 7
-                elif not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_turn_web'").fetchone():
+                elif db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN "
+                                "('conversation_turn_files', 'conversation_turn_web')").fetchone()[0] != 2:
                     raise RuntimeError("Vault reports schema 7 but lacks its attachment tables; refusing rather than guessing.")
                 db.execute("COMMIT")
                 return
@@ -1123,7 +1124,9 @@ class Vault:
         with self.connection(write=True) as db:
             if any(self._item_gone(db, i) for i in items):
                 return {"stored": False, "reason": "forgotten"}
-            if revision is not None and self._revision(db, conversation_id) != revision:
+            # A conversation deleted while its reply was written is not brought back; one that did not exist yet (its
+            # first exchange) may have been created since, but not cleared.
+            if revision is not None and (now := self._revision(db, conversation_id)) != revision and (revision, now) != (-1, 0):
                 return {"stored": False, "reason": "forgotten"}
             for r in recalled:
                 if not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", r["turn_id"]):
@@ -1146,7 +1149,7 @@ class Vault:
             db.executemany("INSERT INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
                            [(turn_id, k, i) for k, i in refs])
             db.executemany("INSERT INTO conversation_turn_files(turn_id, position, name, kind, text, note) VALUES (?,?,?,?,?,?)",
-                           [(turn_id, n, f["name"], f["kind"], f["text"], f["note"]) for n, f in enumerate(files or [], 1)])
+                           [(turn_id, f.get("number") or n, f["name"], f["kind"], f["text"], f["note"]) for n, f in enumerate(files or [], 1)])
             pages = [("query", q, None) for q in (web or {}).get("queries", [])]
             pages += [("source", s["title"], s["url"]) for s in (web or {}).get("sources", [])]
             db.executemany("INSERT INTO conversation_turn_web(turn_id, position, kind, title, url) VALUES (?,?,?,?,?)",
@@ -1157,10 +1160,11 @@ class Vault:
     @staticmethod
     def _revision(db, conversation_id: str) -> int:
         row = db.execute("SELECT cleared FROM conversations WHERE id=?", (conversation_id,)).fetchone()
-        return 0 if row is None else row[0]
+        return -1 if row is None else row[0]
 
     def conversation_revision(self, conversation_id: str) -> int:
-        """How many of this conversation's exchanges Forget has cleared. It only grows, and only through Forget."""
+        """How many of this conversation's exchanges Forget has cleared, or -1 when it does not exist. It only grows, and only through
+        Forget."""
         with self.connection() as db:
             return self._revision(db, conversation_id)
 
@@ -1277,7 +1281,7 @@ class Vault:
                                                  "reported_model", "created_at")}
                              | {"usage": json.loads(t["usage"]) if t["usage"] else None, "included": items,
                                 "recalled": recalled, "refs": self._turn_refs(db, t["id"]), "files": [dict(f) for f in db.execute(
-                                    "SELECT name, kind, text, note FROM conversation_turn_files WHERE turn_id=? ORDER BY position",
+                                    "SELECT name, kind, text, note, position AS number FROM conversation_turn_files WHERE turn_id=? ORDER BY position",
                                     (t["id"],))], "web": self._turn_web(db, t["id"])})
         return {**dict(conv), "turns": turns}
 

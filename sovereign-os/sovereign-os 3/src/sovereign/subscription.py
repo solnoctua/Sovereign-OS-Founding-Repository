@@ -89,7 +89,8 @@ async def execute(profile: dict, body: dict, error, delta):
         strict_mcp_config=True, setting_sources=[], max_turns=body["max_turns"], include_partial_messages=True, cwd=workdir,
         extra_args={"no-session-persistence": None},
         env={**{name: "" for name in BLANKED}, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+             "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": str(websearch.MAX_SEARCHES)},
         **({"effort": body["effort"]} if body.get("effort") else {}))
     trail = websearch.Trail() if body["tools"] else None
     reply, gap = [], False          # `gap`: text written before a search is a separate paragraph from what follows it

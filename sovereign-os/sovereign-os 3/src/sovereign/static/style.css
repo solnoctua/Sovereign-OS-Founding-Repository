@@ -600,7 +600,8 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 .web-toggle:hover:not(:disabled){border-color:var(--border-default);color:var(--text-primary)}
 .web-toggle[aria-pressed=true]{color:var(--accent-text);border-color:var(--accent-primary);background:var(--surface-active)}
 .web-toggle:disabled{opacity:.45;cursor:default}
-.draft-files{max-width:var(--reading-width)}
+.draft-files{max-width:var(--reading-width);max-height:25vh;overflow-y:auto}
+.file-note{display:block;margin-top:4px;color:var(--text-secondary)}
 .file-chip{max-width:100%}
 .file-chip small{color:var(--text-secondary);white-space:nowrap}
 .file-chip.failed{border-color:var(--state-error);color:var(--state-error);white-space:normal}
