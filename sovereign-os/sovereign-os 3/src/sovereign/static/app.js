@@ -828,7 +828,7 @@ const TASK_STATE={waiting:"waiting",searching:"searching",done:"done",failed:"di
 function researchView(tasks){
   const box=el("ul","research-tasks");
   for(const t of tasks){const li=el("li",t.state);li.append(el("span","research-title",t.title),el("small","",TASK_STATE[t.state]||t.state));
-    li.append(el("p","",t.state==="held"?`Not searched, because ${t.reason}.`:t.state==="searching"&&t.queries.length?t.queries.at(-1):t.task));box.append(li)}
+    li.append(el("p","",t.state==="held"?`Not searched, because ${t.reason}.`:t.state==="failed"&&t.reason?`${t.task}: ${t.reason}.`:t.state==="searching"&&t.queries.length?t.queries.at(-1):t.task));box.append(li)}
   return box;
 }
 const taskLines=turn=>(turn.research||[]).flatMap(t=>[t.state==="held"?`Held back, because ${t.reason}: ${t.task}`:`Task${t.state==="done"?"":t.state==="waiting"?" (not started)":" (did not finish)"}: ${t.task}`,...(t.queries||[]).map(q=>isQuery(q)?q:`\u201c${q}\u201d`)]);
@@ -845,7 +845,7 @@ const isFare=p=>p.title.startsWith("Live fares ")&&p.url.startsWith("https://www
 function sourcesView(web){
   const box=el("div","web-sources"),held=q=>!isQuery(q)&&q.startsWith("Held back"),live=web.sources.filter(isFare),n=web.sources.length-live.length;
   // Opened pages are listed with the searches but are not searches; those too many to list still count.
-  const searches=web.queries.reduce((sum,q)=>sum+(isQuery(q)?!q.startsWith("Opened "):Number(q.match(/^Not listed: (\d+)/)?.[1]||0)),0);
+  const searches=web.queries.reduce((sum,q)=>sum+(isQuery(q)?!/^(Opened|Not opened) /.test(q):Number(q.match(/^Not listed: (\d+)/)?.[1]||0)),0);
   const count=searches?`${searches} search${searches===1?"":"es"}`:"";
   const rest=web.queries.filter(q=>!held(q)),d=el("details","items"),lines=el("div","web-queries");
   for(const q of rest)lines.append(el("p",isQuery(q)?"web-query":"web-query web-task",q));
@@ -1171,6 +1171,8 @@ function reviewCard(chat,turn){
     card.append(el("p","review-summary",`${onThisComputer(turn.provider)?"Goes to the model on this computer":"Leaves this device"}: ${listJoin(parts)}.`));
     const exposed=[plan.included.length&&"your memory",quoted.length&&"your other conversations",files.length&&"your files",conv.sent_messages&&"earlier messages here"].filter(Boolean);
     if(turn.web)card.append(el("p","warn web-warning",`The web is searched if this message needs it. ${provider} writes short search tasks, and each goes to a separate ${provider} searcher that sees only its task, not ${exposed.length?listJoin(exposed).replace(/ and ([^,]*)$/," or $1"):"your memory, files or conversations"}. A task that copies a sentence, an amount, a long number or an address from private material is held back. VELA cannot recognise a private detail put into other words, a name or a short phrase${pictures?", or words copied from a picture":""}. Every task and query is listed with the reply.`));
+    const live=(profile?.profile||profile)?.research?.live?.sources;
+    if(turn.web&&live)card.append(el("p","micro web-live",`For today's prices, weather or exchange rates, VELA itself asks ${listJoin([...new Set(Object.values(live).map(x=>x.company))]).replace(/ and ([^,]*)$/," or $1")}. They get what the search needs: the route or place, dates, number of people and children's ages, rooms, bags, cabin and currency. Like any website, they also see this computer's internet address.${turn.provider==="claude-subscription"?" Claude's searchers may also open public web pages from this computer.":""}`));
     if(partial.length)card.append(el("p","micro",`Only part of ${partial.length===1?`"${partial[0].name}"`:`${partial.length} files`} fits: the opening and the passages closest to your message are sent, and the model is told so.`));
     if(unseen.length)card.append(el("p","micro",pictures?`Some pages of ${listJoin(unseen.map(f=>`"${f.name}"`))} are sent as text only: their formulas and figures may be lost, and the model is told so.`:`${provider} receives the text of ${listJoin(unseen.map(f=>`"${f.name}"`))} but not the pages as pictures, so formulas and figures may be lost. Claude and ChatGPT can see them.`));
     if(writers.length)card.append(el("p","warn",`The earlier passages include replies written by ${listJoin(writers.map(providerName))}: approving sends them to ${provider}.`));

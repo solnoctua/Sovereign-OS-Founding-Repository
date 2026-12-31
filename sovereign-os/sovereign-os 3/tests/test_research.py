@@ -276,7 +276,7 @@ def keys(monkeypatch):
 def test_the_call_that_holds_private_context_never_has_the_tool(keys):
     lead = providers.resolve_profile("openai", None, True, {}, True, research=True)
     body, searcher = providers.payload(lead, request()[:1] + [{"role": "user", "content": "q"}]), lead["research"]["searcher"]
-    assert "tools" not in body and research.LEAD in body["input"][0]["content"] and lead["web"] is False
+    assert "tools" not in body and research.lead(True) in body["input"][0]["content"] and lead["web"] is False
     assert searcher["web"] is True and "research" not in searcher and searcher["model"] == lead["model"] and searcher["provider"] == "openai"
     assert searcher == providers.resolve_profile("openai", lead["model"], True, {}, False, True)
     with pytest.raises(ValueError):

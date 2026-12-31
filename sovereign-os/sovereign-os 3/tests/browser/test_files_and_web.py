@@ -141,6 +141,8 @@ def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
     expect(card.locator(".review-summary")).to_contain_text("text from 2 attached files with 1 page as picture")
     expect(card.locator("canvas.page-picture")).to_have_js_property("height", 240)          # drawn from the picture that is sent
     expect(card.locator(".web-warning")).to_contain_text("sees only its task, not your files.")
+    expect(card.locator(".web-live")).to_contain_text("asks Kiwi.com, trivago, Open-Meteo or Frankfurter")
+    expect(card.locator(".web-live")).to_contain_text("children's ages")
     expect(card).to_contain_text("▢ file [F1] · attached to this message · 21 characters, all sent")
     expect(page.locator("#draft-files")).to_be_hidden()
     assert sent == []

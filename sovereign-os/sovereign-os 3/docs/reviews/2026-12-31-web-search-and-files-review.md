@@ -13,6 +13,7 @@ or founder review, and this summary was written by the builder. No reviewer cont
 | 6 | Parallel research by searchers without private context, commit `0c4619a` | Isolation, approval and stopping sound. Not ready: 3 P1, 9 P2, about 10 P3 | P1 and P2 fixed, except that short phrases are documented as a limit. Most P3 fixed |
 | 7 | Those fixes, commit `6ef1d20` | Not ready: 2 P1, 6 P2, 5 P3 | All fixed afterwards, with tests but no further independent review |
 | 8 | The merge with PR 41, backup format 5, live fare links, commits `87eedb8` and `2a6e916` | No P1: 2 P2, 7 P3. Nothing of either side lost in the merge, except a title kept after an edit | All fixed afterwards, with tests for most but no further independent review |
+| 9 | Live lookups and opened pages (ADR-0033), before commit | 1 P1 (the review text left out part of what a lookup sends), 6 P2, 7 P3 | All fixed afterwards with tests; the fixes had no further independent review |
 
 P2 findings, all fixed:
 
