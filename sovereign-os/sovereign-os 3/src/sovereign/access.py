@@ -1,0 +1,141 @@
+"""Who may call the API (ADR-0019, PROPOSED): one bearer token on every `/api` route.
+
+The launcher holds a long-lived secret for one server run. To open the interface it signs a one-time code with that
+secret and puts the code in the link's fragment, which browsers never send to a server. The page exchanges the code
+for a session token that it keeps only in JavaScript memory. Standard library only: both launchers import this file.
+
+This refuses callers that cannot read the owner's private folder. It is not containment against the owner's own
+processes, which can read the secret, the vault and this process's memory.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import ipaddress
+import re
+import secrets
+import time
+from collections import deque
+
+CODE_SECONDS = 60
+IDLE_SECONDS = 12 * 60 * 60
+MAX_SESSIONS = 32                       # the least recently used one is dropped, so open pages cannot grow memory
+MAX_FAILED_CODES, FAILED_WINDOW = 20, 60
+SESSION_PATH = "/api/session"           # the only exempt route, and only for POST
+
+MAX_WRITE_BYTES = 8 * 1024 * 1024       # room for the largest conversation the compiler accepts (64 x 16,000 characters)
+MAX_SESSION_BYTES = 4096
+LOCKED = "Locked. Open Sovereign again from the terminal: python -m sovereign open"
+_HOST = re.compile(r"(127\.0\.0\.1|localhost|testserver)(:[0-9]{1,5})?")
+
+
+class TooManyGuesses(Exception):
+    pass
+
+
+def new_secret() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def _sign(secret: str, value: str) -> str:
+    return hmac.new(secret.encode(), b"sovereign.open-code.v1:" + value.encode(), hashlib.sha256).hexdigest()
+
+
+def one_time_code(secret: str, now: float | None = None) -> str:
+    """A code only a holder of the server's secret can make. Making one needs no request to the server."""
+    value = f"{int(time.time() if now is None else now)}.{secrets.token_urlsafe(16)}"
+    return f"{value}.{_sign(secret, value)}"
+
+
+def link(secret: str, port: int) -> str:
+    return f"http://127.0.0.1:{port}/#code={one_time_code(secret)}"
+
+
+def _same(a: str, b: str) -> bool:
+    return hmac.compare_digest(a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass"))
+
+
+class Access:
+    """The secret, the open sessions and the used codes of one server run. Everything ends with the process.
+    Used only from the server's event loop, so checking and consuming a code is one step."""
+
+    def __init__(self, secret: str | None = None, clock=time.time):
+        if secret is not None and len(secret) < 32:
+            raise ValueError("The server secret must be at least 32 characters.")   # never run with a weak or empty one
+        self.secret = new_secret() if secret is None else secret
+        self._clock = clock             # wall time: idle hours include the time the computer slept
+        self._sessions: dict[str, float] = {}
+        self._used: set[str] = set()    # only correctly signed codes enter, so a guesser cannot fill it
+        self._failed: deque[float] = deque()
+
+    def exchange(self, code: str) -> str | None:
+        now = self._clock()
+        while self._failed and now - self._failed[0] > FAILED_WINDOW:
+            self._failed.popleft()
+        if len(self._failed) >= MAX_FAILED_CODES:
+            raise TooManyGuesses
+        value, _, signature = code.rpartition(".")
+        # The signature is checked first; the time is parsed only from a value this secret signed.
+        if (not _same(signature, _sign(self.secret, value)) or value in self._used
+                or not -2 <= now - int(value.split(".")[0]) <= CODE_SECONDS):
+            self._failed.append(now)
+            return None
+        self._used.add(value)
+        token = secrets.token_urlsafe(32)
+        if len(self._sessions) >= MAX_SESSIONS:
+            del self._sessions[min(self._sessions, key=self._sessions.get)]
+        self._sessions[token] = now
+        return token
+
+    def allows(self, authorization: str | None) -> bool:
+        scheme, _, token = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or not token:
+            return False
+        now = self._clock()
+        for known in [t for t, used in self._sessions.items() if now - used > IDLE_SECONDS]:
+            del self._sessions[known]
+        match = None
+        for known in self._sessions:    # every session is compared; no early exit
+            if _same(token, known):
+                match = known
+        if match is not None:
+            self._sessions[match] = now
+        return _same(token, self.secret) or match is not None
+
+
+def refusal(access: Access, scope, headers, backup_bytes: int) -> tuple[int, str] | None:
+    """Why this request may not proceed, or None. One check for the whole application: any path at or under `/api`,
+    registered or not, needs a token. The path is the one the router uses, never one rebuilt from the Host header."""
+    server = (scope.get("server") or ("",))[0]
+    try:
+        exposed = not ipaddress.ip_address(server).is_loopback
+    except ValueError:
+        exposed = False                 # a test client or a Unix socket has no network address
+    if exposed:
+        return 403, "Sovereign answers only on this computer's loopback address."
+    if not _HOST.fullmatch(headers.get("host", "")):
+        return 400, "Invalid host header"
+    host_port = headers["host"].partition(":")[2] or "80"
+    origin = headers.get("origin", "")
+    if origin and origin not in {f"http://127.0.0.1:{host_port}", f"http://localhost:{host_port}", "http://testserver"}:
+        return 403, "Cross-origin request denied"
+    path, method = scope["path"], scope["method"]
+    if path != "/api" and not path.startswith("/api/"):
+        return None
+    opening = path == SESSION_PATH and method == "POST"
+    if not opening and not access.allows(headers.get("authorization")):
+        return 401, LOCKED
+    if method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    if method != "DELETE" and not headers.get("content-type", "").startswith("application/json"):
+        return 415, "JSON only"
+    length = headers.get("content-length", "")
+    if headers.get("transfer-encoding") or (method != "DELETE" and not length):
+        return 411, "Content-Length required"       # a chunked body has no size to check before it is read
+    if length and not re.fullmatch(r"[0-9]{1,15}", length):
+        return 400, "Invalid Content-Length"
+    backup = path in ("/api/import", "/api/restore")
+    limit = MAX_SESSION_BYTES if opening else backup_bytes if backup else MAX_WRITE_BYTES
+    if int(length or 0) > limit:
+        return 413, "Backup exceeds the V0 single-file size limit" if backup else "Request is too large"
+    return None

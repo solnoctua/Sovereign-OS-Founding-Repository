@@ -244,12 +244,12 @@ canonical_write = false
 personal_data = "none (development state only)"
 credentials = "explicitly entered provider keys passed to backend process environment; no Keychain integration"
 egress = "setup downloads hash-pinned wheels; lifecycle/readiness makes no provider call"
-persistent_state = "external development state directory: runtime, non-sensitive vault, non-secret models.json, process identity and lifecycle lock; no keys persisted"
+persistent_state = "external development state directory: runtime, non-sensitive vault, non-secret models.json, process identity with the per-run API secret (removed on stop) and lifecycle lock; no provider keys persisted"
 upstream = "native scripts/sovereign-dev.py"
 code = ["scripts/sovereign-dev.py", "requirements-runtime.lock"]
 version_or_commit = "operational d59c1c8; CPython3.12 macOS ARM lock"
 license = "project"
-boundary = "Owner-only files and source/PID checks reduce accidental mistakes; no authentication, encryption or same-user isolation"
+boundary = "Owner-only files and source/PID checks reduce accidental mistakes; per-run API token (ADR-0019, PROPOSED); no encryption or same-user isolation"
 exit_test = "stop and remove launcher; keep compatible external development database; application still runs independently"
 documentation = "docs/engineering/LOCAL-RUN.md; docs/engineering/PROVIDER-SETUP.md"
 

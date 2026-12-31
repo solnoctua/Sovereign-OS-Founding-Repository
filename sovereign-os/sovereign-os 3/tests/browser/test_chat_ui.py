@@ -19,7 +19,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 uvicorn = pytest.importorskip("uvicorn")
 expect = sync_api.expect
 
-from sovereign import context, providers, store   # noqa: E402
+from sovereign import access, context, providers, store   # noqa: E402
 from sovereign.app import create_app   # noqa: E402
 
 PORT = int(os.environ.get("SOVEREIGN_TEST_PORT", "8765"))
@@ -125,6 +125,10 @@ def browser():
         chromium.close()
 
 
+def one_time_link(server):
+    return access.link(server["app"].state.access.secret, PORT)
+
+
 def open_page(browser, server, **context_options):
     context = browser.new_context(**{"viewport": {"width": 1280, "height": 860},
                                      "device_scale_factor": 2 if SHOTS else 1, **context_options})
@@ -134,8 +138,17 @@ def open_page(browser, server, **context_options):
     # Script errors fail a test; Chromium's own log line for an HTTP error status (an expected 409) does not.
     page.on("console", lambda m: page.errors.append(m.text)
             if m.type == "error" and not m.text.startswith("Failed to load resource") else None)
-    page.goto(server["url"])
+    page.goto(one_time_link(server))
     expect(page.locator(".empty-state")).to_be_visible()
+    reload = page.reload
+
+    def reload_and_reopen(**options):
+        # A reload locks the page (ADR-0019); the person opens a new link, here in the same tab.
+        reload(**options)
+        expect(page.locator("#locked")).to_be_visible()
+        page.goto(one_time_link(server))
+        expect(page.locator("#locked")).to_be_hidden()
+    page.reload = reload_and_reopen
     return page
 
 
@@ -1360,7 +1373,7 @@ def test_vela_conversation_title_can_be_renamed_by_keyboard_and_survives_new_tur
 
 
 def test_vela_long_pasted_input_is_kept_whole_and_refused_explicitly(page, server):
-    bound = page.evaluate("fetch('/api/status').then(r => r.json()).then(s => s.conversation.max_question_chars)")
+    bound = page.evaluate("SovereignAccess.fetch('/api/status').then(r => r.json()).then(s => s.conversation.max_question_chars)")
     assert bound == 16_000
     text = ("Proof sketch. " * (bound // 14 + 1))[:bound + 1]   # one character above the published bound
     page.focus("#message")
@@ -1483,7 +1496,7 @@ def test_vela_identity_and_themes_follow_the_system_and_keep_text_contrast(brows
         page.emulate_media(color_scheme=other)                         # an explicit choice no longer follows the system
         expect(page.locator("html")).to_have_attribute("data-theme", theme)
         page.emulate_media(color_scheme=scheme)
-        assert page.evaluate("""fetch('/api/preferences', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({theme: 'system'})}).then(r => r.status)""") == 200
+        assert page.evaluate("""SovereignAccess.fetch('/api/preferences', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({theme: 'system'})}).then(r => r.status)""") == 200
         page.reload()                                                  # back to following the system
         expect(page.locator("#appearance")).to_have_attribute("title", re.compile("Follows your system"))
         say(page, "Where does Lantern store readings?", "local")       # the atmosphere leaves once there is reading
