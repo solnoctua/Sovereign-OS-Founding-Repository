@@ -1,0 +1,14 @@
+{
+  "name": "VELA",
+  "short_name": "VELA",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#19252D",
+  "theme_color": "#19252D",
+  "icons": [
+    {"src": "/assets/icons/vela-180.png", "sizes": "180x180", "type": "image/png"},
+    {"src": "/assets/icons/vela-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

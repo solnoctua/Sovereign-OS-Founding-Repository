@@ -273,7 +273,37 @@ function draw(chat){if(chat.id===state.activeId)drawChat();drawChatList()}
 // completion that arrives late (after a Forget, a deletion or a newer request) is dropped, never shown or reused.
 function begin(turn){turn.seq=(turn.seq||0)+1;return turn.seq}
 function current(chat,turn,seq){return state.chats.includes(chat)&&chat.turns.includes(turn)&&turn.seq===seq}
-function retire(turn){turn.seq=(turn.seq||0)+1;turn.controller?.abort();turn.controller=null}
+function retire(turn){if(turn.status==="sending")stopReply(turn);turn.seq=(turn.seq||0)+1;turn.controller?.abort();turn.controller=null}
+// A reply no longer ends with the page that asked for it (ADR-0032), so ending one is said to the server. If that cannot
+// be said, the reply may still finish and be saved, and the person is told.
+function stopReply(turn){
+  turn.stopping=turn.stream?api(`/api/replies/${encodeURIComponent(turn.id)}`,{method:"DELETE"}).then(r=>r.stopped,e=>{
+    $("composer-note").textContent=`The server could not be told to stop this reply, so it may still finish and be saved: ${e.message}`;return null}):null;
+}
+// A message that leaves the tab leaves the vault too: its reply may have been saved without this page seeing it.
+// The vault clears a typed title with it, so the tab does too.
+function discard(chat,turn){
+  if(turn.sent||turn.stored)sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"}).then(r=>{if(r&&chat.customTitle){chat.customTitle=null;drawChatList()}});
+}
+// What the vault saved wins over what this page last saw.
+function adopt(chat,turn,saved){chat.saved=true;Object.assign(turn,saved,{seq:turn.seq,plan:null,link:null,error:null,sent:true});finish(chat,turn)}
+// Make sure an attempt that was sent is over, and learn what became of it: "gone", "saved" (then it is shown as the reply
+// it is), or null when the computer could not be asked, and then nothing else may happen to it.
+async function settle(chat,turn){
+  const seq=begin(turn);turn.status="preparing";turn.settling=true;turn.error=null;draw(chat);
+  try{
+    await api(`/api/replies/${encodeURIComponent(turn.id)}`,{method:"DELETE"});
+    const saved=await savedTurn(chat,turn);
+    if(!current(chat,turn,seq))return null;
+    if(saved){adopt(chat,turn,saved);draw(chat);return "saved"}
+    return "gone";
+  }catch(e){
+    if(current(chat,turn,seq)){turn.status="error";turn.error=`Could not check the earlier attempt, so nothing was sent or removed: ${e.message}`;draw(chat)}
+    return null;
+  }finally{turn.settling=false}
+}
+// A regeneration that was saved has replaced the reply this tab still shows. Dropping it unseen would lose both.
+async function mayDrop(chat,turn){return !(turn.replaces&&turn.sent)||await settle(chat,turn)==="gone"}
 
 // Unicode-safe, bounded head-and-tail clipping (ADR-0008 §2, F-2): lengths are counted in code points as the server
 // counts them, cuts fall on grapheme-cluster boundaries where the browser can segment text (never inside a surrogate
@@ -380,8 +410,10 @@ async function send(){
   // A failed regeneration can be retried only while it is the conversation's last exchange. Sending a new message
   // abandons it, so a later retry can never remove an exchange whose reply the new turns may repeat, together with
   // the record of what that exchange used (ADR-0008 §6.2).
-  for(const t of chat.turns)if(t.replaces&&["error","interrupted"].includes(t.status))retire(t);
-  chat.turns=chat.turns.filter(t=>!(t.replaces&&["error","interrupted"].includes(t.status)));
+  for(const t of chat.turns.filter(t=>t.replaces&&["error","interrupted"].includes(t.status))){
+    if(await mayDrop(chat,t)){retire(t);chat.turns=chat.turns.filter(x=>x!==t)}
+    else if(t.replaces)return;                     // it could not be checked: the text stays in the box, unsent
+  }
   const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),status:"preparing"};
   chat.turns.push(turn);touch(chat);
   $("message").value="";autosize();follow.on=true;draw(chat);
@@ -389,6 +421,7 @@ async function send(){
 }
 function run(chat,turn,notice=null){return turn.provider==="local"?runLocal(chat,turn):prepare(chat,turn,notice)}
 async function runLocal(chat,turn){
+  turn.sent=true;
   // Local turns call no model and are never part of a cloud conversation (ADR-0008 §1).
   const seq=begin(turn);turn.status="sending";turn.error=null;draw(chat);const started=performance.now();
   try{
@@ -401,6 +434,11 @@ async function runLocal(chat,turn){
 const STILL_HELD="Your vault still holds an item this tab treats as forgotten, after a deletion whose outcome it could not confirm. Nothing was sent, and nothing can be approved until it is resolved: delete it again in Memory and try again, or reload the page to start afresh.";
 async function prepare(chat,turn,notice=null){
   // Compile and show exactly what this message would send; nothing leaves the device until it is approved.
+  if(turn.sent&&turn.stream){
+    // The server never answers a message id it was told to stop, and a saved reply must not be paid for twice.
+    if(await settle(chat,turn)!=="gone")return;
+    turn.id=uid();turn.sent=false;
+  }
   const seq=begin(turn);
   visualStates.delete(turn);
   Object.assign(turn,{status:"preparing",notice,error:null,plan:null,request:null,
@@ -455,11 +493,13 @@ async function approve(chat,turn){
   if(turn.status!=="review")return;
   // A plan the person approved by hand in a conversation they approved has been reviewed: it joins what is covered.
   if(!turn.auto&&sameTarget(chat,turn))for(const k of planKeys(turn.plan))chat.grant.seen.add(k);
-  const seq=begin(turn);turn.status="sending";turn.reply="";turn.controller=new AbortController();draw(chat);const started=performance.now();
+  const seq=begin(turn);turn.status="sending";turn.sent=true;turn.reply="";turn.controller=new AbortController();draw(chat);const started=performance.now();
   const body={...turn.request,approve_cloud_disclosure:true,context_token:turn.plan.context_token,...saveIds(chat,turn)};
   try{
     if(turn.stream){
-      await streamReply(chat,turn,seq,body,started);
+      const ask={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
+      try{await streamReply(chat,turn,seq,signal=>SovereignAccess.fetch("/api/ask",{...ask,signal}),started)}
+      catch(e){if(!e.lost||!current(chat,turn,seq))throw e;await rejoin(chat,turn,seq,started)}
     }else{
       const data=await api("/api/ask",{method:"POST",body:JSON.stringify(body),signal:turn.controller.signal});
       if(!current(chat,turn,seq))return;
@@ -470,21 +510,33 @@ async function approve(chat,turn){
   }catch(e){
     if(!current(chat,turn,seq))return;
     // A refusal for stale history has no code of its own: compile again, once, and read the reason there.
-    if(e.status===403&&!turn.rechecked){turn.rechecked=true;return prepare(chat,turn)}
-    if(e.status===409)return prepare(chat,turn,"Your memory, model configuration or conversation changed since the preview. Review the updated context before sending.");
+    if(e.status===403&&!turn.rechecked){turn.rechecked=true;turn.sent=false;return prepare(chat,turn)}
+    if(e.status===409){turn.sent=false;return prepare(chat,turn,"Your memory, model configuration or conversation changed since the preview. Review the updated context before sending.")}
     turn.status=turn.reply?"interrupted":"error";
     turn.error=e.status===503?`${providerName(turn.provider)} is not configured on this computer. Open Connections for setup.`:`The request was refused or interrupted: ${e.message}`;
   }finally{if(current(chat,turn,seq))turn.controller=null}
   draw(chat);
 }
-async function streamReply(chat,turn,seq,body,started){
-  const response=await SovereignAccess.fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:turn.controller.signal});
+// The connection broke, which says nothing about the reply. Phones cut connections whenever they lock.
+const lost=e=>Object.assign(new Error("The connection to your computer was lost."),{lost:true,cause:e});
+async function streamReply(chat,turn,seq,ask,started){
+  // Two reasons to abort: the turn is over (turn.controller), or this connection is stale and is asked for again (link).
+  const link=new AbortController(),owner=turn.controller,both=()=>link.abort();
+  owner.signal.addEventListener("abort",both,{once:true});turn.link=link;
+  try{await readReply(chat,turn,seq,ask,started,link.signal)}
+  catch(e){throw link.signal.aborted&&!owner.signal.aborted?lost(e):e}
+  finally{owner.signal.removeEventListener("abort",both);if(turn.link===link)turn.link=null}
+}
+async function readReply(chat,turn,seq,ask,started,signal){
+  let response;
+  try{response=await ask(signal)}catch(e){throw e.status?e:lost(e)}
   if(!response.ok){let data=null;try{data=await response.json()}catch{}const e=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${response.status}`);e.status=response.status;throw e}
   if(!response.headers.get("content-type")?.includes("application/x-ndjson")||!response.body)throw new Error("Unexpected streaming response.");
-  const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let buffer="",done=false,startedEvent=false,lastDraw=0;
+  const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let buffer="",text="",done=false,startedEvent=false,lastDraw=0;
   try{
     while(true){
-      const next=await reader.read();if(next.done)break;
+      let next;try{next=await reader.read()}catch(e){throw lost(e)}
+      if(next.done){if(!done)throw lost();break}
       buffer+=decoder.decode(next.value,{stream:true});if(buffer.length>262144)throw new Error("Stream event exceeds the display limit.");
       let end;
       while((end=buffer.indexOf("\n"))>=0){
@@ -498,8 +550,8 @@ async function streamReply(chat,turn,seq,body,started){
           scrub(turn);
         }else if(event.type==="delta"){
           if(!startedEvent||typeof event.text!=="string")throw new Error("Invalid streaming text.");
-          if(turn.reply.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
-          turn.reply+=event.text;
+          if(text.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
+          text+=event.text;if(text.length>turn.reply.length)turn.reply=text;     // a reply joined again starts over; what is shown never shrinks
           // Throttled redraw with a trailing draw, so text that arrives just before a pause is never left unshown.
           clearTimeout(turn.drawTimer);
           if(performance.now()-lastDraw>100){draw(chat);lastDraw=performance.now()}
@@ -519,12 +571,74 @@ async function streamReply(chat,turn,seq,body,started){
     Object.assign(turn,{status:"done",ms:performance.now()-started,plan:null});remember(turn);finish(chat,turn);
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
+// Ask for a running reply again from its first word. When it is no longer running, the vault says how it ended.
+async function rejoin(chat,turn,seq,started){
+  let missing=0;
+  for(let wait=500,since=performance.now();;wait=Math.min(wait*2,8000)){
+    try{await streamReply(chat,turn,seq,signal=>SovereignAccess.fetch(`/api/replies/${encodeURIComponent(turn.id)}`,{signal}),started);return}
+    catch(e){
+      if(!current(chat,turn,seq))return;
+      if(e.status===404){
+        let saved;try{saved=await savedTurn(chat,turn)}catch(x){saved=null;e=lost(x)}
+        if(!current(chat,turn,seq))return;
+        if(saved){adopt(chat,turn,saved);return}
+        // Asked at once, the server may still be preparing the very request whose answer was cut off.
+        if(!e.lost&&++missing>2)throw new Error("The connection was lost and this reply was not saved. It may have been stopped or failed.");
+      }else if(!e.lost)throw e;
+      if(performance.now()-since>10*60*1000)throw new Error("Your computer could not be reached again. If the reply finished, it is saved there: reload to see it.");
+      turn.waiting=true;draw(chat);
+      await new Promise(done=>{const go=()=>{document.removeEventListener("visibilitychange",go);clearTimeout(timer);done()},timer=setTimeout(go,wait);document.addEventListener("visibilitychange",go)});
+      if(!current(chat,turn,seq))return;
+    }finally{turn.waiting=false}
+  }
+}
+async function savedTurn(chat,turn){
+  let data;try{data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`)}catch(e){if(e.status===404)return null;throw e}
+  const found=data.turns.find(t=>t.id===turn.id);
+  return found?storedTurn(found):null;
+}
+// After a reload or an unlock: replies still being written join their conversations and are followed to their end.
+async function joinRunning(){
+  const {replies}=await api("/api/replies");
+  for(const r of replies){
+    let chat=state.chats.find(c=>c.id===r.conversation_id);
+    if(!chat){chat={id:r.conversation_id,turns:[],loaded:true,updated:Date.now(),provider:r.provider,model:r.model};state.chats.unshift(chat)}
+    else if(!chat.loaded){
+      const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
+      chat.turns=data.turns.map(storedTurn);if(data.cleared)chat.turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",seq:0});
+      chat.loaded=true;
+    }
+    if(chat.turns.some(t=>t.id===r.turn_id))continue;
+    const turn={id:r.turn_id,message:r.message,provider:r.provider,model:r.model,options:{},visuals:true,stream:true,pins:[],reply:"",status:"sending",sent:true,
+      controller:new AbortController(),...(r.replaces?{replaces:r.replaces}:{})};
+    chat.turns.push(turn);const seq=begin(turn);
+    rejoin(chat,turn,seq,performance.now()).catch(e=>{if(current(chat,turn,seq)){turn.status=turn.reply?"interrupted":"error";turn.error=e.message}})
+      .finally(()=>{if(current(chat,turn,seq))turn.controller=null;draw(chat)});
+  }
+}
+// iPhones can leave a connection that will never speak again looking open. After a pause, ask again.
+let hiddenAt=0;
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){hiddenAt=performance.now();return}
+  if(SovereignAccess.phone&&performance.now()-hiddenAt>3000)for(const chat of state.chats)for(const turn of chat.turns)if(turn.status==="sending")turn.link?.abort();
+});
 function stopGeneration(chat,turn){
   if(turn.status!=="sending")return;
   retire(turn);turn.status="interrupted";turn.error="Stopped. This incomplete reply is excluded from future context. The provider may already have processed or billed the request.";draw(chat);
+  // Too late to stop: it had finished and was saved, so it is shown as what it is.
+  const seq=turn.seq;
+  const warn=text=>{if(current(chat,turn,seq)){turn.error=`Stopped here, but ${text} Retry or Remove checks first.`;draw(chat)}};
+  turn.stopping?.then(async stopped=>{
+    if(stopped===null)return warn("your computer could not be told, so this reply may still finish and be saved.");
+    if(stopped)return;
+    const saved=await savedTurn(chat,turn);
+    if(saved&&current(chat,turn,seq)){adopt(chat,turn,saved);$("composer-note").textContent="This reply had already finished and was saved before Stop reached your computer.";drawChatList();if(chat.id===state.activeId){const note=$("composer-note").textContent;drawChat();$("composer-note").textContent=note}}
+  }).catch(()=>warn("your computer could not be asked whether this reply had already been saved."));
 }
-function cancel(chat,turn){
-  retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
+async function cancel(chat,turn){
+  if(turn.status==="sending")retire(turn);
+  if(!await mayDrop(chat,turn))return;
+  retire(turn);discard(chat,turn);chat.turns=chat.turns.filter(t=>t!==turn);
   if(!turn.replaces&&!$("message").value.trim()){$("message").value=turn.message;autosize()}
   draw(chat);$("message").focus();
 }
@@ -533,10 +647,11 @@ function regenerate(chat,turn){
   const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,status:"preparing",replaces:turn.id};
   chat.turns.push(again);draw(chat);run(chat,again);
 }
-function editLast(chat,turn){
+async function editLast(chat,turn){
   if(turn.status==="done"&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
+  if(!await mayDrop(chat,turn))return;
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
-  $("message").value=turn.message;autosize();draw(chat);$("message").focus();
+  $("message").value=turn.message;autosize();draw(chat);$("message").focus();discard(chat,turn);
 }
 // Remove one exchange (your message and its reply) and keep the rest of the conversation. It leaves future context
 // only; a copy already sent to a provider is outside VELA's control. Clearing any message clears a manual title, the
@@ -661,7 +776,7 @@ const restoredChats=r=>` Restored ${r.conversations_restored} conversation${s(r.
  +(r.conversation_turns_cleared?` Exchanges saved here and removed because they followed from something the backup says was forgotten: ${r.conversation_turns_cleared}.`:"");
 function invalidateReviews(notice,except=new Set()){
   for(const chat of state.chats)for(const turn of chat.turns)
-    if(!except.has(turn)&&turn.provider!=="local"&&["review","blocked","preparing"].includes(turn.status))prepare(chat,turn,notice);
+    if(!except.has(turn)&&turn.provider!=="local"&&!turn.settling&&["review","blocked","preparing"].includes(turn.status))prepare(chat,turn,notice);
   drawChat();drawChatList();
 }
 
@@ -738,7 +853,8 @@ function turnView(chat,turn,isLast){
   if(turn.status==="sending"){
     if(local)return pendingLine("Searching your vault…","searching");
     const wrap=el("div","msg assistant streaming"),target=`${providerName(turn.provider)}${turn.model?" · "+turn.model:""}`;
-    if(!turn.reply)wrap.append(pendingLine(`Waiting for ${target}…`,"waiting"));
+    if(turn.waiting)wrap.append(pendingLine("Reconnecting to your computer. The reply continues there…","waiting"));
+    if(!turn.reply){if(!turn.waiting)wrap.append(pendingLine(`Waiting for ${target}…`,"waiting"))}
     else{
       const open=openVisualAt(turn.reply);                  // an unfinished visual specification is not shown as raw JSON
       wrap.append(renderTurn(turn,undefined,open<0?turn.reply:turn.reply.slice(0,open)));
@@ -1320,6 +1436,10 @@ function startRename(){
   input.addEventListener("blur",()=>{save(true)});   // an invalid title stays open with its error; nothing is cut
 }
 async function init(){
+ // Backups, imports and restores are done on the computer (ADR-0032).
+ if(SovereignAccess.phone){document.documentElement.classList.add("on-phone");for(const row of document.querySelectorAll(".library-footer")){for(const id of ["export","import-file","import","restore"])row.querySelector("#"+id)?.setAttribute("hidden","")}
+  // Memory and Builder have no header of their own, so without this a phone could not leave them.
+  for(const intro of document.querySelectorAll(".memory-intro,.builder-intro")){const menu=button("☰ Menu",e=>{e.stopPropagation();$("shell").classList.toggle("sidebar-open")},"secondary phone-menu");intro.prepend(menu)}}
  document.title=VELA_IDENTITY.name;$("brand-name").textContent=VELA_IDENTITY.name;$("brand-tagline").textContent=VELA_IDENTITY.tagline;
  const status=await api("/api/status");state.providers=status.providers;
  if(status.conversation)state.conversation={...state.conversation,...status.conversation};
@@ -1340,7 +1460,7 @@ async function init(){
  $("export-chat").addEventListener("click",exportConversation);
  $("text-file").addEventListener("change",loadTextAttachment);
  $("composer").addEventListener("submit",e=>{e.preventDefault();send()});
- $("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
+ $("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!SovereignAccess.phone){e.preventDefault();send()}});
  $("message").addEventListener("input",()=>{autosize();if(updateLimit()||$("composer-note").dataset.limit)updateComposer()});
  $("messages").addEventListener("scroll",()=>{follow.on=atBottom($("messages"));showJump()},{passive:true});
  $("jump-latest").addEventListener("click",jumpToLatest);
@@ -1386,7 +1506,7 @@ async function init(){
   try{await refresh();if(trusted)await mergeSavedConversations()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
   setStatus(done)};
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));
- try{await loadConversations()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
+ try{await loadConversations();await joinRunning()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
  drawChatList();drawChat();autosize();
  await refresh();
 }

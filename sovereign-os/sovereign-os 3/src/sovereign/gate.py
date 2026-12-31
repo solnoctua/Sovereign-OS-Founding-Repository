@@ -64,7 +64,7 @@ class Unsure(Exception):
 
 
 def run(argv: list[str], home: str) -> tuple[int, str, str]:
-    """The only place that starts a program: absolute path, no shell, no input, a time limit, minimal environment."""
+    """The only place in this check that starts a program: absolute path, no shell, no input, a time limit, minimal environment."""
     done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT, cwd="/",
                           env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": home, "LC_ALL": "C", "LANG": "C"})
     return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")

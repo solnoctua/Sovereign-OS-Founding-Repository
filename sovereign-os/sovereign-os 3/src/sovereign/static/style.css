@@ -615,3 +615,12 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 .usage-open{font:inherit;color:var(--text-primary);background:none;border:0;padding:0;text-align:left;text-decoration:underline;text-decoration-color:var(--border-default);cursor:pointer}
 .usage-note{font-size:12px;line-height:1.5;color:var(--text-secondary);margin:var(--space-3) 0 0;max-width:var(--reading-width)}
 .usage-refresh{font:inherit;color:var(--text-primary);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
+
+/* On a paired iPhone (ADR-0032). Under 16px Safari zooms into a field; 100dvh leaves room for its toolbar. */
+.on-phone input,.on-phone textarea,.on-phone select{font-size:16px!important}
+.on-phone .app-shell,.on-phone main,.on-phone .chat-view,.on-phone .sidebar{max-height:100dvh}
+.on-phone .chat-header .model-toolbar,.on-phone #export-chat{display:none}.on-phone .phone-menu{margin-bottom:18px}
+.on-phone button,.on-phone .nav{min-height:40px;touch-action:manipulation}
+.on-phone .send,.on-phone .chat-archive,.on-phone .chat-delete{min-width:40px}
+.on-phone .study-starters{display:none}
+#locked.phone{height:100dvh}#locked.phone button{width:100%;min-height:50px;font-size:17px;margin-top:14px}

@@ -2,6 +2,8 @@
 
     python -m sovereign          start, and open the interface with a one-time link
     python -m sovereign open     open it again (after a reload, or in another browser) without restarting
+    python -m sovereign phone    use it from your iPhone through Tailscale: on, pair, list, remove <code>, off
+    python -m sovereign service  let macOS start it by itself: install, restart, remove
 """
 from __future__ import annotations
 
@@ -13,7 +15,7 @@ import sys
 import threading
 import webbrowser
 
-from . import access, private_files
+from . import access, phone, private_files
 
 PORT = 8765
 
@@ -53,6 +55,9 @@ def start(args) -> int:
             await super().startup(sockets)
             if self.started:
                 private_files.write_run(args.port, secret)
+                if args.background:                     # nobody reads this output, and a link in it could be used
+                    print("Sovereign is running.", flush=True)
+                    return
                 print(f"Sovereign is running on http://127.0.0.1:{args.port}/  (Ctrl-C stops it)")
                 open_page(secret, args.port, args.browser)
                 if sys.stdin and sys.stdin.isatty():
@@ -79,7 +84,11 @@ def start(args) -> int:
         if args.copy_existing:
             print(f"Copied to {vault}\nThe original is unchanged. Forget does not reach it: once you have checked the "
                   "copy, delete the original yourself.")
-        config.app = create_app(str(vault), secret=secret)
+        phones = phone.Phones(private_files.state_folder() / phone.FILE) if phone.available() else None
+        config.app = create_app(str(vault), secret=secret, phones=phones)
+        if args.keep_awake:
+            from . import service
+            service.keep_awake()
         server = Server(config)
         if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:       # ignored under nohup, on purpose
             # Closing the terminal stops the server the ordinary way, so its private run files are removed too.
@@ -91,17 +100,30 @@ def start(args) -> int:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m sovereign", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", nargs="?", choices=("start", "open"), default="start")
+    parser.add_argument("command", nargs="?", choices=("start", "open", "phone", "service"), default="start")
+    parser.add_argument("action", nargs="?", help="for phone and service")
+    parser.add_argument("code", nargs="?", help="for phone remove")
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--copy-existing", action="store_true", help="copy ./data/sovereign.db to the private folder, then start")
     choice.add_argument("--start-fresh", action="store_true", help="start with an empty vault although ./data/sovereign.db exists")
     parser.add_argument("--no-browser", dest="browser", action="store_false", help="print the link only")
+    parser.add_argument("--keep-awake", action="store_true",
+                        help="while it runs, a plugged-in Mac does not go to sleep by itself")
+    parser.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, default=PORT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if (args.action and args.command in ("start", "open")) or (args.code and args.command != "phone"):
+        parser.error("unexpected argument")
     os.umask(0o077)
     try:
         if args.command == "start":
             return start(args)
+        if args.command == "phone":
+            from . import tailnet
+            return tailnet.main(args.action, args.code)
+        if args.command == "service":
+            from . import service
+            return service.main(args.action, args.keep_awake)
         run = private_files.read_run()
         if run is None:
             raise private_files.Refused("Sovereign is not running. Start it with: python -m sovereign")
