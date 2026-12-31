@@ -329,4 +329,3 @@ The Forget preview's lesson (ADR-0003) applied to disclosure: **the human approv
 - **Tests:** `test_long_message_retrieval_reads_only_its_first_2000_characters` (tests/test_context_compiler.py),
   the API bound tests, and the browser test for long pasted input.
 - **Rollback:** revert the two policy fields and the version. No storage change is involved.
-

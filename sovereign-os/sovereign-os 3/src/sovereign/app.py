@@ -495,7 +495,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         except attachments.FileError as exc:
             raise HTTPException(422, str(exc)) from None
 
-    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage, web=None) -> dict:
+    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage, revision, web=None) -> dict:
         """Record a completed turn from the bundle the server compiled (ADR-0014). Never raises into the reply."""
         if not (question.conversation_id and question.turn_id):
             return {"stored": False, "reason": "not_requested"}
@@ -507,6 +507,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                      reported_model=reported_model if isinstance(reported_model, str) else None,
                                      usage=usage if isinstance(usage, dict) else None, items=items,
                                      replaces=question.replaces,
+                                     revision=revision,
                                      recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None,
                                      files=[f.model_dump() for f in question.files if not f.earlier],
                                      web=web if isinstance(web, dict) else None)
@@ -551,6 +552,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def ask(question: AskIn):
         # Every model-bound byte comes from a bundle compiled now, in one read snapshot, by the same
         # code as the preview; nothing here reads the vault for a provider or writes to it.
+        # Read before anything is compiled: a Forget that clears this conversation after this point refuses the save.
+        revision = vault.conversation_revision(question.conversation_id) if question.conversation_id else None
         bundle = compiled(question, previewed=question.context_token is not None)
         evidence = [{"id": i.candidate.id, "content": i.candidate.content, "created_at": i.candidate.created_at}
                     for i in bundle.included if i.role == "evidence"]
@@ -563,7 +566,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                       "No approved memory or source record in your vault matched this question. Rephrase it, or "
                       "select records in your library to pin them.")
             saved = save_turn(question, bundle, kind="local", reply=answer, provider="local", model=None,
-                              reported_model=None, usage=None)
+                              reported_model=None, usage=None, revision=revision)
             return {"answer": answer, "provider": "local", "sources": evidence, "cloud_disclosure": False,
                     "context": bundle.describe(), "receipt": bundle.receipt(transmitted=False).describe(), "saved": saved}
 
@@ -629,7 +632,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
                     completed["saved"] = save_turn(question, bundle, kind="cloud", reply="".join(reply),
                                                    provider=question.provider, model=bundle.provider_profile["model"],
                                                    reported_model=completed.get("reported_model"),
-                                                   usage=completed.get("usage"), web=completed.get("web"))
+                                                   usage=completed.get("usage"), revision=revision,
+                                                   web=completed.get("web"))
                     # Only publish completion after upstream iteration and resource cleanup succeeded.
                     yield json.dumps(completed) + "\n"
                 except asyncio.CancelledError:
@@ -648,7 +652,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         metadata = getattr(result, "metadata", {})
         saved = save_turn(question, bundle, kind="cloud", reply=answer, provider=question.provider,
                           model=bundle.provider_profile["model"], reported_model=metadata.get("reported_model"),
-                          usage=metadata.get("usage"), web=metadata.get("web"))
+                          usage=metadata.get("usage"), revision=revision, web=metadata.get("web"))
         return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}, "saved": saved}
 
     return app

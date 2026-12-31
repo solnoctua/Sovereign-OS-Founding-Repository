@@ -186,3 +186,58 @@ def test_schema_5_vault_migrates_additively_to_7(tmp_path):
         after = db.execute("SELECT name, sql FROM sqlite_master WHERE tbl_name NOT LIKE 'conversation%' AND name NOT LIKE 'conversation%' ORDER BY name").fetchall()
     assert after == before                                                 # nothing that existed changed
     assert store.Vault(str(path)).get(rec["id"])["content"] == "Lantern stores readings in SQLite."
+
+
+def test_removing_an_exchange_does_not_free_later_ones_from_forget(client):
+    # A later exchange can repeat a memory through conversation history without retrieving it again. Removing the
+    # exchange that held the reference must not leave what followed it out of Forget's reach.
+    gone = note(client, "Lantern stores readings in SQLite.")
+    ask_local(client, "Where does Lantern store readings?", turn="t1")     # depends on the memory
+    ask_local(client, f"Follow-up {SECRET}", turn="t2")                    # uses nothing itself, but follows t1
+    ask_local(client, f"Another follow-up {SECRET}", turn="t3")
+    assert client.request("DELETE", "/api/conversations/c1/turns/t1").status_code == 200
+    assert turns(client) == ["t2", "t3"]
+    assert client.request("DELETE", f"/api/memories/{gone['id']}").status_code == 200
+    assert turns(client) == []
+
+
+def test_regenerating_an_exchange_does_not_free_later_ones_from_forget(client):
+    gone = note(client, "Lantern stores readings in SQLite.")
+    vault = client.app.state.vault
+    item = [{"id": gone["id"], "type": "record", "role": "evidence", "label": "E1"}]
+    turn = dict(kind="cloud", provider="anthropic", model="m", reported_model=None, usage=None)
+    vault.record_turn("c1", "t1", message="Where?", reply="In SQLite.", items=item, **turn)
+    vault.record_turn("c1", "t2", message="And then?", reply="Still SQLite.", items=[], **turn)
+    assert vault.record_turn("c1", "t1b", message="Where?", reply="Elsewhere.", items=[], replaces="t1", **turn)["stored"]
+    vault.delete(gone["id"])
+    assert turns(client) == []
+
+
+def test_a_reply_is_not_saved_when_forget_cleared_its_conversation_during_the_call(client):
+    # The reply was written from history that held a memory; its own question retrieved nothing. Forgetting that
+    # memory while the reply is written clears the saved history, and the late reply must not bring it back.
+    gone = note(client, "Lantern stores readings in SQLite.")
+    ask_local(client, "Where does Lantern store readings?", turn="t1")
+    vault = client.app.state.vault
+    before = vault.conversation_revision("c1")
+    vault.delete(gone["id"])                                               # forgotten while the reply was written
+    turn = dict(kind="cloud", message="And then?", reply="Still SQLite.", provider="anthropic", model="m",
+                reported_model=None, usage=None, items=[])
+    assert vault.record_turn("c1", "late", revision=before, **turn) == {"stored": False, "reason": "forgotten"}
+    assert turns(client) == []
+    assert vault.record_turn("c1", "next", revision=vault.conversation_revision("c1"), **turn)["stored"] is True
+    assert vault.conversation_revision("never-saved") == 0
+
+
+def test_the_ask_path_binds_the_save_to_the_conversation_as_it_was_when_the_request_began(client, cloud, monkeypatch):
+    gone = note(client, "Lantern stores readings in SQLite.")
+    ask_local(client, "Where does Lantern store readings?", turn="t1")
+    vault = client.app.state.vault
+    inner = providers.generate
+
+    def forgetting(provider, messages, *, profile, stream):
+        vault.delete(gone["id"])                                           # another tab forgets it mid-generation
+        return inner(provider, messages, profile=profile, stream=stream)
+    monkeypatch.setattr(providers, "generate", forgetting)
+    events = ask_cloud(client, f"Unrelated follow-up {SECRET}", turn="late")
+    assert events[-1]["saved"] == {"stored": False, "reason": "forgotten"} and turns(client) == []
