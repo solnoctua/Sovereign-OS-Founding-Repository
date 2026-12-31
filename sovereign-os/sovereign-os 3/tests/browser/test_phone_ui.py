@@ -305,6 +305,26 @@ def test_a_saved_regeneration_is_shown_before_it_can_be_removed(iphone, streamed
     assert saved_turns(streamed) == [page.evaluate("activeChat().turns[0].id")] != old and page.errors == []
 
 
+def test_a_forget_meanwhile_does_not_turn_a_removal_into_a_retry(iphone, streamed, phones, slow):
+    page = iphone
+    slow.set()
+    open_paired(page, streamed)
+    say(page, "A slow synthetic question")
+    approve(page)
+    expect(page.locator(".msg.assistant .md")).to_contain_text("And its end.")
+    slow.clear()
+    page.get_by_role("button", name="Regenerate").click()
+    approve(page)
+    expect(page.locator(".streaming")).to_contain_text("slow synthetic start")
+    page.get_by_role("button", name="Stop generation").click()
+    expect(page.locator(".interrupted")).to_be_visible()
+    page.evaluate("()=>{const c=activeChat(),t=c.turns.at(-1);cancel(c,t);invalidateReviews('Something was forgotten.')}")
+    expect(page.locator(".msg.user")).to_have_count(1)
+    page.wait_for_load_state("networkidle")
+    assert page.evaluate("activeChat().turns.map(t=>t.status)") == ["done"]
+    assert len(slow.calls) == 2 and page.errors == []
+
+
 def test_retry_after_an_unheard_stop_shows_the_saved_reply_instead_of_paying_twice(iphone, streamed, phones, tunnel, slow):
     page = iphone
     ask_slowly(page, streamed)

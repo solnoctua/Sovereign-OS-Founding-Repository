@@ -169,7 +169,7 @@ function adopt(chat,turn,saved){chat.saved=true;Object.assign(turn,saved,{seq:tu
 // Make sure an attempt that was sent is over, and learn what became of it: "gone", "saved" (then it is shown as the reply
 // it is), or null when the computer could not be asked, and then nothing else may happen to it.
 async function settle(chat,turn){
-  const seq=begin(turn);turn.status="preparing";turn.error=null;draw(chat);
+  const seq=begin(turn);turn.status="preparing";turn.settling=true;turn.error=null;draw(chat);
   try{
     await api(`/api/replies/${encodeURIComponent(turn.id)}`,{method:"DELETE"});
     const saved=await savedTurn(chat,turn);
@@ -179,7 +179,7 @@ async function settle(chat,turn){
   }catch(e){
     if(current(chat,turn,seq)){turn.status="error";turn.error=`Could not check the earlier attempt, so nothing was sent or removed: ${e.message}`;draw(chat)}
     return null;
-  }
+  }finally{turn.settling=false}
 }
 // A regeneration that was saved has replaced the reply this tab still shows. Dropping it unseen would lose both.
 async function mayDrop(chat,turn){return !(turn.replaces&&turn.sent)||await settle(chat,turn)==="gone"}
@@ -590,7 +590,7 @@ const restoredChats=r=>` Restored ${r.conversations_restored} conversation${s(r.
  +(r.conversation_turns_cleared?` Exchanges saved here and removed because they followed from something the backup says was forgotten: ${r.conversation_turns_cleared}.`:"");
 function invalidateReviews(notice){
   for(const chat of state.chats)for(const turn of chat.turns)
-    if(turn.provider!=="local"&&["review","blocked","preparing"].includes(turn.status))prepare(chat,turn,notice);
+    if(turn.provider!=="local"&&!turn.settling&&["review","blocked","preparing"].includes(turn.status))prepare(chat,turn,notice);
   drawChat();drawChatList();
 }
 
