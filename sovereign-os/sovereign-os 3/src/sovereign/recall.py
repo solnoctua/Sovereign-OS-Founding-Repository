@@ -35,10 +35,11 @@ class RecallPolicy:
     min_terms: int = 2               # distinct message terms an exchange must contain (1 when the message has only one)
     scan_limit: int = 2_000          # most recent saved exchanges read per request
     # Meaning: cosine similarity of the message to the closest part of an exchange, for the pinned model (ADR-0022 §4).
-    # Calibrated on evaluation/retrieval/conversations/dev.json; another model needs its own values.
+    # Calibrated on dev.json and tune2.json in evaluation/retrieval/conversations; another model needs its own values.
     min_similarity: float = 0.30     # an exchange that shares too few words is a match from here
     near_best: float = 0.7           # ...and only when at least this fraction as close as the closest exchange
     word_similarity: float = 0.15    # an exchange that shares words but is further than this is about something else
+    min_word_share: float = 0.5      # ...and one that is not near needs this share of the message's words (by rarity)
     word_weight: float = 0.25        # what sharing every (rarity-weighted) word of the message adds to similarity
 
 
@@ -158,7 +159,8 @@ def select(question_terms: Iterable[str], turns: list[dict], terms_of: Callable[
     matches = []
     for turn, matched in found:
         near = closest.get(turn["id"])
-        by_words = len(matched) >= need and (near is None or near >= policy.word_similarity)
+        by_words = len(matched) >= need and (near is None or (near >= policy.word_similarity
+                                                              and shared(matched) >= policy.min_word_share))
         by_meaning = near is not None and near >= bar
         if by_words or by_meaning:
             matches.append({"turn": turn, "terms": tuple(sorted(matched)), "similarity": near,

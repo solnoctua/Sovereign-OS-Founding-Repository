@@ -3,7 +3,7 @@
     SOVEREIGN_RECALL_MODEL=/path/to/recall-model python -m evaluation.retrieval.conversations [set.json ...] [-v]
 
 It runs the production decision (`recall.select`, its budgets included) over every exchange of the set. An exchange the
-set marks `acceptable` counts neither as found nor as noise. `dev.json` is what the thresholds were tuned on, so only
+set marks `acceptable` counts neither as found nor as noise. `dev.json` and `tune2.json` are what the thresholds were tuned on, so only
 `heldout.json`, written by an independent author and not read before the thresholds were frozen, says how recall does.
 """
 from __future__ import annotations
@@ -57,7 +57,7 @@ def main(argv: list[str]) -> int:
         print("The recall model is not installed: set SOVEREIGN_RECALL_MODEL (scripts/recall_model.py installs it).")
         return 1
     index = embedding.RecallIndex(None)
-    paths = [Path(a) for a in argv if a != "-v"] or [HERE / "dev.json", HERE / "heldout.json"]
+    paths = [Path(a) for a in argv if a != "-v"] or [HERE / f"{name}.json" for name in ("dev", "tune2", "heldout")]
     for path in paths:
         data = json.loads(path.read_text(encoding="utf-8"))
         data["turns"] = with_vectors(turns_of(data), embedder)
