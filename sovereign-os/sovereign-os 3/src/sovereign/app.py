@@ -190,7 +190,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
     nobody can use it except code that holds this object. Without `db_path` the vault's place and permissions are
     checked before it is opened."""
     app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     guard = app.state.access = access.Access(secret)
     vault = Vault(db_path or str(private_files.prepare_vault()))
     usage.configure(vault.path)

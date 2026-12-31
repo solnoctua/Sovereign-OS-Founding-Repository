@@ -26,7 +26,7 @@ NONCE_HEADER, PROOF_HEADER = "x-sovereign-nonce", "x-sovereign-proof"
 MAX_WRITE_BYTES = 8 * 1024 * 1024       # room for the largest conversation the compiler accepts (64 x 16,000 characters)
 MAX_SESSION_BYTES = 4096
 LOCKED = "Locked. Open Sovereign again from the terminal: python -m sovereign open"
-_HOST = re.compile(r"(127\.0\.0\.1|localhost|testserver)(:[0-9]{1,5})?")
+_HOST = re.compile(r"(127\.0\.0\.1|localhost)(:[0-9]{1,5})?")
 
 
 def new_secret() -> str:
@@ -139,9 +139,13 @@ def refusal(access: Access, scope, path: str, headers, backup_bytes: int) -> tup
         return 403, "Sovereign answers only on this computer's loopback address."
     if not _HOST.fullmatch(headers.get("host", "")):
         return 400, "Invalid host header"
-    host_port = headers["host"].partition(":")[2] or "80"
-    origin = headers.get("origin", "")
-    if origin and origin not in {f"http://127.0.0.1:{host_port}", f"http://localhost:{host_port}", "http://testserver"}:
+    # Only the page this very address served: `localhost` and `127.0.0.1` are two origins to a browser, and to this check.
+    host, _, port = headers["host"].partition(":")
+    port = int(port or 80)
+    serving = (scope.get("server") or ("", None))[1]
+    if serving is not None and port != serving:
+        return 400, "Invalid host header"
+    if headers.get("origin") not in (None, "", f"http://{host}" + (f":{port}" if port != 80 else "")):
         return 403, "Cross-origin request denied"
     method = scope.get("method", "GET")     # a WebSocket has none
     if not in_api(path):

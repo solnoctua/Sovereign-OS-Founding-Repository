@@ -527,7 +527,8 @@ def test_row15_authority_and_support_are_untouched(client, vault):
         assert x["authoritative"] == rules.is_authoritative(x["status"], x["support"], x["integrity"])
         assert "effective_sensitivity" not in x
     assert set(vault.forget_preview("b")) == {"record_id", "impact_token", "records_forgotten", "claims_forgotten", "records", "claims",
-                                              "exchanges_forgotten", "conversations_affected", "exchange_ids", "exchanges_kept"}
+                                              "exchanges_forgotten", "conversations_affected", "exchange_ids", "exchanges_kept",
+                                              "exchanges_kept_similar", "titles_cleared"}
     assert vault.forget_preview("b")["claims"][0]["id"] == c["id"]
 
 
@@ -849,7 +850,7 @@ def test_a_restricted_reply_is_never_sent_again_as_history(client, vault, calls,
     history = [{"role": "user", "content": "Kestrel ledger?"}, {"role": "assistant", "content": reply[:15_000], "provider": "kimi"}]
     body = {"question": "And then?", "provider": "kimi", "conversation": {"history": history}, **({"conversation_id": "chat"} if named else {})}
     plan = client.post("/api/context/compile", json=body).json()
-    assert plan["disclosure"]["blocked"] is None
+    assert (plan["disclosure"]["blocked"] or {}).get("code") == (None if named else "unsaved_history")
     vault.delete(a["id"])
     blocked = client.post("/api/context/compile", json=body).json()["disclosure"]["blocked"]
     assert blocked == {"code": "restricted_history", "ids": ["t1"], "detail": context.RESTRICTED_HISTORY}
@@ -860,7 +861,7 @@ def test_a_restricted_reply_is_never_sent_again_as_history(client, vault, calls,
     other = {**body, "conversation": {"history": [{"role": "user", "content": "Kestrel ledger?"},
                                                   {"role": "assistant", "content": "Another answer", "provider": "kimi"}]}}
     blocked = client.post("/api/context/compile", json=other).json()["disclosure"]["blocked"]
-    assert (blocked and blocked["code"]) == ("unsaved_history" if named else None)     # unnamed, it is text the person supplied
+    assert blocked["code"] == "unsaved_history"         # nothing says what it was written from
 
 
 def rests_on(turns, bad, forget=False):

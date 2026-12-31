@@ -14,7 +14,7 @@
 
 1. **Format 4 is format 3 plus `conversations`** (`sovereign.v0.records.4`). Each conversation holds its turns in order,
    and each turn its vault references, every column as stored. Export then restore into an empty vault gives back every
-   row of every table. Formats 1 to 3 restore as before. No schema change (schema stays 6).
+   row of every table but `restores`, a local counter (ADR-0014, repair 5). Formats 1 to 3 restore as before. No schema change (schema stays 6).
 2. **Tombstones dominate.** A turn that uses an item the target does not hold after the merge (forgotten in the backup,
    forgotten here, not restored, or here under the same id with another identity) stays out, and so does everything that
    rests on it: later turns of that conversation, turns that quote any of these, and so on (ADR-0015, decision 6). Those
@@ -35,11 +35,15 @@
 4. **Local wins.** A conversation id (or turn id) already here leaves the local conversation as it is; two versions are
    never merged. So restoring twice changes nothing, and an exchange removed from a conversation that still exists stays
    removed. A restored turn that quotes such an exchange is restricted to this device, because its link leads nowhere, and
-   takes over the references of everything the backup says is behind it, so a later Forget still reaches it. If the turn
+   takes over the references of everything the backup says is behind it, so a later Forget still reaches it. A restored turn
+   is withheld when it quotes an exchange held here that rests on less than the same exchange does in the backup: a
+   reference, a link or a restriction would be lost, and the turn could become cloud-eligible or escape a Forget. What
+   rests on that turn is withheld with it. If the turn
    id it quotes belongs to a different exchange here, it is withheld. The result reports `conversations_restored`, `conversation_turns_restored`,
    `conversations_skipped_existing`, `conversation_turns_withheld` and `conversation_turns_cleared` (local).
 5. **Untrusted import ignores conversations**, and the interface says so.
-6. **Validation** is as strict as storage and the interface together: exact fields, types, bounds, ids the API can
+6. **Counters.** Positions and `cleared` counts above 2³¹ are accepted and brought back into range (ADR-0014, repair 6).
+   **Validation** is as strict as storage and the interface together: exact fields, types, bounds, ids the API can
    address, order, duplicates, readable `items` and `usage`, and references that name an item in the backup. The first
    problem refuses the whole restore, with nothing written. The same check runs on every export. Transcript text may
    contain a NUL (a model can write one, and storage keeps it); ids may not.

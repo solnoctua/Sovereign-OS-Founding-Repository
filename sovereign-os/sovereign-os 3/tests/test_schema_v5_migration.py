@@ -121,7 +121,7 @@ NEW_TRIGGERS = {"claim_evidence_sets_write_once", "claim_evidence_sets_no_update
                 "records_no_nul", "claims_no_nul", "claim_sources_no_nul", "claim_events_no_nul", "claim_tombstones_no_nul"}
 # Schema 6 (ADR-0014) adds saved conversations on top, in the same migration transaction.
 SCHEMA6_TRIGGERS = {"conversations_forget_record", "conversations_forget_claim"}
-SCHEMA6_TABLES = {"conversations", "conversation_turns", "conversation_turn_refs"}
+SCHEMA6_TABLES = {"conversations", "conversation_turns", "conversation_turn_refs", "restores"}
 
 
 def test_genuine_v4_vault_migrates_preserving_every_row_rule_and_export(tmp_path):

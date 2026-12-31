@@ -41,7 +41,7 @@ class Mac:
 
     def __init__(self, **answers):
         self.calls = []
-        self.answers = {"fdesetup": "FileVault is On.\n", "isexcluded": "[Excluded]    /somewhere\n",
+        self.answers = {"fdesetup": "FileVault is On.\n", "isexcluded": "[Excluded]    {asked}\n",
                         "destinationinfo": (0, "", "tmutil: No destinations configured.\n"), "mdfind": "",
                         "mdutil": f"{DATA}:\n\tIndexing disabled. \n", "sysctl": SWAP + "  (encrypted)\n",
                         "defaults": "0\n", "hdiutil": "encrypted: YES\nblocksize: 512\nuuid: 0A1B\n", **answers}
@@ -50,6 +50,8 @@ class Mac:
         self.calls.append(argv)
         tool = Path(argv[0]).name
         answer = self.answers[argv[1] if tool == "tmutil" else tool]
+        if isinstance(answer, str):
+            answer = answer.replace("{asked}", argv[-1])
         if isinstance(answer, Exception):
             raise answer
         return answer if isinstance(answer, tuple) else (0, answer, "")
@@ -144,11 +146,17 @@ def test_a_probe_that_errors_or_answers_garbage_is_never_a_pass(world, name, too
     assert result.status == UNKNOWN and CANARY not in result.summary
 
 
+@pytest.mark.parametrize("state", ["Excluded", "Included"])
+def test_time_machine_answer_about_another_folder_says_nothing(world, state):
+    for other in ("/some/other/folder", "{asked}/below", "{asked}-2"):
+        assert world.check("time-machine", runner=Mac(isexcluded=f"[{state}] {other}\n")).status == UNKNOWN
+
+
 @pytest.mark.parametrize("answer,expected", [
     ((0, "tmutil: No destinations configured.\n", ""), PASS), ((1, "", "tmutil: No destinations configured.\n"), PASS),
     (DESTINATION, FAIL), ((1, DESTINATION, ""), UNKNOWN), ("", UNKNOWN), ("Keine Ziele\n", UNKNOWN)])
 def test_time_machine_destination_when_not_excluded(world, answer, expected):
-    result = world.check("time-machine", runner=Mac(isexcluded="[Included]    /x\n", destinationinfo=answer))
+    result = world.check("time-machine", runner=Mac(isexcluded="[Included]    {asked}\n", destinationinfo=answer))
     assert result.status == expected
     assert result.fix == "tmutil addexclusion \"$HOME\"/'Library/Application Support/Sovereign.noindex'"
 
@@ -442,7 +450,7 @@ def test_a_hard_linked_vault_passes_nothing(world):             # F-14
 
 
 def test_only_read_only_commands_with_absolute_paths(world):
-    mac = Mac(isexcluded="[Included]    /x\n")
+    mac = Mac(isexcluded="[Included]    {asked}\n")
     gate.Gate(str(world.home / "Documents/v.db"), str(world.disk), **{**world.probes, "runner": mac}).results()
     gate.Gate(plain(world, "mdutil"), str(world.disk), **{**world.probes, "runner": mac}).results()
     assert {tuple(call[:2]) for call in mac.calls} == {

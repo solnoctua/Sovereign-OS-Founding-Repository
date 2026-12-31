@@ -43,7 +43,8 @@ def turns_of(vault, conv):
 def rows(vault):
     """Every row of every table, by table, whatever tables exist: a table a backup forgets fails the round trip."""
     with sqlite3.connect(vault.path) as db:
-        tables = [t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+        tables = [t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+                  if t != "restores"]           # how often this vault was restored into: its own, not the backup's
         assert "conversation_turn_refs" in tables
         out = {}
         for table in tables:
@@ -554,7 +555,7 @@ def test_every_vault_table_is_backed_up_or_named_as_derived(fresh):
     that can be rebuilt from backed-up rows may be listed as derived, with the reason in its ADR."""
     backed_up = {"records", "tombstones", "claims", "claim_sources", "claim_events", "claim_tombstones",
                  "claim_evidence_sets", "conversations", "conversation_turns", "conversation_turn_refs"}
-    derived: set[str] = set()
+    derived = {"restores"}      # a counter that only has to change in this file; a new vault starts its own (ADR-0014)
     with fresh().connection() as db:
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
     assert tables == backed_up | derived
