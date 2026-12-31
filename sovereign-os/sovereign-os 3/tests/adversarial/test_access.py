@@ -165,7 +165,10 @@ def test_a_refusal_and_a_session_prove_who_answered(client):
     refused = client.get("/api/memories", headers={access.NONCE_HEADER: nonce})
     assert refused.status_code == 401 and refused.headers[access.PROOF_HEADER] == access.server_proof(SECRET, nonce)
     assert access.PROOF_HEADER not in client.get("/api/memories", headers={access.NONCE_HEADER: "x"}).headers
-    session = client.post("/api/session", json={"code": access.one_time_code(SECRET)}).json()
+    code, _, key = access.link(SECRET, 8765).partition("#code=")[2].partition("&key=")
+    session = client.post("/api/session", json={"code": code}).json()
+    assert session["proof"] == access.server_proof(key, f"{session['token']}:{session['proof_key']}")     # F-16
+    assert key not in str(session) and key != access.link_key(SECRET, access.one_time_code(SECRET))
     assert client.get(access.PROOF_PATH, headers={access.NONCE_HEADER: nonce}).status_code == 401
     assert client.get(access.PROOF_PATH, headers=bearer(session["token"])).status_code == 422
     proof = client.get(access.PROOF_PATH, headers={**bearer(session["token"]), access.NONCE_HEADER: nonce}).json()["proof"]

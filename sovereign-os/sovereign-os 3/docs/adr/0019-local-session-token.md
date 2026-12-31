@@ -34,12 +34,14 @@
    are refused. `Referrer-Policy: no-referrer` and `Cross-Origin-Opener-Policy: same-origin` are sent. The launchers bind only `127.0.0.1`, and the app refuses a
    request that arrived on any other interface.
 8. `sovereign.app:app` no longer exists: importing the module opened a vault. Use `create_app()`.
-9. **The page checks who answers.** When Sovereign stops, any program on the computer, even another account's, can take
+9. **The page checks who answers.** The link carries, beside its code, a key made from the secret for that code. The
+   page never sends it, and accepts a session only when the answer is signed with it, so a program that took the port
+   cannot unlock the page, not even with an old link. When Sovereign stops, any program on the computer, even another account's, can take
    its port, and an open tab would hand it the next message. So before each request the tab sends a random challenge to
    `/api/session/proof`, and only the server that opened the session can answer it, with a key given to the tab once.
    A wrong answer locks the page and nothing is sent. This costs one small local request per request.
    A tab closed while a change waits for that answer asks before it closes, because the change is not sent yet.
-10. **One server per state folder,** held by a file lock, so `open` always means that one. Closing the terminal stops
+10. **One server per vault folder and state folder,** held by file locks taken before anything is copied or cleaned up, so `open` always means that one. Closing the terminal stops
     the server like Ctrl-C and removes its run files; under `nohup` it keeps running.
 
 ## What a reload costs
@@ -61,7 +63,8 @@ close. The one in decision 9 appears only in the moment a change is on its way.
   secret, the vault and this process's memory.
 - The browser's launch command can show a code to other accounts for a moment, and the first navigation may be in
   browser history. The code works once, for 60 seconds. Someone who wins that race gets a session, and the owner sees
-  "already used".
+  "already used". Someone who only sees the link's key could, after a stop, imitate Sovereign to a page that is given
+  that same old link again. Tabs already open are not affected: their own key is never in a link.
 - **Another program on the port after a stop.** Realistic attacker: another account on the same computer, or a program
   of the owner's own, waiting for Sovereign to stop. Two gaps remain. If the server stops in the milliseconds between
   the answer and the request, that one request can go to the program. And a tab *reloaded* or opened while the other
@@ -71,7 +74,10 @@ close. The one in decision 9 appears only in the moment a change is on its way.
   the server then stops answering until they close (seen with a limit of 256). uvicorn has no header timeout, and its
   `limit_concurrency` would refuse the owner as well. Nothing is disclosed or lost.
 - After a forced kill (`kill -9`) or power loss the run files stay. Their secret opens nothing: each start makes a new one.
-- `SOVEREIGN_DB_PATH` can still name a vault that a second Sovereign with another state folder also opens.
+- The page has its own HMAC-SHA-256 (about 40 lines), because browsers may offer `crypto.subtle` only on HTTPS pages.
+  It is not constant-time; the values it compares are one-time and stay in the page. An answer that another program
+  refuses with 401 still reads "This session ended".
+- `sovereign-dev.py` keeps its own process record and does not take these locks.
 - Permission bits are checked, not macOS access control lists. The vault is not encrypted by Sovereign.
 - An earlier vault left in `./data` keeps its old permissions and is outside Forget until the person deletes it. Its
   saved theme is not copied.
@@ -84,7 +90,8 @@ close. The one in decision 9 appears only in the moment a change is on its way.
 - `tests/test_private_start.py`: folder and file refusals, the earlier-vault choice, consistent and killed copies, simultaneous
   starts, a closed terminal, and the real `python -m sovereign` and `sovereign-dev.py` processes.
 - `tests/browser/test_access_ui.py`: locked screen, one-time link, reload and reopen, ended session, export, another
-  local origin, a hostile page that floods codes, another program answering on the port.
+  local origin, a hostile page that floods codes, another program answering on the port
+  or to an old link, unlocking without `crypto.subtle`, and the HMAC against Python's.
 - Not verified: macOS itself (tests ran on Linux), a second real user account, and Safari or Firefox.
 
 ## Reversal

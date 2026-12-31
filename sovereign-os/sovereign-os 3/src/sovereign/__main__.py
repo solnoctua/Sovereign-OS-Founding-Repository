@@ -75,8 +75,7 @@ def start(args) -> int:
                                     "python -m sovereign open\nIf that is an older Sovereign, stop it first (Ctrl-C in "
                                     "its terminal).") from None
     with listener:
-        vault = private_files.prepare_vault(args.copy_existing, args.start_fresh)
-        private_files.hold_state_folder()               # held until the process ends
+        vault = private_files.prepare_vault(args.copy_existing, args.start_fresh, serve=True)
         if args.copy_existing:
             print(f"Copied to {vault}\nThe original is unchanged. Forget does not reach it: once you have checked the "
                   "copy, delete the original yourself.")

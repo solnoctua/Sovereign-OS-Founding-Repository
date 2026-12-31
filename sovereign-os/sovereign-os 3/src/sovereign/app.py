@@ -273,7 +273,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
         token = guard.exchange(body.code)
         if token is None:
             raise HTTPException(401, "This link was already used or has expired.")
-        return {"token": token, "proof_key": access.proof_key(guard.secret, token)}
+        return access.session_answer(guard.secret, body.code, token)
 
     @app.get(access.PROOF_PATH)
     async def prove(request: Request):

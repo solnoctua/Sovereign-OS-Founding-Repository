@@ -2,7 +2,7 @@
 
 The launcher holds a long-lived secret for one server run. To open the interface it signs a one-time code with that
 secret and puts the code in the link's fragment, which browsers never send to a server. The page exchanges the code
-for a session token that it keeps only in JavaScript memory. Standard library only: both launchers import this file.
+for a session token that it keeps only in JavaScript memory. A key beside the code lets it check who answered. Standard library only: both launchers import this file.
 
 This refuses callers that cannot read the owner's private folder. It is not containment against the owner's own
 processes, which can read the secret, the vault and this process's memory.
@@ -59,7 +59,20 @@ def one_time_code(secret: str, now: float | None = None) -> str:
 
 
 def link(secret: str, port: int) -> str:
-    return f"http://127.0.0.1:{port}/#code={one_time_code(secret)}"
+    code = one_time_code(secret)
+    return f"http://127.0.0.1:{port}/#code={code}&key={link_key(secret, code)}"
+
+
+def link_key(secret: str, code: str) -> str:
+    """Travels only in the link, beside its code. The page never sends it, so an answer that shows knowledge of it came
+    from the server the link was made for."""
+    return _sign(secret, code, "link-key")
+
+
+def session_answer(secret: str, code: str, token: str) -> dict:
+    """What the page gets for its code: the token and proof key, bound together by the link's own key."""
+    key = proof_key(secret, token)
+    return {"token": token, "proof_key": key, "proof": server_proof(link_key(secret, code), f"{token}:{key}")}
 
 
 def _same(a: str, b: str) -> bool:
