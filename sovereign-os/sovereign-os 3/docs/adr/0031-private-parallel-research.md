@@ -50,6 +50,12 @@ queries, and only an instruction kept private details out of them. It also searc
    searcher is reported to the lead; if no search of the whole reply succeeds, the reply ends with the provider's reason. Stopping the reply stops
    every searcher.
 
+9. **One link no search returned** (addition after the founder's first live test, 2026-12-31). Search engines hold no live fares, so a
+   researched reply may link to a Google Flights search. `web.fares` accepts only that exact address with two three-letter codes and
+   one or two real dates; every other address stays plain text. The lead writes it and `Guard` does not check it, so those codes and
+   dates could repeat private travel plans. Nothing is contacted until the person clicks; Google then receives them. The address format was
+   not tested with Google from the build environment.
+
 ## What this does not prevent
 
 - **A private detail in other words, a name, a phrase of fewer than five words (such as a diagnosis), a date in words, a figure of

@@ -7,15 +7,17 @@ credential and never calls the Anthropic API with it from its own HTTP client.
 The runtime is reduced to a text model: Sovereign's compiled system prompt replaces the runtime's own, there are no
 tools, no MCP servers, no settings or memory files, no saved session and a single turn. When the approved request
 turned web search on, the runtime's WebSearch is its only tool (ADR-0025): Anthropic runs it, and it cannot open files,
-run commands or fetch an address. Any API key in this process's
-environment is blanked for the subprocess, so a request on this route is never billed to an API account instead.
+run commands or fetch an address. It gets an allowlisted
+environment, so an API key, another address, a proxy or telemetry set for this process does not reach it.
 
 A cloud route: everything in the approved payload leaves the device for Anthropic, under the subscription's terms.
 """
 from __future__ import annotations
 
 import contextlib
+import json
 import os
+from pathlib import Path
 import shutil
 import tempfile
 
@@ -25,28 +27,62 @@ from . import web as websearch
 TRANSPORT = "claude_agent_sdk"
 SEARCH_TOOL = "WebSearch"
 ENDPOINT = "claude-agent-sdk: Claude Code runtime on this computer, signed in with your Claude subscription"
-# Never let the subprocess fall back to a paid API account or see another provider's key.
-BLANKED = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "KIMI_API_KEY", "OPENROUTER_API_KEY")
-# Settings the runtime inherits from the shell that send a request somewhere other than the signed-in subscription
-# (another cloud's Claude, a gateway, another endpoint) or remap which model answers. The route is refused while one
-# is set, so a request approved as subscription use cannot reach another destination. They are also blanked for the
-# subprocess, as defence in depth.
-ROUTING = ("ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_FOUNDRY_BASE_URL",
-           "ANTHROPIC_FOUNDRY_RESOURCE", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_VERTEX_PROJECT_ID",
+# Everything the runtime may see of this process's environment: where the person's home and sign-in are, and how to
+# write text. Nothing else reaches it, so no setting made for another purpose can choose where the approved text goes
+# (base address, Bedrock/Vertex, proxy), copy it (telemetry) or pay for it another way (an API key).
+KEPT = frozenset({"HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE",
+                  "__CF_USER_TEXT_ENCODING", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"})
+# Names that start like these mean the shell sends Claude to another destination (another cloud, a gateway).
+# The allowlist already keeps them from the runtime; the route is still refused, because the person set them on purpose
+# and would not get what they chose.
+ROUTING = ("CLAUDE_CODE_USE_", "ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_", "ANTHROPIC_VERTEX_", "ANTHROPIC_FOUNDRY_",
            "ANTHROPIC_CUSTOM_HEADERS", "AWS_BEARER_TOKEN_BEDROCK")
-ROUTING_PREFIXES = ("CLAUDE_CODE_USE_", "ANTHROPIC_DEFAULT_", "ANTHROPIC_MODEL",
-                    "ANTHROPIC_SMALL_FAST_MODEL")
-
-
-def rerouted(environ=None) -> list[str]:
-    """Names of inherited settings that would redirect the runtime. Names only; a value is never read out."""
-    environ = os.environ if environ is None else environ
-    return sorted(name for name, value in environ.items()
-                  if value and (name in ROUTING or name.startswith(ROUTING_PREFIXES)))
-
-
+# Settings that only change which model a name means are not in that list. `ANTHROPIC_MODEL` is also how Sovereign's
+# own API route is configured, so it must not switch this route off; the allowlist keeps all of them from the runtime,
+# which is given its model by name.
+MANAGED = (Path("/Library/Application Support/ClaudeCode"), Path("/etc/claude-code"))
 TRANSCRIPT_HEAD = ("The conversation so far follows as a transcript, oldest first. The person's latest message comes "
                    "after the line LATEST MESSAGE and opens with the only genuine context block.\n\n")
+
+
+def runtime_environment() -> dict[str, str]:
+    """The SDK merges this over the whole of `os.environ`, so a variable can be blanked but not left out. The bundled
+    runtime was observed to treat a blank base address, proxy and telemetry setting as unset (ADR-0017)."""
+    return {**{name: "" for name in os.environ if name not in KEPT},
+            "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+
+
+def redirected() -> str | None:
+    """Why this shell or the runtime's own files could send a request somewhere the review does not show, or None.
+
+    `setting_sources=[]` keeps settings.json out, but the runtime still applies an `env` block in its global file and
+    an administrator's managed settings. Only the presence of these is read; a message may name a setting, never its value."""
+    names = sorted(name for name, value in os.environ.items() if value and name.startswith(ROUTING))
+    if names:
+        return ("This shell redirects Claude away from your subscription (" + ", ".join(names[:4])
+                + "). Unset it and restart to use this route.")
+    own = os.getenv("CLAUDE_CONFIG_DIR")
+    home = Path(os.getenv("HOME") or Path.home())
+    folder = Path(own) if own else home / ".claude"
+    for path in (folder / ".config.json", (Path(own) if own else home) / ".claude.json"):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeError):
+            return "Claude Code's own settings file could not be read, so where a message would go is unknown."
+        try:
+            settings = json.loads(text) if text.strip() else {}
+        except ValueError:
+            settings = None
+        if not isinstance(settings, dict) or settings.get("env"):
+            return ("Claude Code's own settings file sets environment variables (or is damaged), which can change where a "
+                    f"message goes. Remove its \"env\" block: {path}")
+    for managed in MANAGED:
+        if os.path.lexists(managed / "managed-settings.json") or os.path.lexists(managed / "managed-settings.d"):
+            return ("An administrator's Claude Code settings are installed on this computer. They can change where a "
+                    "message goes, so this route is off.")
+    return None
 
 
 def available() -> bool:
@@ -110,18 +146,16 @@ async def execute(profile: dict, body: dict, error, delta):
         from claude_agent_sdk.types import StreamEvent
     except ImportError:
         raise error("configuration") from None
+    if redirected():
+        raise error("configuration")                             # `providers.available` shows the reason
     limit_event = getattr(sdk, "RateLimitEvent", None)            # absent from older SDK releases
-    if rerouted():
-        raise error("configuration")            # before anything is started: the destination would not be the one shown
     workdir = tempfile.mkdtemp(prefix="sovereign-claude-")       # empty: nothing for the runtime to read
     options = ClaudeAgentOptions(
         system_prompt=body["system_prompt"], model=body["model"], tools=list(body["tools"]), allowed_tools=list(body["tools"]),
         permission_mode="dontAsk", mcp_servers={},
         strict_mcp_config=True, setting_sources=[], max_turns=body["max_turns"], include_partial_messages=True, cwd=workdir,
         extra_args={"no-session-persistence": None},
-        env={**{name: "" for name in (*BLANKED, *ROUTING)}, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-             "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": str(websearch.MAX_SEARCHES)},
+        env={**runtime_environment(), "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": str(websearch.MAX_SEARCHES)},
         **({"effort": body["effort"]} if body.get("effort") else {}))
     prompt = body["prompt"] if isinstance(body["prompt"], str) else _one_message(body["prompt"])
     trail = websearch.Trail() if body["tools"] else None
@@ -210,18 +244,18 @@ async def execute(profile: dict, body: dict, error, delta):
 
 def runtime_path() -> str:
     """The Claude Code program the SDK ships with (a separately installed `claude` signs in to the same account)."""
-    import os
     import claude_agent_sdk
     return os.path.join(os.path.dirname(claude_agent_sdk.__file__), "_bundled", "claude")
 
 
 if __name__ == "__main__":      # python -m sovereign.subscription login | status | logout
-    import os
     import sys
     action = sys.argv[1] if len(sys.argv) == 2 and sys.argv[1] in ("login", "status", "logout") else None
     if action is None:
         sys.exit("usage: python -m sovereign.subscription login|status|logout")
-    # The sign-in happens between you and Anthropic in their program; Sovereign sees none of it. API keys are
-    # removed first so the status shown is the subscription's, not an API account's.
-    os.execve(runtime_path(), ["claude", "auth", action], {k: v for k, v in os.environ.items()
-                                                         if k not in BLANKED and k not in rerouted()})
+    # The sign-in happens between you and Anthropic in their program; Sovereign sees none of it. It gets the same
+    # environment as a request, so the status shown is the subscription's, plus what opens a browser and a terminal.
+    if redirected():
+        sys.exit(redirected())
+    screen = {"TERM", "BROWSER", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
+    os.execve(runtime_path(), ["claude", "auth", action], {k: v for k, v in os.environ.items() if k in KEPT | screen})

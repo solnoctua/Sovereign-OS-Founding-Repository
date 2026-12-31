@@ -18,16 +18,43 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from starlette._utils import get_route_path     # the router's own function: the check and the router must agree
+from starlette.datastructures import Headers
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import attachments, builder_view, context, provenance, providers, store, usage
+from . import access, attachments, builder_view, context, private_files, provenance, providers, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
+
+
+class SocketGuard:
+    """The HTTP middleware never sees a WebSocket, so a later-added one is checked here, by the same rule."""
+
+    def __init__(self, app, refused):
+        self.app, self.refused = app, refused
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "websocket" and self.refused(scope, Headers(scope=scope)):
+            await receive()
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await self.app(scope, receive, send)
+
+
+class SessionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(pattern=r"^[A-Za-z0-9._-]{1,200}$")
 
 
 class NoteIn(BaseModel):
     content: str = Field(min_length=1, max_length=10000)
     sensitivity: Literal["private", "sensitive"] = "private"
+
+
+class CorrectionIn(BaseModel):
+    # Omitted, the correction inherits the record's effective sensitivity; it can never lower it (ADR-0007 §5).
+    content: str = Field(min_length=1, max_length=10000)
+    sensitivity: Literal["private", "sensitive"] | None = None
 
 
 class ClaimIn(BaseModel):
@@ -117,7 +144,7 @@ class AttachedFile(BaseModel):
     kind: Literal[attachments.KINDS]
     text: Text = Field(min_length=1, max_length=attachments.MAX_FILE_CHARS)
     note: Text = Field(default="", max_length=attachments.MAX_NOTE)
-    number: int | None = Field(default=None, ge=1, le=9999)      # its [F<number>] for the life of the conversation
+    number: int | None = Field(default=None, ge=1, le=store.MAX_POSITION)      # its [F<number>] for the life of the conversation
     pages: list[PagePicture] = Field(default=[], max_length=attachments.MAX_PAGES)
     earlier: bool = False           # attached to an earlier message of this conversation
 
@@ -211,10 +238,15 @@ class ConversationPatch(BaseModel):
     archived: bool | None = None
 
 
-def create_app(db_path: str | None = None) -> FastAPI:
+def create_app(db_path: str | None = None, *, secret: str | None = None) -> FastAPI:
+    """`secret` is the launcher's token for this run (ADR-0019). Without one the app makes its own, so it is never open:
+    nobody can use it except code that holds this object. Without `db_path` the vault's place and permissions are
+    checked before it is opened."""
     app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
-    vault = Vault(db_path or os.getenv("SOVEREIGN_DB_PATH", "./data/sovereign.db"))
+    guard = app.state.access = access.Access(secret)
+    vault = Vault(db_path or str(private_files.prepare_vault()))
+    usage.configure(vault.path)
     app.state.vault = vault
 
     @app.exception_handler(store.VaultTextUnreadable)
@@ -230,32 +262,35 @@ def create_app(db_path: str | None = None) -> FastAPI:
         return JSONResponse({"detail": [{"type": e.get("type"), "loc": list(e.get("loc", ())), "msg": e.get("msg")}
                                         for e in exc.errors()]}, status_code=422)
 
+    def refusal(scope, headers):
+        return access.refusal(guard, scope, get_route_path(scope), headers, store.MAX_BACKUP_BYTES + 4096)
+    app.add_middleware(SocketGuard, refused=refusal)
+
     @app.middleware("http")
-    async def same_origin(request: Request, call_next):
-        # Not a full local authentication system. Avoid casual browser-origin requests.
-        origin = request.headers.get("origin", "")
-        if origin and origin not in {f"http://127.0.0.1:{request.url.port or 80}", f"http://localhost:{request.url.port or 80}", "http://testserver"}:
-            return JSONResponse({"detail": "Cross-origin request denied"}, status_code=403)
-        if request.url.path.startswith("/api/") and request.method in ("POST", "PATCH", "DELETE"):
-            if request.method != "DELETE" and not request.headers.get("content-type", "").startswith("application/json"):
-                return JSONResponse({"detail": "JSON only"}, status_code=415)
-        if request.url.path in ("/api/import", "/api/restore"):
-            # One explicit size policy for backups (export refuses to produce anything larger).
-            length = request.headers.get("content-length", "")
-            if not length.isdigit():
-                return JSONResponse({"detail": "Content-Length required"}, status_code=411)
-            if int(length) > store.MAX_BACKUP_BYTES + 4096:   # room for the restore wrapper only
-                return JSONResponse({"detail": "Backup exceeds the V0 single-file size limit"}, status_code=413)
-        response = await call_next(request)
+    async def guarded(request: Request, call_next):
+        # The one place a request is let in: address, Host, Origin, token, type and size (ADR-0019). Refusals carry the
+        # same response headers as everything else.
+        refused = refusal(request.scope, request.headers)
+        if refused:
+            response = JSONResponse({"detail": refused[1]}, status_code=refused[0])
+            if refused[0] == 401:
+                response.headers["WWW-Authenticate"] = "Bearer"
+                if nonce := access.nonce_in(request.headers):       # lets the owner's readiness check know who refused
+                    response.headers[access.PROOF_HEADER] = access.server_proof(guard.secret, nonce)
+        else:
+            response = await call_next(request)
+        path = get_route_path(request.scope)
         response.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; connect-src 'self'; "
             "img-src 'none'; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
             "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-        if request.url.path=="/artifact-sandbox":
+        if path=="/artifact-sandbox" and not refused:
             response.headers["Content-Security-Policy"]=("default-src 'none'; connect-src 'none'; worker-src blob:; "
                 "script-src 'nonce-"+request.state.artifact_nonce+"' 'unsafe-eval'; frame-ancestors 'self'; "
                 "form-action 'none'; base-uri 'none'; sandbox allow-scripts")
         response.headers["X-Content-Type-Options"] = "nosniff"
-        if request.url.path.startswith("/api/"):
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"      # another site gets no handle on this window
+        if access.in_api(path):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -286,6 +321,23 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def playground():
         return files("sovereign").joinpath("static/playground.html").read_text(encoding="utf-8")
 
+    @app.post(access.SESSION_PATH)
+    async def open_session(body: SessionIn):
+        # The only route that needs no token: it trades a one-time code for one. `async`, so a code is used once.
+        token = guard.exchange(body.code)
+        if token is None:
+            raise HTTPException(401, "This link was already used or has expired.")
+        return access.session_answer(guard.secret, body.code, token)
+
+    @app.get(access.PROOF_PATH)
+    async def prove(request: Request):
+        # Asked before each request of the page, so nothing personal goes to another program that took the port.
+        nonce = access.nonce_in(request.headers)
+        if nonce is None:
+            raise HTTPException(422, "A nonce is required.")
+        token = request.headers["authorization"].partition(" ")[2]
+        return {"proof": access.server_proof(access.proof_key(guard.secret, token), nonce)}
+
     @app.get("/api/ui/schema")
     def ui_schema():
         from .visuals import SCHEMA
@@ -310,7 +362,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 "files": {"max_file_bytes": attachments.MAX_FILE_BYTES, "max_files": attachments.MAX_FILES,
                           "max_request_chars": attachments.MAX_REQUEST_CHARS, "max_request_pages": attachments.MAX_REQUEST_PAGES},
                 "preferences": read_preferences(vault.path),
-                "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
+                "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption."}
 
     @app.get("/api/usage")
     def usage_board():
@@ -321,12 +373,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
     @app.put("/api/preferences")
     def save_preferences(body: PreferencesIn):
-        path = _preferences_path(vault.path)
-        tmp = path.with_name(path.name + ".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as out:
-            json.dump({"theme": body.theme}, out)
-        os.replace(tmp, path)
+        private_files.write_private(_preferences_path(vault.path), json.dumps({"theme": body.theme}))
         return read_preferences(vault.path)
 
     @app.get("/api/builder")
@@ -355,7 +402,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     # `:path` because ADR-0002 accepted record ids of any text, including "/"; such a legacy record
     # must still be previewable, correctable and above all forgettable.
     @app.post("/api/memories/{record_id:path}/correct")
-    def correct(record_id: str, note: NoteIn):
+    def correct(record_id: str, note: CorrectionIn):
         try:
             return vault.add(note.content, note.sensitivity, supersedes_id=record_id)
         except KeyError as e:
@@ -364,19 +411,20 @@ def create_app(db_path: str | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail=str(e))
 
     @app.get("/api/memories/{record_id:path}/forget-preview")
-    def forget_preview(record_id: str):
-        # Server-authoritative: exactly what DELETE would remove now (same plan, same code path).
-        plan = vault.forget_preview(record_id)
+    def forget_preview(record_id: str, everything: bool = False):
+        # Server-authoritative: exactly what DELETE would remove now (same plan, same code path). `everything` also
+        # removes the exchanges that rest on a removed one but do not repeat what is forgotten (ADR-0015).
+        plan = vault.forget_preview(record_id, everything)
         if plan is None:
             raise HTTPException(status_code=404, detail="Record not found")
         return plan
 
     @app.delete("/api/memories/{record_id:path}")
-    def remove(record_id: str, expected_impact: str | None = None):
+    def remove(record_id: str, expected_impact: str | None = None, everything: bool = False):
         # Forget: the record, its earlier revisions and every claim derived from them. With the
         # preview's token the request fails (409) if the effect changed since it was confirmed.
         try:
-            result = vault.delete(record_id, expected_impact)
+            result = vault.delete(record_id, expected_impact, everything)
         except ForgetImpactChanged as e:
             raise HTTPException(status_code=409, detail=str(e))
         if result is None:
@@ -446,23 +494,40 @@ def create_app(db_path: str | None = None) -> FastAPI:
         reviewed = [item.model_dump() for item in body.evidence]
         return claim_errors(lambda: vault.revalidate_claim(claim_id, reviewed, body.note, body.expected_status))
 
+    @app.get("/api/claims/{claim_id:path}/forget-preview")
+    def claim_forget_preview(claim_id: str, everything: bool = False):
+        # What deleting the claim would remove from saved conversations now (same plan, same code path as DELETE).
+        plan = vault.claim_forget_preview(claim_id, everything)
+        if plan is None:
+            raise HTTPException(status_code=404, detail="Claim not found")
+        return plan
+
     @app.delete("/api/claims/{claim_id:path}")
-    def remove_claim(claim_id: str):
-        if not vault.delete_claim(claim_id):
+    def remove_claim(claim_id: str, expected_impact: str | None = None, everything: bool = False):
+        try:
+            removed = vault.delete_claim(claim_id, expected_impact, everything)
+        except ForgetImpactChanged as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        if not removed:
             raise HTTPException(status_code=404, detail="Claim not found")
         return {"removed": True}
 
     @app.get("/api/export")
-    def export():
+    def export(conversations: bool = True):
+        # `conversations=false`: a format 3 backup of everything else, for a vault over the limit or older software.
         from fastapi.responses import Response
         try:
-            body = json.dumps(vault.export(), indent=2)
+            # UTF-8, not \u escapes: those triple the size of non-Latin text against the shared limit.
+            body = json.dumps(vault.export(conversations), indent=2, ensure_ascii=False).encode("utf-8")
         except store.VaultStateInvalid as exc:
             # Never hand out a backup that a restore would reject or silently shorten (ADR-0006).
             raise HTTPException(status_code=409, detail=str(exc))
-        if len(body.encode("utf-8")) > store.MAX_BACKUP_BYTES:
+        if len(body) > store.MAX_BACKUP_BYTES:
             # Never hand out a backup that import/restore would refuse.
-            raise HTTPException(status_code=413, detail="Vault exceeds the V0 single-file backup limit; nothing was exported.")
+            raise HTTPException(status_code=413, detail="Vault exceeds the V0 single-file backup limit; nothing was exported."
+                                + (" Everything except saved conversations can still be exported: /api/export?conversations=false, "
+                                   "or encrypted_backup.sh backup --without-conversations."
+                                   if conversations else ""))
         return Response(body, media_type="application/json",
             headers={"Content-Disposition": "attachment; filename=sovereign-export.json", "Cache-Control": "no-store"})
 
@@ -534,7 +599,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                      revision=revision,
                                      recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None,
                                      files=[f.model_dump() for f in question.files if not f.earlier],
-                                     web=web if isinstance(web, dict) else None)
+                                     web=web if isinstance(web, dict) else None,
+                                     rests_on=bundle.rests_on)
         except (sqlite3.Error, ValueError, TypeError):
             return {"stored": False, "reason": "storage_error"}
 
@@ -680,5 +746,3 @@ def create_app(db_path: str | None = None) -> FastAPI:
         return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}, "saved": saved}
 
     return app
-
-app = create_app()

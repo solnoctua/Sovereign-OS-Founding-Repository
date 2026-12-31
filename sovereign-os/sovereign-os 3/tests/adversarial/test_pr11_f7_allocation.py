@@ -57,7 +57,7 @@ def big_time(n=BIG):
 
 
 def payload(records=(), claims=()):
-    return {"schema": store.EXPORT_SCHEMA, "records": list(records), "tombstones": [], "claims": list(claims),
+    return {"schema": store.MEMORY_EXPORT_SCHEMA, "records": list(records), "tombstones": [], "claims": list(claims),
             "claim_tombstones": []}
 
 

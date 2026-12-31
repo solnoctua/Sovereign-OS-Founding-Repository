@@ -94,7 +94,7 @@ def test_ordinary_import_cannot_forget_local_state(client):
     hostile={"schema":"sovereign.v0.records.2","records":[],"claims":[],
              "tombstones":[{"id":rec["id"],"deleted_at":T}],"claim_tombstones":[{"id":c["id"],"deleted_at":T}]}
     assert client.post("/api/import",json=hostile).status_code==200
-    assert authoritative(client)=={c["id"]} and client.get("/api/memories").json()["records"]==[rec]
+    assert authoritative(client)=={c["id"]} and client.get("/api/memories").json()["records"]==[{**rec,"effective_sensitivity":"private","sensitivity_basis":None}]
     # And it did not plant tombstones that would block a later legitimate restore.
     assert client.get("/api/export").json()["claim_tombstones"]==[]
 

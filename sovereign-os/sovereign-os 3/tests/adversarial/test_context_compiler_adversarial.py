@@ -499,12 +499,12 @@ def test_compilation_reads_one_snapshot_under_a_concurrent_forget(client, poison
     worker = threading.Thread(target=forget_in_parallel)
     worker.start()
 
-    def racing(score, pinned_ids, limit):
+    def racing(score, pinned_ids, limit, lineage_limit):
         def slow_score(text):
             started.set()
             done.wait(0.05)                          # give the writer every chance to interleave
             return score(text)
-        return original(slow_score, pinned_ids, limit)
+        return original(slow_score, pinned_ids, limit, lineage_limit)
 
     vault.context_candidates = racing
     try:

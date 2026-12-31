@@ -20,7 +20,7 @@
   "max_chars": 12000,
   "max_items": 12,
   "retrieval_limit": 50,
-  "version": "sovereign.context.v0"
+  "version": "sovereign.context.v1"
  },
  "retrievers": {
   "baseline": {

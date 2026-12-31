@@ -12,6 +12,7 @@ or founder review, and this summary was written by the builder. No reviewer cont
 | 5 | The model decides when to search, commit `49301e9` | No P1: 4 P2, 8 P3 | All fixed afterwards, with tests for most but no further independent review |
 | 6 | Parallel research by searchers without private context, commit `0c4619a` | Isolation, approval and stopping sound. Not ready: 3 P1, 9 P2, about 10 P3 | P1 and P2 fixed, except that short phrases are documented as a limit. Most P3 fixed |
 | 7 | Those fixes, commit `6ef1d20` | Not ready: 2 P1, 6 P2, 5 P3 | All fixed afterwards, with tests but no further independent review |
+| 8 | The merge with PR 41, backup format 5, live fare links, commits `87eedb8` and `2a6e916` | No P1: 2 P2, 7 P3. Nothing of either side lost in the merge, except a title kept after an edit | All fixed afterwards, with tests for most but no further independent review |
 
 P2 findings, all fixed:
 
@@ -42,6 +43,8 @@ P2 findings, all fixed:
 - (Review 7, P1) Two amounts side by side, as in a bank statement, were read as one number, so neither was checked.
 - (Review 7, P1) One very long run of characters in a file could stall the app for minutes.
 - (Review 7) Dates in words, measures and version numbers were held back as private numbers or streets.
+- (Review 8) An encrypted backup's note said conversations were missing when they were there.
+- (Review 8) After a reload, pages a reply did not cite looked like its sources.
 
 Known remainder of review 6: text the model writes after a research block is dropped without telling it, and a block in another
 format is shown as written.

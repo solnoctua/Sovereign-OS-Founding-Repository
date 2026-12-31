@@ -1,12 +1,57 @@
 # Run Sovereign locally on a Mac
 
-The application uses **http://127.0.0.1:8765/**. One backend serves both the interface and API. The lifecycle command does not make model requests. The Security Gate remains **NOT PASSED**: use synthetic or deliberately approved non-sensitive material only.
+The application uses **http://127.0.0.1:8765/**. One backend serves both the interface and API. Starting it makes no model request. The Security Gate remains **NOT PASSED**: use synthetic or deliberately approved non-sensitive material only.
+
+There are two ways to run it. Both need a one-time link to open the page ([ADR-0019](../adr/0019-local-session-token.md), PROPOSED).
+
+## Start with `python -m sovereign`
+
+From the project folder, with the environment where Sovereign is installed:
+
+```sh
+python -m sovereign
+```
+
+To use your subscriptions, put their settings in front:
+
+```sh
+SOVEREIGN_CLAUDE_SUBSCRIPTION=1 SOVEREIGN_CHATGPT_SUBSCRIPTION=1 python -m sovereign
+```
+
+It prints a link and opens it in your browser. The link works once, for 60 seconds. Ctrl-C or closing the terminal stops the server. Only one Sovereign runs at a time; a second start tells you to use `open`.
+
+**The page says "Locked".** This happens after a reload, in a new tab, after a restart, and after 12 hours without use. Do one of these:
+
+- Press Enter in the terminal where Sovereign is running.
+- Run `python -m sovereign open` in another terminal, in the project folder. It needs none of the settings above.
+- Paste a fresh link into the locked page.
+
+A reload loses an unsent draft, a reply that is still arriving and conversation approvals. Saved conversations and memory stay.
+
+**The first start after this change.** The vault moved out of the clone, to `~/Library/Application Support/Sovereign.noindex/sovereign.db` (Linux: `~/.local/share/sovereign/sovereign.db`). If there is an earlier `./data/sovereign.db`, Sovereign stops and asks. Stop any older Sovereign first, then choose:
+
+```sh
+python -m sovereign --copy-existing   # copy it to the private folder; the original stays
+python -m sovereign --start-fresh     # begin with an empty vault
+```
+
+Put the same settings in front if you use them. After copying, check that your conversations are there, then delete the original yourself: Forget does not reach it.
+
+**It refuses to start.** The folder, the vault or one of its side files can be read by other accounts, is a link, or belongs to someone else. When the permissions are the cause, the message gives the `chmod` command to run.
+
+- `SOVEREIGN_DB_PATH=/path/to/vault.db` names another vault. The same checks apply to it and its folder, and it must be outside every Git worktree.
+- `SOVEREIGN_STATE_DIR` names another folder for the running server's private files. Use the same value for `open`.
+- `--no-browser` prints the link without opening it.
+- For `encrypted_backup.sh`, pass `--header-file` with the `authorization.header` file in the private folder. It exists only while the server runs.
+
+## Start with the development launcher
 
 Run these commands from the canonical project folder, `sovereign-os/sovereign-os 3/`. Python 3.12 is required for the checked runtime lock. The provided desktop launch wrapper may select the already available Python executable for you; no privileged installation or background service is required.
 
 ```sh
 python3.12 scripts/sovereign-dev.py setup
-python3.12 scripts/sovereign-dev.py start
+python3.12 scripts/sovereign-dev.py start      # prints a one-time link
+python3.12 scripts/sovereign-dev.py open       # a new link, for example after a reload
 python3.12 scripts/sovereign-dev.py status
 python3.12 scripts/sovereign-dev.py restart
 python3.12 scripts/sovereign-dev.py stop
@@ -19,7 +64,8 @@ The default dedicated state directory is `~/Library/Application Support/Sovereig
 - `runtime/`: the isolated Python environment.
 - `NON-SENSITIVE-DEVELOPMENT.sqlite3`: persistent development evidence/claims, initialized by the application. This does not add persistent conversation history.
 - `models.json`: non-secret model identifiers only.
-- `process.json` and `lifecycle.lock`: local process identity and lifecycle coordination.
+- `process.json` and `lifecycle.lock`: local process identity, this run's API secret and lifecycle coordination.
+- `authorization.header`: the same secret as a header line, for `encrypted_backup.sh --header-file`. Both files are removed on stop.
 
 Use `--state-dir /absolute/separate/directory` consistently with every command to choose another state directory. It must be outside every Git worktree, including worktrees with a `.git` file. Existing directories must be owned by the current user with mode 0700; state/configuration/database files must be owner-only. The launcher does not inspect or migrate any existing private vault, use ambient `SOVEREIGN_DB_PATH`, or delete development data during restart/stop. The database remains plaintext; file permissions do not pass the Security Gate.
 
@@ -48,7 +94,7 @@ Create API credentials and arrange API billing directly with [OpenAI](https://pl
 
 - **Missing credentials/model:** the application shows the provider as unconfigured; local evidence retrieval remains available. Local evidence is not a generative model. No silent provider fallback occurs.
 - **Port occupied:** the launcher refuses to start. It never kills the process using port 8765. Stop that application through its own lifecycle or explicitly identify and close an older preview before retrying.
-- **Startup/readiness failure:** the launcher reports a content-free error. Repair setup/configuration, then retry. `/api/health` must report database readiness and the launched source digest before success is reported; it does not contact model providers.
+- **Startup/readiness failure:** the launcher reports a content-free error. Repair setup/configuration, then retry. `/api/health`, asked with this run's token, must report database readiness and the launched source digest before success is reported; it does not contact model providers.
 - **Stale PID:** stop clears a record only when its process is absent. A reused or mismatched PID is refused; no unrelated process is signalled. Inspect the stale record manually before removing it.
 - **Graceful stop pending:** retry stop later. Ordinary stop does not force-kill. The exceptional case where the launcher cannot save its just-created process record terminates that same unreaped child, force-killing only if necessary to avoid an untracked process.
 

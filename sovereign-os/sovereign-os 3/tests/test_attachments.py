@@ -216,7 +216,7 @@ def test_files_and_sources_are_saved_with_their_turn_only_and_go_with_it(client,
     assert second["saved"]["stored"], second
     turns = client.get("/api/conversations/c1").json()["turns"]
     assert [[f["name"] for f in t["files"]] for t in turns] == [["plan.txt"], ["b.txt"]]       # an earlier file is not copied
-    assert turns[0]["web"] == {k: WEB[k] for k in ("queries", "sources")} and turns[1]["web"] is None
+    assert turns[0]["web"] == {**WEB, "cited": False} and turns[1]["web"] is None
     assert counts(client) == (2, 2)
     client.delete("/api/conversations/c1/turns/t1")
     assert counts(client) == (1, 0)
@@ -232,9 +232,9 @@ def test_forget_removes_the_files_and_sources_of_every_turn_it_clears(client, mo
     assert counts(client) == (0, 0)
 
 
-def test_backups_leave_files_out_and_a_schema_6_vault_gains_the_tables_only(client, monkeypatch, tmp_path):
+def test_backups_hold_the_text_of_files_and_a_schema_6_vault_gains_the_tables_only(client, monkeypatch, tmp_path):
     ask(client, monkeypatch, files=[attached("plan.txt", "FILE-TEXT")])
-    assert "FILE-TEXT" not in json.dumps(client.app.state.vault.export())
+    assert "FILE-TEXT" in json.dumps(client.app.state.vault.export())
     path = client.app.state.vault.path
     with sqlite3.connect(path) as db:
         db.executescript("DROP TABLE conversation_turn_file_pages; DROP TABLE conversation_turn_files; DROP TABLE conversation_turn_web; PRAGMA user_version = 6;")

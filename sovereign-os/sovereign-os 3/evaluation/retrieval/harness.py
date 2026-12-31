@@ -23,7 +23,7 @@ from pathlib import Path
 import tempfile
 
 from sovereign import context
-from sovereign.context import POLICY, build_bundle, compile_context, inherited_sensitivity
+from sovereign.context import POLICY, build_bundle, compile_context
 from sovereign.store import Vault, evidence_hash, evidence_set_digest
 
 from .retrievers import Aliases, Document, Retriever, build, documents, neighbours
@@ -168,8 +168,9 @@ def validate(queries: dict, docs: list[Document], vault: Vault) -> list[str]:
     if len(set(texts)) != len(texts):
         errors.append("Corpus texts must be unique (retrievers score text).")
     known = {d.id for d in docs}
-    claims = {c["id"]: c for c in vault.list_claims()}
-    records = {r["id"]: r for r in vault.export()["records"]}
+    # Every item as the relevant, unpinned candidate the production compiler would build (effective sensitivity included).
+    everything = vault.context_candidates(lambda text: (1, ()), [], len(docs))
+    candidates = {c.id: c for c in context._candidates(everything)}
     seen = set()
     if not queries["queries"]:
         errors.append("At least one query is required.")
@@ -207,25 +208,12 @@ def validate(queries: dict, docs: list[Document], vault: Vault) -> list[str]:
                 continue
             for boundary in TARGETS:
                 want = e.get(boundary, e["local"])
-                reasons = _policy_reasons(e["id"], records, claims, boundary)
-                got = reasons[0] if reasons else ("approved_memory" if e["id"] in claims else "evidence")
+                candidate = candidates[e["id"]]
+                reasons = context._reasons(candidate, boundary, POLICY)     # the production exclusion reasons
+                got = reasons[0] if reasons else ("approved_memory" if candidate.type == "claim" else "evidence")
                 if want != got:
                     errors.append(f"{q['id']}: {e['id']} {boundary} expected {want}, policy gives {got}")
     return errors
-
-
-def _policy_reasons(item_id: str, records: dict, claims: dict, boundary: str) -> tuple[str, ...]:
-    """The production exclusion reasons for an item as a relevant, unpinned candidate."""
-    if item_id in claims:
-        c = claims[item_id]
-        candidate = context.RetrievalCandidate(c["id"], "claim", c["text"], c["created_at"], c["status"], c["support"],
-                                               inherited_sensitivity(c["sources"]), tuple(c["source_ids"]), c["origin"],
-                                               False, 1, (), "lexical", c["integrity"])
-    else:
-        r = records[item_id]
-        candidate = context.RetrievalCandidate(r["id"], "source", r["content"], r["created_at"], r["status"], None,
-                                               r["sensitivity"], (), None, False, 1, (), "lexical")
-    return context._reasons(candidate, boundary, POLICY)
 
 
 # --- Evaluation ---------------------------------------------------------------------------------
