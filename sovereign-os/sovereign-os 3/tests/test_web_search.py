@@ -86,7 +86,7 @@ ANTHROPIC = sse({"type": "message_start", "message": {"usage": {}}},
 
 def test_claude_citations_are_written_into_the_reply_once(keys, monkeypatch):
     body, events, done = run(monkeypatch, "anthropic", ANTHROPIC)
-    assert body["tools"] == [{"type": "web_search_20250305", "name": "web_search", "max_uses": web.MAX_SEARCHES}]
+    assert body["tools"] == [{"type": "web_search_20250305", "name": "web_search", "max_uses": web.API_SEARCHES}]
     assert web.PROMPT in body["system"]
     assert text_of(events) == f"It is 12 ([example.com](<{PAGE}>))"
     assert done["web"] == {"queries": ["lantern price"], "sources": [{"title": "Prices", "url": PAGE}], "cited": True}
@@ -127,8 +127,28 @@ def test_the_choice_is_part_of_the_approved_profile(keys):
     assert {k for k, v in offered.items() if v} == web.PROVIDERS
 
 
+def test_the_model_is_given_the_date_and_longer_limits_only_when_it_may_search(keys):
+    on, off = (providers.resolve_profile("openai", None, True, {}, False, w) for w in (True, False))
+    assert "today" not in off and off["timeout_seconds"] == providers.TIMEOUT_SECONDS < on["timeout_seconds"] == web.TIMEOUT_SECONDS
+    assert (off["max_output_tokens"], on["max_output_tokens"]) == (providers.MAX_OUTPUT_TOKENS, web.OUTPUT_TOKENS)
+    system = providers.payload(on, [SYSTEM, QUESTION])["input"][0]["content"]
+    assert f"Today is {on['today']}. {web.PROMPT}" in system and "Today is" not in str(providers.payload(off, [SYSTEM, QUESTION]))
+
+
+def test_a_page_opened_by_address_is_listed(keys, monkeypatch):
+    opened = {"type": "web_search_call", "action": {"type": "open_page", "url": OTHER}}
+    _, events, done = run(monkeypatch, "openai", OPENAI.replace(b'data: {"type": "response.output_text.delta"', b"data: " + json.dumps({"type": "response.output_item.done", "item": opened}).encode() + b'\n\ndata: {"type": "response.output_text.delta"', 1))
+    assert done["web"]["queries"] == ["lantern price", f"Opened {OTHER}"] and [s["url"] for s in done["web"]["sources"]] == [PAGE]
+
+
+def test_an_openrouter_model_that_searches_by_itself_is_refused(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_MODEL", "openai/gpt-x:online")
+    with pytest.raises(ValueError, match="online"):
+        providers.resolve_profile("openrouter", None, True)
+
+
 def test_chatgpt_plan_requests_carry_the_tool_and_none_of_the_rejected_fields():
-    profile = {"provider": "chatgpt-subscription", "transport": providers.CHATGPT_TRANSPORT, "model": "m", "stream": True, "web": True}
+    profile = {"provider": "chatgpt-subscription", "transport": providers.CHATGPT_TRANSPORT, "model": "m", "stream": True, "web": True, "today": "2026-12-31"}
     body = providers.payload(profile, [SYSTEM, QUESTION])
     assert body["tools"] == [{"type": "web_search"}] and "max_tool_calls" not in body and web.PROMPT in body["instructions"]
 

@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import time
+from datetime import date
 from . import registry
 from . import chatgpt
 from . import subscription
@@ -128,7 +129,7 @@ MESSAGES = {
     "authentication": "Provider rejected the credential. Check the configured key, or sign in again for a subscription route.",
     "rate_limit": "The provider's rate or account limit is reached. Nothing was sent to another provider.",
     "unavailable": "Provider is unavailable. Retry deliberately; no other provider was called.",
-    "invalid_request": "Provider rejected this model or request. Review configuration and account access.",
+    "invalid_request": "Provider rejected this model or request. Review configuration and account access, or try again with web search off.",
     "timeout": "Generation timed out. Any partial reply is incomplete and excluded from history.",
     "incomplete": "Generation ended before a complete reply. Any partial reply is excluded from history.",
     "refusal": "The provider declined to complete this reply. Partial text was discarded and excluded from history.",
@@ -192,6 +193,8 @@ def _configuration(provider: str):
     config = PROVIDERS[provider]
     default = os.getenv(config["model"], "").strip()
     models = list(dict.fromkeys([s.strip() for s in os.getenv(config["models"], "").split(",") if s.strip()]))
+    if provider == "openrouter" and any(m.endswith(":online") for m in (default, *models)):
+        raise ValueError("OpenRouter models ending in :online search the web and are excluded.")
     if not default and not models:
         if provider == "chatgpt-subscription":      # the account's own list, read only when the route is on
             models = chatgpt.models() if os.getenv(config["api_key"]) == "1" else []
@@ -225,11 +228,11 @@ def resolve_profile(provider: str, model: str | None = None, stream: bool = Fals
     metadata=cached(provider).get("models",{}).get(selected) or (registry.model(provider,selected) if selected else None)
     configuration = json.dumps({"default": default, "models": models,"selected_metadata":metadata}, sort_keys=True, separators=(",", ":"))
     return {"version": VERSION, "provider": provider, "model": selected, "transport": config["transport"],
-            "endpoint": config["endpoint"], "stream": stream, "max_output_tokens": MAX_OUTPUT_TOKENS,
-            "max_output_chars": MAX_OUTPUT_CHARS, "timeout_seconds": TIMEOUT_SECONDS,
+            "endpoint": config["endpoint"], "stream": stream, "max_output_tokens": max(MAX_OUTPUT_TOKENS, websearch.OUTPUT_TOKENS) if web and not os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS") else MAX_OUTPUT_TOKENS,
+            "max_output_chars": MAX_OUTPUT_CHARS, "timeout_seconds": websearch.TIMEOUT_SECONDS if web else TIMEOUT_SECONDS,
             "credential_sha256": credential_fingerprint(provider),
             "history": provider != "kimi" or selected is None,
-            "options": registry.options(provider, selected, options, metadata), "visuals": visuals, "web": web, "registry_version": registry.VERSION,
+            "options": registry.options(provider, selected, options, metadata), "visuals": visuals, "web": web, **({"today": date.today().isoformat()} if web else {}), "registry_version": registry.VERSION,
             "configuration_sha256": hashlib.sha256(configuration.encode()).hexdigest()}
 
 
@@ -285,7 +288,7 @@ def payload(profile: dict, messages: list[dict]) -> dict:
         messages[0]={**messages[0],"content":messages[0]["content"]+"\n\n"+PROMPT}
     if profile.get("web"):
         messages=[dict(m) for m in messages]
-        messages[0]={**messages[0],"content":messages[0]["content"]+"\n\n"+websearch.PROMPT}
+        messages[0]={**messages[0],"content":messages[0]["content"]+f"\n\nToday is {profile['today']}. "+websearch.PROMPT}
     if profile["transport"] == subscription.TRANSPORT:
         return subscription.payload(profile, messages)
     settings=profile.get("options",{})
@@ -309,7 +312,7 @@ def payload(profile: dict, messages: list[dict]) -> dict:
             raise ValueError("Claude requires the compiler's system message.")
         if profile.get("web"):       # the basic version: searches only, no code execution on the provider's side
             common = {**common, "tools": [{"type": "web_search_20250305", "name": "web_search",
-                                           "max_uses": websearch.MAX_SEARCHES}]}
+                                           "max_uses": websearch.API_SEARCHES}]}
         return {**common, "system": messages[0]["content"], "messages": [_blocks(m, "anthropic") for m in messages[1:]],
                 "max_tokens": profile["max_output_tokens"], **({"output_config":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
     if any(m.get("images") for m in messages):
@@ -360,7 +363,7 @@ def _openai_item(item: dict, trail) -> str | None:
         for query in queries:
             latest = trail.query(query) or latest
         if action.get("type") == "open_page":
-            trail.page(action.get("url"))
+            latest = trail.opened(action.get("url")) or latest
     for block in item.get("content") or []:
         for note in (block.get("annotations") or []) if isinstance(block, dict) else []:
             if isinstance(note, dict) and note.get("type") == "url_citation":
@@ -639,7 +642,7 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
     trail = websearch.Trail() if profile.get("web") else None
     try:
         async with asyncio.timeout(profile["timeout_seconds"]):
-            async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT_SECONDS, connect=10.0), follow_redirects=False, trust_env=False) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout((websearch.READ_TIMEOUT_SECONDS if profile["stream"] else profile["timeout_seconds"]) if trail else READ_TIMEOUT_SECONDS, connect=10.0), follow_redirects=False, trust_env=False) as client:
                 async with client.stream("POST", profile["endpoint"], headers=headers, json=body) as response:
                     if response.status_code != 200:
                         raise await _refused(response)

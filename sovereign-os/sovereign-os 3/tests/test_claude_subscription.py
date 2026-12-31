@@ -205,8 +205,8 @@ def test_any_other_tool_ends_the_request(monkeypatch, enabled, web, messages):
     assert raised.value.code == "protocol"
 
 
-@pytest.mark.parametrize("asked", [1, 12])
-def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_the_query(monkeypatch, enabled, tmp_path, asked):
+@pytest.mark.parametrize("asked, turns", [(1, 1), (34, 1), (1, 32)])      # many at once, and one after another
+def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_the_query(monkeypatch, enabled, tmp_path, asked, turns):
     """The real bundled program against a local stand-in for Anthropic's API: no account, no internet."""
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -236,10 +236,10 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
                               {"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [
                                   {"type": "web_search_result", "title": "Prices", "url": PAGE, "encrypted_content": "x", "page_age": None}]},
                               {"type": "text", "text": "Lanterns cost 12."}], "end_turn")
-            elif "tool_result" in json.dumps(body["messages"]):
+            elif json.dumps(body["messages"]).count('"tool_result"') >= asked * turns:
                 data = reply([{"type": "text", "text": f"It is 12 ([Prices]({PAGE}))."}], "end_turn")
             else:
-                data = reply([{"type": "tool_use", "id": f"toolu_{n}", "name": "WebSearch", "input": {"query": "lantern price"}} for n in range(asked)], "tool_use")
+                data = reply([{"type": "tool_use", "id": f"toolu_{len(requests)}_{n}", "name": "WebSearch", "input": {"query": "lantern price"}} for n in range(asked)], "tool_use")
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
             self.send_header("content-length", str(len(data)))
@@ -264,7 +264,7 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
     offered = {t["name"] for body in requests for t in body.get("tools", []) if not t.get("defer_loading")}
     assert offered == {"WebSearch", "web_search"}                     # nothing that reads files, runs commands or fetches
     searches = [json.dumps(b) for b in requests if any(t.get("name") == "web_search" for t in b.get("tools", []))]
-    assert len(searches) == min(asked, 8)                             # the runtime itself stops at the limit
+    assert len(searches) == min(asked * turns, 30)                             # the runtime itself stops at the limit
     assert TINY in json.dumps(requests[0]) and not any(TINY in s for s in searches)       # the picture reaches the model only
     assert not any("SYSTEM-FROM-COMPILER" in s or "MESSAGE:" in s for s in searches)
 

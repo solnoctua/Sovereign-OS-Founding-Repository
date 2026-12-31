@@ -78,7 +78,7 @@ def payload(profile: dict, messages: list[dict]) -> dict:
                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image["data"]}}]
     return {"runtime": TRANSPORT, "model": profile["model"], "system_prompt": messages[0]["content"], "prompt": prompt,
             "tools": [SEARCH_TOOL] if web else [], "mcp_servers": {}, "setting_sources": [], "session_persistence": False,
-            "max_turns": websearch.MAX_SEARCHES + 1 if web else 1,
+            "max_turns": websearch.MAX_SEARCHES + 10 if web else 1,        # spare turns, so a refused extra search leaves room to answer
             **({"effort": effort} if effort else {})}
 
 

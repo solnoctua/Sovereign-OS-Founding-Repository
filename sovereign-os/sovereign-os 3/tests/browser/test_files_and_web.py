@@ -111,19 +111,18 @@ def send(page, text):
 
 def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
     sent, web = server["sent"], page.locator("#web-toggle")
-    expect(web).to_have_attribute("aria-pressed", "false")                       # off until the person turns it on
+    expect(web).to_have_attribute("aria-pressed", "true")                        # the model may search without being asked to
     attach(page, ("plan.docx", DOCX), ("report.pdf", pdf("Lantern battery lasts 14 days")), ("photo.png", b"\x89PNG\r\n\x1a\n"))
     chips = page.locator("#draft-files .file-chip")
     expect(chips).to_have_count(3)
     expect(chips.nth(2)).to_contain_text("photo.png was not attached: This file could not be read")
-    web.click()
-    expect(web).to_have_attribute("aria-pressed", "true")
     shot(page, "1-composer")
     send(page, "Is the lantern price in my plan competitive?")
     card = page.locator(".msg.review")
     expect(card.locator(".review-summary")).to_contain_text("text from 2 attached files with 1 page as picture")
     expect(card.locator("canvas.page-picture")).to_have_js_property("height", 240)          # drawn from the picture that is sent
     expect(card.locator(".web-warning")).to_contain_text("The model writes the search queries itself")
+    expect(card.locator(".web-warning")).to_contain_text("could include details from your files.")
     expect(card).to_contain_text("▢ file [F1] · attached to this message · 21 characters, all sent")
     expect(page.locator("#draft-files")).to_be_hidden()
     assert sent == []
@@ -169,6 +168,7 @@ def test_turning_search_on_needs_a_new_review_and_local_routes_never_offer_it(pa
     if page.size == "phone":
         return      # the same logic at another size
     server["release"].set()
+    page.click("#web-toggle")
     send(page, "First question")
     page.get_by_role("button", name="Approve for this conversation").click()
     expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone")
@@ -197,6 +197,7 @@ def test_edit_remove_and_cancel_keep_each_message_with_its_own_files(page, serve
     if page.size == "phone":
         return
     page.on("dialog", lambda d: d.accept())
+    page.click("#web-toggle")
     send_with = lambda name, text: (attach(page, (name, name.encode())), expect(page.locator("#draft-files .file-chip")).to_have_count(1), send(page, text))   # noqa: E731
     send_with("one.txt", "First")
     approve(page)
@@ -228,7 +229,6 @@ def test_search_cannot_be_switched_during_a_review_and_turning_it_off_withdraws_
     if page.size == "phone":
         return
     server["release"].set()
-    page.click("#web-toggle")
     send(page, "First question")
     expect(page.locator(".msg.review")).to_be_visible()
     expect(page.locator("#web-toggle")).to_be_disabled()
@@ -239,3 +239,25 @@ def test_search_cannot_be_switched_during_a_review_and_turning_it_off_withdraws_
     send(page, "Second question")
     expect(page.locator(".msg.review .web-warning")).to_be_visible()             # on again: asked again
     assert len(server["sent"]) == 1
+    page.get_by_role("button", name="Send without web search").click()           # for this message only; the rest was approved before
+    expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone")
+    assert "tools" in server["sent"][0] and "tools" not in server["sent"][1]
+    expect(page.locator("#web-toggle")).to_have_attribute("aria-pressed", "true")
+
+
+def test_a_stopped_search_lists_its_queries_and_a_retry_honours_the_switch(page, server):
+    if page.size == "phone":
+        return
+    send(page, "Average lantern price?")
+    expect(page.locator(".msg.review")).to_contain_text("a search query could include details from any of these")
+    approve(page)
+    expect(page.locator(".activity-text")).to_have_text("Searching the web: average lantern price")
+    page.get_by_role("button", name="Stop generation").first.click()
+    expect(page.locator(".msg.interrupted .web-query")).to_have_text(["average lantern price"])
+    page.click("#web-toggle")
+    page.get_by_role("button", name="Retry with fresh approval").click()
+    expect(page.locator(".msg.review")).to_be_visible()
+    expect(page.locator(".msg.review .web-warning")).to_have_count(0)
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone")
+    assert "tools" in server["sent"][0] and "tools" not in server["sent"][1]

@@ -1,6 +1,6 @@
 # Review record: web search and attached files (ADR-0025)
 
-Four read-only reviews by separate Claude Opus agents that did not write the code, on 2026-12-31. They are not a human
+Five read-only reviews by separate Claude Opus agents that did not write the code, on 2026-12-31. They are not a human
 or founder review, and this summary was written by the builder. No reviewer contacted a live provider.
 
 | Review | Scope | Verdict | Outcome |
@@ -9,6 +9,7 @@ or founder review, and this summary was written by the builder. No reviewer cont
 | 2 | Browser interface, commit `d6a9337` | Conditional, no P1 | 3 P2 and 4 P3 fixed, except that draft files stay in the composer across conversations, documented |
 | 3 | The fixes, commit `d9444ab` | Not ready: 2 P2, 3 P3 | All 5 fixed afterwards. Those last fixes have tests but no further independent review |
 | 4 | Page pictures, reply layout and refusal reasons, commit `f5410ed` | Not ready: 6 P2, 5 P3 | All 11 fixed afterwards, with tests but no further independent review |
+| 5 | The model decides when to search, commit `49301e9` | No P1: 4 P2, 8 P3 | All fixed afterwards, with tests for most but no further independent review |
 
 P2 findings, all fixed:
 
@@ -26,3 +27,7 @@ P2 findings, all fixed:
 - (Review 4) One slow page made a whole PDF unreadable.
 - (Review 4) Filled form fields were missing from PDF pages.
 - (Review 4) 16-bit pictures turned white, and only the first page of a scanned TIFF was read, without notice.
+- (Review 5) On the Claude subscription, a 31st search used the last turn and the whole reply was lost.
+- (Review 5) Retrying a stopped or failed message ignored Web being switched off since.
+- (Review 5) The conversation approval did not say that later search queries could include private details.
+- (Review 5) The two API routes kept the old output limit, too small for a researched reply.
