@@ -4,6 +4,7 @@ from __future__ import annotations
 from importlib.resources import files
 import base64
 import binascii
+import contextlib
 import json
 import asyncio
 from datetime import datetime, timezone
@@ -700,10 +701,11 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                                      rests_on=bundle.rests_on,
                                      files=[f.model_dump() for f in question.files if not f.earlier],
                                      web=web if isinstance(web, dict) else None)
-            recall_index.start()
-            return saved
         except (sqlite3.Error, ValueError, TypeError):
             return {"stored": False, "reason": "storage_error"}
+        with contextlib.suppress(Exception):    # it is saved: a vector can be made later, and must not fail the reply
+            recall_index.start()
+        return saved
 
     @app.get("/api/conversations")
     def conversations():
