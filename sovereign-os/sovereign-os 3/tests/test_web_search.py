@@ -174,3 +174,15 @@ def test_text_before_and_after_a_search_stays_apart_and_searched_pages_count_as_
                  {"type": "response.completed", "response": {"status": "completed", "output": output, "usage": {}}})
     assert text_of(run(monkeypatch, "openai", stream)[1]) == "Looking.\n\n# Prices"
     assert run(monkeypatch, "openai", json.dumps({"status": "completed", "output": output, "usage": {}}).encode(), stream=False)[1] == "Looking.\n\n# Prices"
+
+
+@pytest.mark.parametrize("status, body, said", [
+    (429, {"error": {"code": "subscription_sharing_usage_limit_exceeded", "message": "SECRET"}}, "Your ChatGPT plan's usage limit"),
+    (429, {"error": {"type": "rate_limit_exceeded", "message": "SECRET"}}, "The provider's reason: rate_limit_exceeded. It asks to wait 30 seconds."),
+    (429, {"detail": "SECRET"}, "rate or account limit is reached"), (400, {"error": {"code": "SECRET text!"}}, "rejected this model or request")])
+def test_a_refusal_says_the_providers_own_reason_and_never_its_text(keys, monkeypatch, status, body, said):
+    handler = lambda request: httpx.Response(status, json=body, headers={"retry-after": "30"} if "reason" in said else {})   # noqa: E731
+    monkeypatch.setattr(providers.httpx, "AsyncClient", lambda **k: CLIENT(transport=httpx.MockTransport(handler), **k))
+    with pytest.raises(providers.ProviderError) as raised:
+        providers.generate("openai", [SYSTEM, QUESTION], profile=providers.resolve_profile("openai", None, False))
+    assert said in str(raised.value) and "SECRET" not in str(raised.value)

@@ -168,13 +168,14 @@ def test_effort_levels_and_models_are_offered_and_the_chosen_effort_reaches_the_
 # --- Web search on this route (ADR-0025, PROPOSED) ------------------------------------------------------------------
 
 PAGE = "https://example.com/lantern"
+TINY = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAQABABAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/APSKKKK//9k="
 
 
-def search_run(web=True):
+def search_run(web=True, images=None):
     profile = providers.resolve_profile("claude-subscription", None, True, {}, False, web)
 
     async def collect():
-        return [e async for e in providers.generate("claude-subscription", [MESSAGES[0], MESSAGES[-1]], profile=profile, stream=True)]
+        return [e async for e in providers.generate("claude-subscription", [MESSAGES[0], {**MESSAGES[-1], **({'images': images} if images else {})}], profile=profile, stream=True)]
     return asyncio.run(collect())
 
 
@@ -255,7 +256,7 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
         return real(**kwargs)
     monkeypatch.setattr(sdk, "ClaudeAgentOptions", options)
     try:
-        events = search_run()
+        events = search_run(images=[{'label': 'F1', 'page': 1, 'data': TINY}])
     finally:
         server.shutdown()
         server.server_close()
@@ -264,6 +265,7 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
     assert offered == {"WebSearch", "web_search"}                     # nothing that reads files, runs commands or fetches
     searches = [json.dumps(b) for b in requests if any(t.get("name") == "web_search" for t in b.get("tools", []))]
     assert len(searches) == min(asked, 8)                             # the runtime itself stops at the limit
+    assert TINY in json.dumps(requests[0]) and not any(TINY in s for s in searches)       # the picture reaches the model only
     assert not any("SYSTEM-FROM-COMPILER" in s or "MESSAGE:" in s for s in searches)
 
 

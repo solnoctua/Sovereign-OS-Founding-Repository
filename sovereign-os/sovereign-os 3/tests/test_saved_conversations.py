@@ -176,7 +176,7 @@ def test_schema_5_vault_migrates_additively_to_7(tmp_path):
     with sqlite3.connect(path) as db:                                      # reconstruct a schema 5 vault
         for name in ("conversations_forget_record", "conversations_forget_claim"):
             db.execute(f"DROP TRIGGER {name}")
-        for name in ("conversation_turn_web", "conversation_turn_files", "conversation_turn_refs", "conversation_turns", "conversations"):
+        for name in ("conversation_turn_web", "conversation_turn_file_pages", "conversation_turn_files", "conversation_turn_refs", "conversation_turns", "conversations"):
             db.execute(f"DROP TABLE {name}")
         db.execute("PRAGMA user_version = 5")
     before = sqlite3.connect(path).execute("SELECT name, sql FROM sqlite_master WHERE tbl_name NOT LIKE 'conversation%' AND name NOT LIKE 'conversation%' ORDER BY name").fetchall()

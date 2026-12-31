@@ -68,16 +68,17 @@ def test_text_is_read_from_each_supported_kind(name, data, kind, expected):
 
 
 def test_pdf_pages_are_numbered_and_unreadable_ones_are_reported():
-    pytest.importorskip("pypdf")
+    pytest.importorskip("pypdfium2")
     out = attachments.extract("report.pdf", pdf("Lantern battery lasts 14 days", "", "Price is 12"))
     assert out["text"] == "[Page 1]\nLantern battery lasts 14 days\n\n[Page 3]\nPrice is 12"
     assert out["note"].startswith("1 page had no readable text")
-    with pytest.raises(attachments.FileError, match="scan"):
-        attachments.extract("scan.pdf", pdf(""))
+    assert [p["page"] for p in out["pages"]] == [1, 2, 3] and all(attachments.picture(p["data"]) for p in out["pages"])
+    scan = attachments.extract("scan.pdf", pdf(""))
+    assert scan["text"].startswith("[Picture only") and len(scan["pages"]) == 1 and "no readable text" in scan["note"]
 
 
 @pytest.mark.parametrize("data, message", [
-    (b"", "empty"), (b"\x89PNG\r\n", "Pictures"), (b"\x7fELF\x00\x00", "cannot be read yet"), (b"  \n", "No text"),
+    (b"", "empty"), (b"\x89PNG\r\n", "could not be read"), (b"\x7fELF\x00\x00", "cannot be read yet"), (b"  \n", "No text"),
     (b"%PDF-1.7 SECRET broken", "could not be read"), (b"PK\x03\x04SECRET", "could not be read"),
     (archive({"other.txt": "SECRET"}), "cannot be read yet"),
     (archive({"word/document.xml": '<!DOCTYPE a [<!ENTITY x "SECRET">]><a>&x;</a>'}), "not allowed"),
@@ -157,7 +158,7 @@ def test_reading_a_file_stores_nothing_and_returns_its_text(client):
     out = client.post("/api/files/read", json={"name": "plan.docx", "data": data})
     assert out.status_code == 200 and out.json()["text"].startswith("Lantern plan")
     assert client.post("/api/files/read", json={"name": "x", "data": "!!!"}).status_code == 422
-    assert client.post("/api/files/read", json={"name": "x", "data": base64.b64encode(b"\x89PNG").decode()}).json()["detail"].startswith("Pictures")
+    assert client.post("/api/files/read", json={"name": "x", "data": base64.b64encode(b"\x89PNG").decode()}).json()["detail"].startswith("This file could not be read")
     with sqlite3.connect(client.app.state.vault.path) as db:
         assert db.execute("SELECT count(*) FROM conversation_turn_files").fetchone()[0] == 0
 
@@ -236,11 +237,11 @@ def test_backups_leave_files_out_and_a_schema_6_vault_gains_the_tables_only(clie
     assert "FILE-TEXT" not in json.dumps(client.app.state.vault.export())
     path = client.app.state.vault.path
     with sqlite3.connect(path) as db:
-        db.executescript("DROP TABLE conversation_turn_files; DROP TABLE conversation_turn_web; PRAGMA user_version = 6;")
+        db.executescript("DROP TABLE conversation_turn_file_pages; DROP TABLE conversation_turn_files; DROP TABLE conversation_turn_web; PRAGMA user_version = 6;")
         before = db.execute("SELECT name, sql FROM sqlite_master ORDER BY name").fetchall()
     assert len(store.Vault(path).get_conversation("c1")["turns"]) == 1
     with sqlite3.connect(path) as db:
-        after = db.execute("SELECT name, sql FROM sqlite_master WHERE name NOT IN ('conversation_turn_files', 'conversation_turn_web') ORDER BY name").fetchall()
+        after = db.execute("SELECT name, sql FROM sqlite_master WHERE name NOT IN ('conversation_turn_files', 'conversation_turn_file_pages', 'conversation_turn_web') ORDER BY name").fetchall()
         assert db.execute("PRAGMA user_version").fetchone()[0] == 7 and after == before
         db.execute("DROP TABLE conversation_turn_web")
     with pytest.raises(RuntimeError, match="attachment tables"):
@@ -314,10 +315,78 @@ def test_a_conversation_deleted_while_its_reply_was_written_is_not_brought_back(
     assert out["saved"] == {"stored": False, "reason": "forgotten"} and counts(client) == (0, 0)
 
 
-@pytest.mark.parametrize("table", ["conversation_turn_files", "conversation_turn_web"])
+@pytest.mark.parametrize("table", ["conversation_turn_files", "conversation_turn_file_pages", "conversation_turn_web"])
 def test_a_vault_missing_either_table_is_refused(client, table):
     path = client.app.state.vault.path
     with sqlite3.connect(path) as db:
         db.execute(f"DROP TABLE {table}")
     with pytest.raises(RuntimeError, match="attachment tables"):
         store.Vault(path)
+
+
+# --- Page pictures ----------------------------------------------------------------------------------------------
+
+def photo(kind="PNG", size=(3000, 1000), **save):
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGB", size, "red").save(out, kind, **save)
+    return out.getvalue()
+
+
+def test_a_picture_is_shrunk_and_loses_the_originals_metadata():
+    from PIL import Image
+    exif = Image.Exif()
+    exif[0x010E] = "SECRET-PLACE"
+    exif[0x0112] = 6                       # taken sideways: must come out upright
+    out = attachments.extract("a.jpg", photo("JPEG", exif=exif))
+    raw = attachments.picture(out["pages"][0]["data"])
+    assert out["kind"] == "image" and b"SECRET" not in raw and Image.open(io.BytesIO(raw)).size == (523, 1568)
+    with pytest.raises(attachments.FileError, match="too many pixels"):
+        attachments.extract("big.png", photo(size=(10_000, 9_000)))
+
+
+def page(n, body=b"x"):
+    return {"page": n, "data": base64.b64encode(b"\xff\xd8\xff\xe0" + bytes([n]) * 300 + body).decode()}
+
+
+def test_all_pages_travel_when_they_fit_and_otherwise_the_first_and_the_closest():
+    text = "\n\n".join(f"[Page {n}]\n{'the lantern equation' if n == 9 else 'filler'}" for n in range(1, 13))
+    file = attached("a.pdf", text, pages=[page(n) for n in range(1, 13)])
+    pick = lambda provider="openai", vision=True, **k: attachments.select(   # noqa: E731
+        [file], context.scorer("lantern equation"), context.quote_markers, provider, attachments.FilePolicy(**k), vision)
+    numbers = lambda s: [p["page"] for p in s["files"][0]["pages"]]          # noqa: E731
+    assert numbers(pick()) == list(range(1, 13))
+    assert numbers(pick(max_pages=2)) == [1, 9]
+    blind = pick("ollama", vision=False)
+    assert numbers(blind) == [] and attachments.images(blind) == []
+    assert attachments.payload(blind)[0]["pages_sent_as_pictures"] == [] and attachments.payload(blind)[0]["pages_held_as_pictures"] == 12
+
+
+def test_pictures_reach_the_wire_and_the_token_and_the_preview_names_them(client, monkeypatch):
+    first, other = page(1), page(1, b"changed")
+    _, plan = compile_(client, files=[attached("a.pdf", "[Page 1]\nx", pages=[first])])
+    shown = plan.json()
+    assert first["data"] not in plan.text and "<JPEG picture" in json.dumps(shown["outbound"]["request"])
+    assert shown["files"]["files"][0]["pages"][0]["page"] == 1
+    assert compile_(client, files=[attached("a.pdf", "[Page 1]\nx", pages=[other])])[1].json()["context_token"] != shown["context_token"]
+    out = ask(client, monkeypatch, files=[attached("a.pdf", "[Page 1]\nx", pages=[first])])
+    assert out["saved"]["stored"] and first["data"] not in json.dumps(out)
+    assert client.get("/api/conversations/c1").json()["turns"][0]["files"][0]["pages"] == [first]
+    client.delete("/api/conversations/c1/turns/t1")
+    with sqlite3.connect(client.app.state.vault.path) as db:
+        assert db.execute("SELECT count(*) FROM conversation_turn_file_pages").fetchone()[0] == 0
+    bad = {"page": 1, "data": base64.b64encode(b"<svg onload=x>").decode()}
+    for pages in ([bad], [first, first]):
+        assert compile_(client, files=[attached("a.pdf", "x", pages=pages)])[1].status_code == 422
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "chatgpt-subscription", "claude-subscription"])
+def test_each_route_sends_pictures_after_the_text_they_belong_to(monkeypatch, provider):
+    monkeypatch.setattr(providers.chatgpt, "models", lambda: ["m"])
+    monkeypatch.setattr(providers.chatgpt, "identity", lambda: "x")
+    for name in ("OPENAI_MODEL", "ANTHROPIC_MODEL", "CHATGPT_SUBSCRIPTION_MODEL", "CLAUDE_SUBSCRIPTION_MODEL"):
+        monkeypatch.setenv(name, "m")
+    body = providers.payload(providers.resolve_profile(provider, None, True), [
+        {"role": "system", "content": "S"}, {"role": "user", "content": "Q", "images": [{"label": "F1", "page": 3, "data": "AAAA"}]}])
+    content = body["prompt"] if provider == "claude-subscription" else (body.get("input") or body.get("messages"))[-1]["content"]
+    assert [c.get("text") for c in content[:2]] == ["Q", "[F1] page 3:"] and "AAAA" in json.dumps(content[2])

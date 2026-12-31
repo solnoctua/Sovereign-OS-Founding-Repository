@@ -407,6 +407,14 @@ SCHEMA7_ADDITIONS = f"""
         note TEXT NOT NULL CHECK(typeof(note) = 'text' AND length(note) <= {attachments.MAX_NOTE}),
         PRIMARY KEY (turn_id, position)
     ) WITHOUT ROWID;
+    CREATE TABLE conversation_turn_file_pages (
+        turn_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        page INTEGER NOT NULL CHECK(typeof(page) = 'integer' AND page >= 1),
+        image BLOB NOT NULL CHECK(typeof(image) = 'blob' AND length(image) BETWEEN 1 AND {attachments.MAX_PAGE_BYTES}),
+        PRIMARY KEY (turn_id, position, page),
+        FOREIGN KEY (turn_id, position) REFERENCES conversation_turn_files(turn_id, position) ON DELETE CASCADE
+    ) WITHOUT ROWID;
     CREATE TABLE conversation_turn_web (
         turn_id TEXT NOT NULL REFERENCES conversation_turns(id) ON DELETE CASCADE,
         position INTEGER NOT NULL CHECK(typeof(position) = 'integer' AND position >= 1),
@@ -578,7 +586,7 @@ class Vault:
                 if version == 6:
                     self._migrate_to_7(db)                                                      # 6 -> 7
                 elif db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN "
-                                "('conversation_turn_files', 'conversation_turn_web')").fetchone()[0] != 2:
+                                "('conversation_turn_files', 'conversation_turn_file_pages', 'conversation_turn_web')").fetchone()[0] != 3:
                     raise RuntimeError("Vault reports schema 7 but lacks its attachment tables; refusing rather than guessing.")
                 db.execute("COMMIT")
                 return
@@ -632,9 +640,9 @@ class Vault:
 
     @staticmethod
     def _migrate_to_7(db: sqlite3.Connection) -> None:
-        """Schema 6 -> 7 (ADR-0025): add the two tables of what a saved turn attached and which web pages it used.
+        """Schema 6 -> 7 (ADR-0025): add the tables of what a saved turn attached and which web pages it used.
         Purely additive, inside the caller's transaction, like the step before it."""
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name IN ('conversation_turn_files', 'conversation_turn_web')").fetchone():
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name IN ('conversation_turn_files', 'conversation_turn_file_pages', 'conversation_turn_web')").fetchone():
             raise RuntimeError("Vault reports an older schema but already holds attachment tables; refusing rather than guessing.")
         for statement in _statements(SCHEMA7_ADDITIONS):
             db.execute(statement)
@@ -1152,6 +1160,9 @@ class Vault:
                            [(turn_id, k, i) for k, i in refs])
             db.executemany("INSERT INTO conversation_turn_files(turn_id, position, name, kind, text, note) VALUES (?,?,?,?,?,?)",
                            [(turn_id, f.get("number") or n, f["name"], f["kind"], f["text"], f["note"]) for n, f in enumerate(files or [], 1)])
+            db.executemany("INSERT INTO conversation_turn_file_pages(turn_id, position, page, image) VALUES (?,?,?,?)",
+                           [(turn_id, f.get("number") or n, p["page"], attachments.picture(p["data"]))
+                            for n, f in enumerate(files or [], 1) for p in f.get("pages") or []])
             pages = [("query", q, None) for q in (web or {}).get("queries", [])]
             pages += [("source", s["title"], s["url"]) for s in (web or {}).get("sources", [])]
             db.executemany("INSERT INTO conversation_turn_web(turn_id, position, kind, title, url) VALUES (?,?,?,?,?)",
@@ -1284,10 +1295,15 @@ class Vault:
                 turns.append({k: t[k] for k in ("id", "seq", "kind", "message", "reply", "provider", "model",
                                                  "reported_model", "created_at")}
                              | {"usage": json.loads(t["usage"]) if t["usage"] else None, "included": items,
-                                "recalled": recalled, "refs": self._turn_refs(db, t["id"]), "files": [dict(f) for f in db.execute(
+                                "recalled": recalled, "refs": self._turn_refs(db, t["id"]), "files": [{**dict(f), "pages": self._pages(db, t["id"], f["number"])} for f in db.execute(
                                     "SELECT name, kind, text, note, position AS number FROM conversation_turn_files WHERE turn_id=? ORDER BY position",
                                     (t["id"],))], "web": self._turn_web(db, t["id"])})
         return {**dict(conv), "turns": turns}
+
+    @staticmethod
+    def _pages(db, turn_id: str, position: int) -> list[dict]:
+        return [{"page": p, "data": base64.b64encode(image).decode("ascii")} for p, image in db.execute(
+            "SELECT page, image FROM conversation_turn_file_pages WHERE turn_id=? AND position=? ORDER BY page", (turn_id, position))]
 
     @staticmethod
     def _turn_web(db, turn_id: str) -> dict | None:

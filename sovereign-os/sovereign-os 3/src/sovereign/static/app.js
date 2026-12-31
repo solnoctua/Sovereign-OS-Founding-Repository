@@ -201,7 +201,7 @@ function numberFiles(chat,turn){
   turn.files=turn.files.map(f=>f.number&&!used.has(f.number)?f:{...f,number:++n});
   chat.fileTop=Math.max(n,...turn.files.map(f=>f.number));
 }
-const wireFiles=files=>files.map(({name,kind,text,note,earlier,number})=>({name,kind,text,note:note||"",earlier:!!earlier,...(number?{number}:{})}));
+const wireFiles=files=>files.map(({name,kind,text,note,earlier,number,pages})=>({name,kind,text,note:note||"",earlier:!!earlier,...(pages?.length?{pages}:{}),...(number?{number}:{})}));
 const searchable=id=>!!state.providers.find(p=>p.id===id)?.web_search;
 const webWanted=()=>activeChat()?!!activeChat().web:state.draftWeb;
 function cloudRequest(chat,turn){
@@ -456,14 +456,22 @@ function drawDraftFiles(){
   }
   updateComposer();
 }
-const fileSize=f=>`${compact([...f.text].length)} characters`;
+const fileSize=f=>[f.pages?.length&&f.kind!=="image"?`${f.pages.length} page${s(f.pages.length)}`:"",f.kind==="image"?"picture":`${compact([...f.text].length)} characters`].filter(Boolean).join(" · ");
+// A page picture is decoded in memory and drawn on a canvas: the page's policy loads no image from any address.
+function pagePicture(f,p,height){
+  const c=el("canvas","page-picture");c.setAttribute("role","img");c.setAttribute("aria-label",f.kind==="image"?f.name:`${f.name}, page ${p.page}`);
+  const bytes=Uint8Array.from(atob(p.data),x=>x.charCodeAt(0));
+  createImageBitmap(new Blob([bytes],{type:"image/jpeg"}),height?{resizeHeight:height,resizeQuality:"high"}:{}).then(b=>{c.width=b.width;c.height=b.height;c.getContext("2d").drawImage(b,0,0);b.close()},()=>c.replaceWith(el("p","micro","This picture cannot be shown.")));
+  return c;
+}
 function fileChip(f){const b=button(f.name,()=>showFile(f),"file-sent");b.title=`${fileSize(f)}. Show the text read from this file.`;return b}
 function showFile(f){
   const dialog=el("dialog","model-dialog file-dialog");dialog.setAttribute("aria-label",`Text of ${f.name}`);
   const header=el("header");header.append(el("h2","",f.name),button("Close",()=>dialog.close(),"secondary"));
-  dialog.append(header,el("p","model-note",[`${fileSize(f)} read on this computer. This text is what a model can receive; the original file is not kept.`,f.note].filter(Boolean).join(" ")));
-  const shown=f.text.slice(0,100000);dialog.append(el("pre","file-text",shown));
-  if(shown.length<f.text.length)dialog.append(el("p","model-note","The first 100,000 characters are shown here."));
+  dialog.append(header,el("p","model-note",[`${fileSize(f)} read on this computer. ${f.pages?.length?"These pictures and this text are":"This text is"} what a model can receive; the original file is not kept.`,f.note].filter(Boolean).join(" ")));
+  if(f.pages?.length){const strip=el("div","page-strip");for(const p of f.pages)strip.append(pagePicture(f,p));dialog.append(strip)}
+  const shown=f.kind==="image"?"":f.text.slice(0,100000);if(shown)dialog.append(el("pre","file-text",shown));
+  if(shown&&shown.length<f.text.length)dialog.append(el("p","model-note","The first 100,000 characters are shown here."));
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
 }
 function drawWeb(){
@@ -720,12 +728,14 @@ function reviewCard(chat,turn){
     if(conv.sent_messages)parts.push(`${conv.sent_messages} earlier message${s(conv.sent_messages)} of this conversation`);
     parts.push(plan.included.length?`${plan.included.length} item${s(plan.included.length)} from your memory (${memory} approved memory, ${evidence} evidence; all ${plan.disclosure.outbound_sensitivities.join(", ")})`:"no item from your memory for this message");
     const files=plan.files?.files||[],partial=files.filter(f=>f.sent_chars<f.chars);
-    if(files.length)parts.push(`text from ${files.length} attached file${s(files.length)}`);
+    const pictures=files.reduce((n,f)=>n+f.pages.length,0),unseen=files.filter(f=>f.pages.length<f.held_pages);
+    if(files.length)parts.push(`text from ${files.length} attached file${s(files.length)}${pictures?` with ${pictures} page${s(pictures)} as picture${s(pictures)}`:""}`);
     const quoted=plan.recall?.included||[],writers=[...new Set(quoted.map(r=>r.provider).filter(p=>p!==turn.provider))];
     if(quoted.length)parts.push(`passages from ${quoted.length} earlier exchange${s(quoted.length)} in your other conversations`);
     card.append(el("p","review-summary",`Leaves this device: ${listJoin(parts)}.`));
     if(turn.web)card.append(el("p","warn web-warning",`Web search is on: ${provider} may search the web for this message. The model writes the search queries itself and is told to keep your private details out of them, but VELA cannot check a query before it is sent. The queries are listed with the reply${turn.provider==="claude-subscription"?"; Claude's search helper may reword them":""}.`));
     if(partial.length)card.append(el("p","micro",`Only part of ${partial.length===1?`"${partial[0].name}"`:`${partial.length} files`} fits: the opening and the passages closest to your message are sent, and the model is told so.`));
+    if(unseen.length)card.append(el("p","micro",pictures?`Some pages of ${listJoin(unseen.map(f=>`"${f.name}"`))} are sent as text only: their formulas and figures may be lost, and the model is told so.`:`${provider} receives the text of ${listJoin(unseen.map(f=>`"${f.name}"`))} but not the pages as pictures, so formulas and figures may be lost. Claude and ChatGPT can see them.`));
     if(writers.length)card.append(el("p","warn",`The earlier passages include replies written by ${listJoin(writers.map(providerName))}: approving sends them to ${provider}.`));
     if(searchedPart(turn.message))card.append(el("p","micro search-scope",searchedPart(turn.message)));
     // Admission is not redisclosure: earlier messages can repeat what memory said in an earlier turn (ADR-0008 §6.4).
@@ -748,7 +758,9 @@ function reviewCard(chat,turn){
   if(plan.files){
     const d=el("details","items");d.open=true;d.append(el("summary","",`Files to send (${plan.files.files.length})`));
     const held=filesFor(chat,turn);
-    plan.files.files.forEach((f,i)=>{const node=el("div","context-item");node.append(el("small","",[`▢ file [${f.label}]`,f.earlier?"attached earlier in this conversation":"attached to this message",f.sent_chars===f.chars?`${compact(f.chars)} characters, all sent`:`${compact(f.sent_chars)} of ${compact(f.chars)} characters sent`].join(" · ")),held[i]?fileChip(held[i]):document.createTextNode(f.name));if(f.note)node.append(el("small","file-note",f.note));d.append(node)});
+    plan.files.files.forEach((f,i)=>{const node=el("div","context-item");node.append(el("small","",[`▢ file [${f.label}]`,f.earlier?"attached earlier in this conversation":"attached to this message",f.sent_chars===f.chars?`${compact(f.chars)} characters, all sent`:`${compact(f.sent_chars)} of ${compact(f.chars)} characters sent`].join(" · ")),held[i]?fileChip(held[i]):document.createTextNode(f.name));if(f.note)node.append(el("small","file-note",f.note));
+      if(f.pages.length&&held[i]){const sent=new Set(f.pages.map(p=>p.page)),strip=el("div","page-strip small");for(const p of held[i].pages.filter(p=>sent.has(p.page)))strip.append(pagePicture(f,p,240));node.append(strip)}
+      d.append(node)});
     card.append(d);
   }
   if(plan.outbound){const d=el("details","payload");d.append(el("summary","","Exact payload"),el("pre","",plan.outbound.messages.map(m=>`[${m.role}]\n${m.content}`).join("\n\n")));card.append(d)}
@@ -809,7 +821,7 @@ function replyView(chat,turn,isLast){
     used===undefined?"":`sent ${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}${sentFiles.length?` · ${sentFiles.length} file${s(sentFiles.length)}`:""}${turn.web&&!turn.webUsed?.queries.length?" · no web search was needed":""}`].filter(Boolean).join(" · ")));
   if(turn.auto)meta.append(el("span","auto-sent","sent under this conversation's approval"));
   meta.append(el("span","",`Reported model: ${turn.reportedModel||"not supplied"}${turn.reportedUpstream?" · upstream: "+turn.reportedUpstream:""}`));
-  if(turn.usage){meta.append(el("span","usage",`Tokens: ${turn.usage.input_tokens??"?"} in / ${turn.usage.output_tokens??"?"} out · cost unavailable`))}
+  if(turn.usage){meta.append(el("span","tokens",`Tokens: ${turn.usage.input_tokens??"?"} in / ${turn.usage.output_tokens??"?"} out · cost unavailable`))}
   meta.append(button("Copy",e=>copy(turn.reply,e.currentTarget)));
   if(isLast){const target=$("provider").value;meta.append(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)))}
   meta.append(removeButton(chat,turn));

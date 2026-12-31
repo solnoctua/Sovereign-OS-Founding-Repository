@@ -1,8 +1,9 @@
 """Files attached to a conversation (ADR-0025, PROPOSED): local text extraction and what of it one request carries.
 
-A file becomes plain text on this computer. The original is never kept and never sent; only extracted text can enter a
-request, as untrusted data in its own labelled block ([F1], [F2]...), shown in the exact preview and bound into the
-token. It is never memory, evidence or authority.
+A file becomes plain text on this computer, and each PDF page (or picture) also becomes one fresh JPEG, because text
+extraction destroys equations, figures and scans. The original is never kept and never sent; only that text and those
+page pictures can enter a request, as untrusted data under the file's label ([F1], [F2]...), shown in the exact preview
+and bound into the token. A file is never memory, evidence or authority.
 
 PDF and Office files are parsed in a separate short-lived process with no environment (so no provider key), a time
 limit and size limits, because a parser reading a hostile file is the likeliest thing here to misbehave. This file is
@@ -11,6 +12,7 @@ also that process: run as a script it reads one file on stdin and imports nothin
 from __future__ import annotations
 
 from dataclasses import dataclass
+import base64
 import hashlib
 import io
 import json
@@ -19,13 +21,18 @@ import subprocess
 import sys
 import threading
 
-VERSION = "sovereign.files.v0"
+VERSION = "sovereign.files.v1"
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_FILE_CHARS = 1_000_000          # code points kept from one file; the rest is cut and said so
 MAX_FILES = 20                      # files one request may carry (this message's and earlier ones)
 MAX_REQUEST_CHARS = 5_000_000       # code points of file text one request may hand to the compiler
 MAX_NAME, MAX_NOTE = 200, 500
-KINDS = ("text", "pdf", "docx", "xlsx", "pptx")
+KINDS = ("text", "pdf", "docx", "xlsx", "pptx", "image")
+MAX_PAGES = 40                      # pages of one PDF kept as pictures; further ones are text only
+MAX_PAGE_BYTES = 1_500_000          # one page picture
+MAX_REQUEST_PAGES = 200             # page pictures one request may hand to the compiler
+PAGE_PIXELS = 1_568                 # longest side of a page picture, the size vision models read without shrinking
+RENDER_SECONDS = 25                 # after this the remaining pages of a PDF stay text only
 PARSE_SECONDS = 60
 _MAX_UNZIPPED = 200 * 1024 * 1024
 _MAX_ELEMENTS = 2_000_000           # XML elements held at once; markup weighs far more in memory than on disk
@@ -43,9 +50,13 @@ class FilePolicy:
     max_chars: int = 200_000         # code points of file text sent in one request
     max_chars_ollama: int = 40_000   # local models usually run with a small context window
     passage_chars: int = 2_000
+    max_pages: int = 20              # page pictures sent in one request, to routes that can see
+    max_page_bytes: int = 20_000_000 # and their total size
 
 
 POLICY = FilePolicy()
+# Routes whose models read pictures. Elsewhere only the text is sent, and the preview and the model are told so.
+VISION = frozenset({"anthropic", "openai", "claude-subscription", "chatgpt-subscription"})
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x80-\x9f]")
 _IMAGES = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"BM", b"II*\x00", b"MM\x00*")
@@ -82,21 +93,23 @@ def extract(name: str, data: bytes) -> dict:
     if len(data) > MAX_FILE_BYTES:
         raise FileError(f"This file is larger than {MAX_FILE_BYTES // (1024 * 1024)} MB.")
     if data.startswith(_IMAGES) or (data[:4] == b"RIFF" and data[8:12] == b"WEBP") or data[4:12] in (b"ftypheic", b"ftypheif", b"ftypavif"):
-        raise FileError("Pictures cannot be read yet. Attach a document or text file.")
-    if data.startswith(b"%PDF-") or data.startswith(b"PK\x03\x04"):
-        kind, text, note = _parse_isolated(data)
+        kind, text, note, pages = _parse_isolated(data)
+    elif data.startswith(b"%PDF-") or data.startswith(b"PK\x03\x04"):
+        kind, text, note, pages = _parse_isolated(data)
     else:
-        kind, (text, note) = "text", _plain(data)
+        kind, (text, note), pages = "text", _plain(data), []
     text = clean(text)
+    if not text.strip() and pages:
+        text = "[Picture only: no text was read from it.]"
     if not text.strip():
         raise FileError("No text was found in this file. It may be a scan or contain only pictures.")
     if len(text) > MAX_FILE_CHARS:
         text = text[:MAX_FILE_CHARS]
         note = f"Only the first {MAX_FILE_CHARS:,} characters were kept. {note}".strip()
-    return {"name": clean_name(name), "kind": kind, "text": text, "chars": len(text), "note": note[:MAX_NOTE]}
+    return {"name": clean_name(name), "kind": kind, "text": text, "chars": len(text), "note": note[:MAX_NOTE], "pages": pages}
 
 
-def _parse_isolated(data: bytes) -> tuple[str, str, str]:
+def _parse_isolated(data: bytes) -> tuple[str, str, str, list]:
     try:
         with _PARSERS:
             done = subprocess.run([sys.executable, "-I", __file__], input=data, capture_output=True, env={}, cwd="/",
@@ -110,7 +123,16 @@ def _parse_isolated(data: bytes) -> tuple[str, str, str]:
         raise FileError(out["error"])
     if out.get("kind") not in KINDS or not isinstance(out.get("text"), str):
         raise FileError("This file could not be read. It may be damaged.")
-    return out["kind"], out["text"], out.get("note") or ""
+    return out["kind"], out["text"], out.get("note") or "", out.get("pages") or []
+
+
+def picture(data: str) -> bytes | None:
+    """The bytes of one page picture as the open tab holds it, or None when it is not a bounded base64 JPEG."""
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except ValueError:
+        return None
+    return raw if raw.startswith(b"\xff\xd8\xff") and len(raw) <= MAX_PAGE_BYTES else None
 
 
 # --- What one request sends ------------------------------------------------------------------------------------
@@ -141,7 +163,29 @@ def _shares(lengths: list[int], budget: int) -> list[int]:
     return shares
 
 
-def select(files: list[dict], score, quote, provider: str, policy: FilePolicy = POLICY) -> dict:
+def _page_text(text: str) -> dict[int, str]:
+    parts = re.split(r"(?m)^\[Page (\d{1,6})\]\n", text)
+    return {int(n): body for n, body in zip(parts[1::2], parts[2::2])}
+
+
+def _pages(files: list[dict], score, policy: FilePolicy) -> list[list[dict]]:
+    """The page pictures this request carries, per file: all when they fit, else each file's first page and those
+    sharing most words with the message."""
+    chosen, room = [], policy.max_page_bytes
+    for file, share in zip(files, _shares([len(f.get("pages") or []) for f in files], policy.max_pages)):
+        held, texts = file.get("pages") or [], _page_text(file["text"])
+        order = range(len(held)) if share == len(held) else sorted(
+            range(len(held)), key=lambda i: (i != 0, -score(texts.get(held[i]["page"], ""))[0], i))[:share]
+        kept = []
+        for i in order:
+            if len(held[i]["data"]) <= room:
+                room -= len(held[i]["data"])
+                kept.append(i)
+        chosen.append([held[i] for i in sorted(kept)])
+    return chosen
+
+
+def select(files: list[dict], score, quote, provider: str, policy: FilePolicy = POLICY, vision: bool = False) -> dict:
     """The part of each file this request carries. Deterministic and pure.
 
     Everything travels when it fits. Otherwise a long file sends its opening and the passages sharing most words with
@@ -149,8 +193,8 @@ def select(files: list[dict], score, quote, provider: str, policy: FilePolicy = 
     `score(text)` is the compiler's relevance and `quote` its marker quoting; the budget measures the quoted text."""
     budget = policy.max_chars_ollama if provider == "ollama" else policy.max_chars
     texts = [quote(f["text"]) for f in files]
-    chosen = []
-    for n, (file, text, share) in enumerate(zip(files, texts, _shares([len(t) for t in texts], budget)), 1):
+    chosen, pictures = [], _pages(files, score, policy) if vision else [[] for _ in files]
+    for n, (file, text, share, seen) in enumerate(zip(files, texts, _shares([len(t) for t in texts], budget), pictures), 1):
         if len(text) <= share:
             ranges = [(0, len(text))]
         else:
@@ -171,7 +215,9 @@ def select(files: list[dict], score, quote, provider: str, policy: FilePolicy = 
         chosen.append({"label": f"F{file.get('number') or n}", "note": quote(file.get("note") or ""), "name": quote(file["name"]), "kind": file["kind"], "earlier": bool(file.get("earlier")),
                        "chars": len(text), "sent_chars": sum(b - a for a, b in ranges), "ranges": ranges,
                        "sha256": hashlib.sha256(file["text"].encode("utf-8")).hexdigest(),
-                       "passages": [text[a:b] for a, b in ranges]})
+                       "passages": [text[a:b] for a, b in ranges], "held_pages": len(file.get("pages") or []), "pictures": seen,
+                       "pages": [{"page": p["page"], "bytes": len(p["data"]) * 3 // 4,
+                                  "sha256": hashlib.sha256(p["data"].encode("ascii")).hexdigest()} for p in seen]})
     return {"policy_version": policy.version, "budget": budget, "files": chosen}
 
 
@@ -184,42 +230,62 @@ def payload(selection: dict) -> list[dict]:
                     "attached": "earlier in this conversation" if f["earlier"] else "with this message",
                     "all_extracted_text_sent": whole,
                     **({"extraction_note": f["note"]} if f["note"] else {}),
+                    **({"pages_sent_as_pictures": [p["page"] for p in f["pages"]], "pages_held_as_pictures": f["held_pages"]}
+                       if f["held_pages"] else {}),
                     **({"text": f["passages"][0]} if whole else
                        {"length_in_characters": f["chars"],
                         "passages": [{"characters": f"{a + 1}-{b}", "text": t} for (a, b), t in zip(f["ranges"], f["passages"])]})})
     return out
 
 
+def images(selection: dict) -> list[dict]:
+    """The page pictures that follow the text of the latest message, in order."""
+    return [{"label": f["label"], "page": p["page"], "data": p["data"]} for f in selection["files"] for p in f["pictures"]]
+
+
 def describe(selection: dict) -> dict:
     """What the preview lists about the files. Their text is in the exact payload, not repeated here."""
     return {**{k: selection[k] for k in ("policy_version", "budget")},
-            "files": [{k: f[k] for k in ("label", "name", "kind", "note", "earlier", "chars", "sent_chars")} for f in selection["files"]]}
+            "files": [{k: f[k] for k in ("label", "name", "kind", "note", "earlier", "chars", "sent_chars", "held_pages", "pages")} for f in selection["files"]]}
 
 
-# --- The isolated parser (runs as a script; standard library and pypdf only) -------------------------------------
+# --- The isolated parser (runs as a script; standard library, pypdfium2 and Pillow only) -------------------------------------
 
-def _pdf(data: bytes) -> tuple[str, str]:
+def _pdf(data: bytes) -> tuple[str, str, list]:
     try:
-        import pypdf
+        import PIL  # noqa: F401
+        import pypdfium2 as pdfium
     except ImportError:
-        raise FileError("Reading PDFs needs the pypdf package, which is not installed.") from None
-    import logging
-    logging.disable(logging.CRITICAL)
-    reader = pypdf.PdfReader(io.BytesIO(data), strict=False)
-    if reader.is_encrypted and not reader.decrypt(""):
-        raise FileError("This PDF is protected by a password.")
-    pages, empty, size = [], 0, 0
-    for n, page in enumerate(reader.pages, 1):
-        text = (page.extract_text() or "").strip()
-        if not text:
+        raise FileError("Reading PDFs needs the pypdfium2 and Pillow packages, which are not installed.") from None
+    import time
+    until = time.monotonic() + RENDER_SECONDS
+    try:
+        document = pdfium.PdfDocument(data)
+    except pdfium.PdfiumError as exc:
+        if "password" in str(exc).lower():
+            raise FileError("This PDF is protected by a password.") from None
+        raise
+    texts, pages, empty, size, late = [], [], 0, 0, False
+    for n in range(1, len(document) + 1):
+        page = document[n - 1]
+        text = (page.get_textpage().get_text_range() or "").strip()
+        if n <= MAX_PAGES and not late:
+            width, height = page.get_size()
+            image = page.render(scale=PAGE_PIXELS / max(width, height, 1)).to_pil()
+            pages.append({"page": n, "data": _jpeg(image)})
+            late = time.monotonic() > until
+        page.close()
+        if text:
+            texts.append(f"[Page {n}]\n{text}")
+            size += len(text)
+            if size > 2 * MAX_FILE_CHARS:
+                break
+        else:
             empty += 1
-            continue
-        pages.append(f"[Page {n}]\n{text}")
-        size += len(text)
-        if size > 2 * MAX_FILE_CHARS:
-            break
-    note = f"{empty} page{'s' if empty != 1 else ''} had no readable text (scans or pictures)." if empty and pages else ""
-    return "\n\n".join(pages), note
+    note = [f"{empty} page{'s' if empty != 1 else ''} had no readable text (scans or pictures)."] if empty else []
+    if len(document) > len(pages):
+        note.append(f"Only the first {len(pages)} of {len(document)} pages were kept as pictures; the others are text only.")
+    return "\n\n".join(texts), " ".join(note), pages
 
 
 def _office(data: bytes) -> tuple[str, str, str]:
@@ -367,6 +433,35 @@ def _office(data: bytes) -> tuple[str, str, str]:
     raise FileError("This file type cannot be read yet. Use PDF, Word, Excel, PowerPoint, text, CSV or code.")
 
 
+def _jpeg(image) -> str:
+    """One bounded picture without the original's metadata (a photo's can hold where it was taken)."""
+    image.thumbnail((PAGE_PIXELS, PAGE_PIXELS))
+    if image.mode in ("RGBA", "LA", "P", "PA"):
+        from PIL import Image
+        image = image.convert("RGBA")
+        image = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image)
+    image = image.convert("L" if image.mode in ("1", "L", "I;16") else "RGB")
+    for quality in (82, 60, 35):
+        out = io.BytesIO()
+        image.save(out, "JPEG", quality=quality, optimize=True)
+        if out.tell() <= MAX_PAGE_BYTES:
+            return base64.b64encode(out.getvalue()).decode("ascii")
+    raise FileError("This picture is too detailed to attach.")
+
+
+def _image(data: bytes) -> tuple[str, str, list]:
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        raise FileError("Reading pictures needs the Pillow package, which is not installed.") from None
+    with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "GIF", "BMP", "TIFF", "WEBP", "AVIF")) as image:
+        if image.width * image.height > 80_000_000:
+            raise FileError("This picture has too many pixels.")
+        image.draft("RGB", (PAGE_PIXELS, PAGE_PIXELS))
+        image = ImageOps.exif_transpose(image)
+        return "", "", [{"page": 1, "data": _jpeg(image)}]
+
+
 def _main() -> None:
     try:
         import resource
@@ -377,11 +472,14 @@ def _main() -> None:
         pass
     data = sys.stdin.buffer.read()
     try:
+        pages = []
         if data.startswith(b"%PDF-"):
-            kind, (text, note) = "pdf", _pdf(data)
-        else:
+            kind, (text, note, pages) = "pdf", _pdf(data)
+        elif data.startswith(b"PK\x03\x04"):
             kind, text, note = _office(data)
-        out = {"kind": kind, "text": clean(text)[:2 * MAX_FILE_CHARS], "note": note}
+        else:
+            kind, (text, note, pages) = "image", _image(data)
+        out = {"kind": kind, "text": clean(text)[:2 * MAX_FILE_CHARS], "note": note, "pages": pages}
     except FileError as exc:
         out = {"error": str(exc)}
     except Exception:                        # any parser failure: one fixed message, never the parser's own words

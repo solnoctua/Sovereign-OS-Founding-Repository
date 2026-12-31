@@ -24,7 +24,7 @@ The loopback web application captures/searches source notes, governs MemoryClaim
 
 Conversation features include editable/retryable turns, blank chats, titles, Markdown/math/code/tables, streaming and Stop, TXT/Markdown previews, and exact context approval. Conversation history is **tab-only**; reload clears it. Forget/restore fencing is limited to the current tab, and copies already disclosed or exported cannot be retracted. Durable history, PDF/OCR ingestion and project/document entities remain separate work.
 
-Candidates awaiting review change this: saved conversations ([ADR-0014](docs/adr/0014-saved-conversations.md)), and provider-run web search and attached PDF, Office and text files ([ADR-0025](docs/adr/0025-web-search-and-files.md), schema 7). Web search is off by default and sends model-written queries out; scans and pictures are not read.
+Candidates awaiting review change this: saved conversations ([ADR-0014](docs/adr/0014-saved-conversations.md)), and provider-run web search and attached PDF, Office and text files ([ADR-0025](docs/adr/0025-web-search-and-files.md), schema 7). Web search is off by default and sends model-written queries out; scans and pictures are sent as pictures to Claude and ChatGPT only.
 
 Real HTTP adapters support OpenAI Responses, Anthropic Messages and Kimi Chat Completions. Anthropic and Kimi each passed one authorized synthetic request. OpenAI is **user-confirmed working** after two assistant-observed authentication/permission failures; the successful model was not independently captured. OpenAI/Anthropic support content-only continuation; Kimi is single-turn. A configured key or model is not a live verification result. See [provider setup and limits](docs/engineering/PROVIDER-SETUP.md).
 

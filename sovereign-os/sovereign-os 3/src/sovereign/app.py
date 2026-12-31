@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import attachments, builder_view, context, provenance, providers, store, usage
@@ -96,6 +96,19 @@ class FileIn(BaseModel):
     data: str = Field(min_length=1, max_length=(attachments.MAX_FILE_BYTES + 2) // 3 * 4)     # base64
 
 
+class PagePicture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page: int = Field(ge=1, le=attachments.MAX_PAGES)
+    data: str = Field(min_length=8, max_length=attachments.MAX_PAGE_BYTES * 4 // 3 + 4)
+
+    @field_validator("data")
+    @classmethod
+    def jpeg(cls, value: str) -> str:
+        if attachments.picture(value) is None:
+            raise ValueError("A page picture is not a readable JPEG.")
+        return value
+
+
 class AttachedFile(BaseModel):
     # The extracted text of an attached file (ADR-0025). Like earlier messages, the open tab holds it and sends it
     # with each request; the server shows it in the preview, binds it into the token and saves it with its turn.
@@ -105,12 +118,17 @@ class AttachedFile(BaseModel):
     text: Text = Field(min_length=1, max_length=attachments.MAX_FILE_CHARS)
     note: Text = Field(default="", max_length=attachments.MAX_NOTE)
     number: int | None = Field(default=None, ge=1, le=9999)      # its [F<number>] for the life of the conversation
+    pages: list[PagePicture] = Field(default=[], max_length=attachments.MAX_PAGES)
     earlier: bool = False           # attached to an earlier message of this conversation
 
 
 def _bounded_files(files: list[AttachedFile]) -> list[AttachedFile]:
     if sum(len(f.text) for f in files) > attachments.MAX_REQUEST_CHARS:
         raise ValueError("The attached files hold too much text for one request. Remove one of them.")
+    if sum(len(f.pages) for f in files) > attachments.MAX_REQUEST_PAGES:
+        raise ValueError("The attached files hold too many pages for one request. Remove one of them.")
+    if any(len({p.page for p in f.pages}) != len(f.pages) for f in files):
+        raise ValueError("A file lists the same page twice.")
     if all(f.number is None for f in files):
         for n, f in enumerate(files, 1):
             f.number = n
@@ -597,7 +615,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             disclosed["earlier_conversations"] = [{"turn_id": r["turn_id"], "conversation_id": r["conversation_id"]}
                                                   for r in bundle.recall["included"]]
         if bundle.files:
-            disclosed["files"] = [{k: f[k] for k in ("label", "name", "chars", "sent_chars")} for f in bundle.files["files"]]
+            disclosed["files"] = [{k: f[k] for k in ("label", "name", "chars", "sent_chars", "held_pages", "pages")} for f in bundle.files["files"]]
         if question.web:
             disclosed["web_search"] = True          # the provider may search; the queries come back with the reply
         common = {"provider": question.provider, "model": bundle.provider_profile["model"], "sources": evidence,

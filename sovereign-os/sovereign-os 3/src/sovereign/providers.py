@@ -126,7 +126,7 @@ MESSAGES = {
     "configuration": "Provider configuration is missing or invalid. Review the local setup guide.",
     "configuration_changed": "Provider configuration changed. Preview and approve the request again.",
     "authentication": "Provider rejected the credential. Check the configured key, or sign in again for a subscription route.",
-    "rate_limit": "Provider rate or account limit reached. Review the provider console before retrying.",
+    "rate_limit": "The provider's rate or account limit is reached. Nothing was sent to another provider.",
     "unavailable": "Provider is unavailable. Retry deliberately; no other provider was called.",
     "invalid_request": "Provider rejected this model or request. Review configuration and account access.",
     "timeout": "Generation timed out. Any partial reply is incomplete and excluded from history.",
@@ -137,13 +137,53 @@ MESSAGES = {
 }
 
 
+# OpenAI's documented reasons on the ChatGPT plan route (errors-and-recovery, read 2026-12-31).
+PLAN_REASONS = {
+    "subscription_sharing_usage_limit_exceeded": "Your ChatGPT plan's usage limit for apps like this one is reached for now. Web searches use more of it. See chatgpt.com/settings/usage. Nothing was sent to another provider.",
+    "subscription_sharing_usage_unavailable": "OpenAI could not check your ChatGPT plan's usage just now. Try again in a few minutes.",
+    "subscription_sharing_user_not_eligible": "OpenAI does not allow plan usage from apps for this ChatGPT account or workspace.",
+    "subscription_sharing_unsupported_capability": "OpenAI does not accept part of this request on a ChatGPT plan. Try another model, or turn web search off.",
+    "subscription_sharing_user_unavailable": "OpenAI could not read your ChatGPT account just now. Try again in a few minutes.",
+}
+
+
 class ProviderError(Exception):
-    def __init__(self, code: str):
+    """`reason` is the provider's own machine-readable code, already reduced to a short identifier; its free text is
+    never relayed."""
+    def __init__(self, code: str, reason: str | None = None, retry: int | None = None):
         self.code = code if code in MESSAGES else "unavailable"
-        super().__init__(MESSAGES[self.code])
+        said = " ".join(filter(None, (f"The provider's reason: {reason}." if reason and reason not in PLAN_REASONS else "",
+                                      f"It asks to wait {retry} seconds." if retry else "")))
+        super().__init__(" ".join(filter(None, (PLAN_REASONS.get(reason) or MESSAGES[self.code], said))))
 
     def event(self):
         return {"type": "error", "code": self.code, "message": str(self), "complete": False}
+
+
+def _reason(value) -> str | None:
+    """The short code of a provider's error object, or None. Never its message, which can quote the request."""
+    error = value.get("error") if isinstance(value, dict) else None
+    for code in (error.get("code"), error.get("type")) if isinstance(error, dict) else ():
+        if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{2,79}", code):
+            return code
+    return None
+
+
+async def _refused(response) -> ProviderError:
+    status = response.status_code
+    code = ("authentication" if status in {401, 403} else "rate_limit" if status == 429
+            else "invalid_request" if 400 <= status < 500 else "unavailable")
+    body = bytearray()
+    try:
+        async for chunk in response.aiter_bytes():
+            body.extend(chunk[:65_536 - len(body)])
+            if len(body) >= 65_536:
+                break
+        reason = _reason(json.loads(body))
+    except (ValueError, httpx.HTTPError):
+        reason = None
+    wait = response.headers.get("retry-after", "")
+    return ProviderError(code, reason, int(wait) if re.fullmatch(r"[1-9][0-9]{0,5}", wait) else None)
 
 
 def _configuration(provider: str):
@@ -223,6 +263,20 @@ def available() -> list[dict]:
     return options
 
 
+def _blocks(message: dict, style: str) -> dict:
+    """One message on the wire. Page pictures (ADR-0025) follow its text, each announced by its label and page."""
+    if not message.get("images"):
+        return {"role": message["role"], "content": message["content"]}
+    text = "text" if style == "anthropic" else "input_text"
+    content = [{"type": text, "text": message["content"]}]
+    for image in message["images"]:
+        content.append({"type": text, "text": f"[{image['label']}] page {image['page']}:"})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image["data"]}}
+                       if style == "anthropic" else
+                       {"type": "input_image", "image_url": f"data:image/jpeg;base64,{image['data']}", "detail": "high"})
+    return {"role": message["role"], "content": content}
+
+
 def payload(profile: dict, messages: list[dict]) -> dict:
     """Deterministic HTTP body, including optional UI instructions, exposed and token-bound."""
     if profile.get("visuals"):
@@ -243,21 +297,23 @@ def payload(profile: dict, messages: list[dict]) -> dict:
         if not messages or messages[0]["role"] != "system":
             raise ValueError("ChatGPT plan usage requires the compiler's system message.")
         return {"model": profile["model"], "instructions": messages[0]["content"],
-                "input": [{"role": m["role"], "content": m["content"]} for m in messages[1:]], "store": False,
+                "input": [_blocks(m, "openai") for m in messages[1:]], "store": False,
                 "stream": True, **({"tools": [{"type": "web_search"}]} if profile.get("web") else {}), **({"reasoning": {"effort": settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
     common = {"model": profile["model"], "stream": profile["stream"]}
     if profile["provider"] == "openai":
         if profile.get("web"):
             common = {**common, "tools": [{"type": "web_search"}], "max_tool_calls": websearch.MAX_TOOL_CALLS}
-        return {**common, "input": messages, "max_output_tokens": profile["max_output_tokens"], "store": False, **({"reasoning":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
+        return {**common, "input": [_blocks(m, "openai") for m in messages], "max_output_tokens": profile["max_output_tokens"], "store": False, **({"reasoning":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
     if profile["provider"] == "anthropic":
         if not messages or messages[0]["role"] != "system":
             raise ValueError("Claude requires the compiler's system message.")
         if profile.get("web"):       # the basic version: searches only, no code execution on the provider's side
             common = {**common, "tools": [{"type": "web_search_20250305", "name": "web_search",
                                            "max_uses": websearch.MAX_SEARCHES}]}
-        return {**common, "system": messages[0]["content"], "messages": messages[1:],
+        return {**common, "system": messages[0]["content"], "messages": [_blocks(m, "anthropic") for m in messages[1:]],
                 "max_tokens": profile["max_output_tokens"], **({"output_config":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
+    if any(m.get("images") for m in messages):
+        raise ValueError("This connection does not accept pictures.")
     if not profile["history"] and any(m["role"] == "assistant" for m in messages):
         raise ValueError("Kimi K3 continuation requires a separately approved reasoning-state contract. Start a new conversation.")
     result = {**common, "messages": messages, "max_tokens" if profile["provider"]=="ollama" else "max_completion_tokens": profile["max_output_tokens"]}
@@ -467,8 +523,9 @@ async def _stream_events(response, provider: str, trail=None):
         if kind in {"error", "response.failed"}:
             # A plan limit can arrive after streaming began (OpenAI plan-usage docs); it is a limit, not an outage.
             failure = event.get("error") or (event.get("response") or {}).get("error") or {}
-            code = failure.get("code") if isinstance(failure, dict) else None
-            raise ProviderError("rate_limit" if code == "subscription_sharing_usage_limit_exceeded" else "unavailable")
+            reason = _reason({"error": failure})
+            raise ProviderError("rate_limit" if reason in ("subscription_sharing_usage_limit_exceeded", "rate_limit_exceeded", "rate_limit_error")
+                                else "unavailable", reason)
         if provider == "openai":
             if kind in {"response.output_text.delta", "response.refusal.delta"}:
                 yield _delta(("\n\n" if gap and wrote else "") + event["delta"])
@@ -585,9 +642,7 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
             async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT_SECONDS, connect=10.0), follow_redirects=False, trust_env=False) as client:
                 async with client.stream("POST", profile["endpoint"], headers=headers, json=body) as response:
                     if response.status_code != 200:
-                        code = ("authentication" if response.status_code in {401, 403} else "rate_limit" if response.status_code == 429
-                                else "invalid_request" if 400 <= response.status_code < 500 else "unavailable")
-                        raise ProviderError(code)
+                        raise await _refused(response)
                     request_id = _identifier(response.headers.get("x-request-id") or response.headers.get("request-id"))
                     if profile["stream"]:
                         async for event in _stream_events(response, parser, trail):

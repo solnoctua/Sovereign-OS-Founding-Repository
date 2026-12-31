@@ -7,7 +7,7 @@ const mdNode=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.class
 function mathNode(text,display){
   const n=mdNode(display?"div":"span",display?"math-block":"math-inline");
   if(text.length>4000){n.textContent="[Formula exceeds rendering limit]";return n}
-  try{window.katex.render(text,n,{displayMode:display,trust:false,strict:"error",throwOnError:true,
+  try{window.katex.render(text,n,{displayMode:display,trust:false,strict:"ignore",throwOnError:true,
     maxExpand:200,maxSize:10,macros:{},output:"htmlAndMathml"})}
   catch{n.textContent=text;n.classList.add("math-fallback")}
   return n;

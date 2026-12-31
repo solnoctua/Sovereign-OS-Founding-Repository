@@ -42,22 +42,37 @@ internet, and imported content being data, never instructions.
 
 ### Files
 
-8. **Read on this computer.** PDF (`pypdf`), Word, Excel and PowerPoint (standard library), and text or code become
-   plain text. The original is never sent and never kept. Office and PDF parsing runs in a separate process with an
+8. **Read on this computer.** PDF, Word, Excel, PowerPoint, text and code become plain text. Each PDF page, and each
+   attached picture, also becomes a new JPEG of at most 1,568 pixels a side, because extraction garbles equations and
+   loses figures and scans (the founder's first test showed it). The original is never sent and never kept, and a
+   photo's metadata, such as its location, is dropped. Office, PDF (`pypdfium2`) and picture (`Pillow`) parsing runs in a separate process with an
    empty environment, so no provider key is in reach, with a 60-second limit and size limits.
 9. **In the request:** the text travels in its own labelled block (`[F1]`, `[F2]`...), marked as untrusted data. It is
    part of the exact preview and the token. It is not memory, not evidence and not authority.
+   Page pictures follow the message, each announced by its label and page, on the four routes that accept them. The
+   review shows them; its text form names each by size and SHA-256 instead of printing base64, and the token binds the
+   full content. Other routes get the text only, and the review and the model are told so.
 10. **Budget:** 200,000 characters of file text per request, 40,000 for Ollama. A larger file sends its opening and the
     passages closest to the message. The review and the model are both told that it is partial, and what extraction
     could not read (scanned pages, for example). A file keeps its number for the life of the conversation.
+    At most 20 page pictures (20 MB) go with a request: all of them when they fit, else each file's first page and the
+    pages whose text is closest to the message. A PDF keeps pictures of its first 40 pages.
 11. **Limits:** 25 MB and 1,000,000 characters per file, 20 files and 5,000,000 characters per request.
 12. **Local-only stays local:** in local mode nothing is sent, and there is no fallback to another route.
 
+### Replies and refusals
+
+13. **Layout.** The visual instructions now also ask for a readable answer: main point first, headings and tables where
+    they help, every formula in LaTeX. KaTeX's strict mode is off, because it refused valid formulas holding an accent
+    or a dash; `trust` stays off (ADR-0011).
+14. **Refusals say why.** A provider's machine-readable error code is shown, with OpenAI's documented meaning on the
+    ChatGPT plan route. Its free text is never shown or logged.
+
 ### Storage
 
-**Versions** (`PRAGMA user_version`): 6 = the ADR-0014 schema; 7 = this schema. Schema 7 adds two tables and changes no
-existing one: `conversation_turn_files` (name, kind and extracted text) and `conversation_turn_web` (queries and
-sources). Both belong to a turn and are deleted with it by cascade, so Forget and conversation deletion reach them.
+**Versions** (`PRAGMA user_version`): 6 = the ADR-0014 schema; 7 = this schema. Schema 7 adds three tables and changes no
+existing one: `conversation_turn_files` (name, kind and extracted text), `conversation_turn_file_pages` (page pictures) and `conversation_turn_web` (queries and
+sources). All belong to a turn and are deleted with it by cascade, so Forget and conversation deletion reach them.
 
 ## Sources
 
@@ -69,7 +84,9 @@ local stand-in for its API.
 
 - **Sovereign fetches pages or calls a search API.** Gives control over each query, and works on every route. It adds a
   network client reading hostile pages, a second destination and a key. Revisit it with the permission broker.
-- **Provider file upload APIs.** Better PDF layout and images, but the original would be stored at the provider.
+- **Sending the PDF itself.** The providers would read it well, but hidden text, comments and metadata would leave with
+  it, the review could not show exactly what is sent, and a part could not be chosen. Page pictures give the model the
+  same view.
 - **Letting the model page through a file with a tool.** It would send text the preview never showed.
 
 ## Consequences and risks
@@ -82,7 +99,10 @@ local stand-in for its API.
 - Files are sent again with every later message of the conversation, which uses tokens each time.
 - A Claude API reply that pauses for a very long search ends as incomplete and is not saved.
 - Draft files, like the draft message, stay in the composer when the person switches conversation.
-- No pictures, scans or OCR. Excel dates appear as day numbers. PDF tables lose their layout.
+- Pictures cost far more tokens than text: up to about 2,500 a page, again with every later message. On a plan this
+  uses the shared limit faster.
+- PDFium and Pillow's decoders are native code that parses hostile files. They run only in the parser process.
+- Excel dates appear as day numbers. Pictures and charts inside Office files are not read.
 - Claude API search is billed separately ($10 per 1,000 searches when read), beyond the token price shown.
 - The parser process has no keys and is limited in time and size, but it runs as the same user, with file and network
   access. It is not a sandbox.
@@ -91,9 +111,9 @@ local stand-in for its API.
 ## Migration and reversibility
 
 The migration from 6 to 7 is additive and runs in one transaction. Software at schema 6 refuses a schema 7 vault, so
-going back means restoring a copy made before the upgrade. To remove the feature: drop the two tables, `web.py`,
-`attachments.py` and `pypdf`; conversations and memory are unaffected. Conversation backups are owned by a separate
-change, which must include both tables.
+going back means restoring a copy made before the upgrade. To remove the feature: drop the three tables, `web.py`,
+`attachments.py`, `pypdfium2` and `Pillow`; conversations and memory are unaffected. Conversation backups are owned by a separate
+change, which must include all three tables.
 
 ## Validation
 

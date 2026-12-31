@@ -115,13 +115,14 @@ def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
     attach(page, ("plan.docx", DOCX), ("report.pdf", pdf("Lantern battery lasts 14 days")), ("photo.png", b"\x89PNG\r\n\x1a\n"))
     chips = page.locator("#draft-files .file-chip")
     expect(chips).to_have_count(3)
-    expect(chips.nth(2)).to_contain_text("photo.png was not attached: Pictures cannot be read yet")
+    expect(chips.nth(2)).to_contain_text("photo.png was not attached: This file could not be read")
     web.click()
     expect(web).to_have_attribute("aria-pressed", "true")
     shot(page, "1-composer")
     send(page, "Is the lantern price in my plan competitive?")
     card = page.locator(".msg.review")
-    expect(card.locator(".review-summary")).to_contain_text("text from 2 attached files")
+    expect(card.locator(".review-summary")).to_contain_text("text from 2 attached files with 1 page as picture")
+    expect(card.locator("canvas.page-picture")).to_have_js_property("height", 240)          # drawn from the picture that is sent
     expect(card.locator(".web-warning")).to_contain_text("The model writes the search queries itself")
     expect(card).to_contain_text("▢ file [F1] · attached to this message · 21 characters, all sent")
     expect(page.locator("#draft-files")).to_be_hidden()
@@ -138,7 +139,9 @@ def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
     assert {a.get_attribute("href") for a in links.all()} == {PAGE}              # a link no search returned stays inert
     assert all(a.get_attribute("rel") == "noopener noreferrer" and a.get_attribute("target") == "_blank" for a in links.all())
     expect(reply).to_contain_text("See also this.")
-    assert sent[0]["tools"] == [{"type": "web_search"}] and "Lantern plan" in sent[0]["input"][-1]["content"]
+    content = sent[0]["input"][-1]["content"]
+    assert sent[0]["tools"] == [{"type": "web_search"}] and "Lantern plan" in content[0]["text"]
+    assert content[1]["text"] == "[F2] page 1:" and content[2]["image_url"].startswith("data:image/jpeg;base64,/9j/")
     reply.locator("button.cite", has_text="F1").click()
     expect(page.locator(".file-dialog .file-text")).to_contain_text("Lantern plan")
     page.locator(".file-dialog").get_by_role("button", name="Close").click()
@@ -148,7 +151,8 @@ def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
     send(page, "And from the files alone?")
     expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone: 12")
     assert len(sent) == 2 and "tools" not in sent[1]
-    assert "earlier in this conversation" in sent[1]["input"][-1]["content"] and "Lantern battery lasts 14 days" in sent[1]["input"][-1]["content"]
+    again = sent[1]["input"][-1]["content"]
+    assert "earlier in this conversation" in again[0]["text"] and "Lantern battery lasts 14 days" in again[0]["text"] and again[2] == content[2]
 
     page.reload()                                                                # saved with the conversation
     if page.size == "phone":

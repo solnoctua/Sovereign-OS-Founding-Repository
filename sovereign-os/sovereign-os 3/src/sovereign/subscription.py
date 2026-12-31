@@ -70,10 +70,20 @@ def payload(profile: dict, messages: list[dict]) -> dict:
         prompt = latest
     effort = profile.get("options", {}).get("reasoning_effort")
     web = bool(profile.get("web"))
+    images = messages[-1].get("images") or []        # page pictures (ADR-0025), after the text they belong to
+    if images:
+        prompt = [{"type": "text", "text": prompt}]
+        for image in images:
+            prompt += [{"type": "text", "text": f"[{image['label']}] page {image['page']}:"},
+                       {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image["data"]}}]
     return {"runtime": TRANSPORT, "model": profile["model"], "system_prompt": messages[0]["content"], "prompt": prompt,
             "tools": [SEARCH_TOOL] if web else [], "mcp_servers": {}, "setting_sources": [], "session_persistence": False,
             "max_turns": websearch.MAX_SEARCHES + 1 if web else 1,
             **({"effort": effort} if effort else {})}
+
+
+async def _one_message(content: list):
+    yield {"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None, "session_id": "default"}
 
 
 _ERRORS = {"authentication_failed": "authentication", "billing_error": "rate_limit", "rate_limit": "rate_limit",
@@ -113,11 +123,12 @@ async def execute(profile: dict, body: dict, error, delta):
              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
              "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": str(websearch.MAX_SEARCHES)},
         **({"effort": body["effort"]} if body.get("effort") else {}))
+    prompt = body["prompt"] if isinstance(body["prompt"], str) else _one_message(body["prompt"])
     trail = websearch.Trail() if body["tools"] else None
     reply, gap = [], False          # `gap`: text written before a search is a separate paragraph from what follows it
     chars, streamed, model, usage, reason, finished, credential, failed = 0, False, None, None, None, False, None, None
     try:
-        async with contextlib.aclosing(sdk.query(prompt=body["prompt"], options=options)) as messages:
+        async with contextlib.aclosing(sdk.query(prompt=prompt, options=options)) as messages:
             async for message in messages:
                 if failed:
                     continue        # let the runtime end its own turn: closing it mid-stream leaves its tasks running

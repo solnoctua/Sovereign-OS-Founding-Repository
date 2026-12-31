@@ -622,3 +622,7 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
   .composer-right .model-picker:has(select[hidden]){display:none}
   .composer-right .model-picker select{width:100%;min-width:0;max-width:none;text-overflow:ellipsis}
 }
+.page-strip{display:flex;flex-direction:column;gap:12px;margin:12px 0}
+.page-strip.small{flex-direction:row;gap:8px;overflow-x:auto;margin:8px 0 2px;padding-bottom:4px}
+.page-picture{display:block;width:100%;height:auto;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:#fff}
+.page-strip.small .page-picture{width:auto;height:120px;flex:none}
