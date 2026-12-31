@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="en" data-theme="dark" class="sovereign-workspace vela">
+<html lang="en" spellcheck="false" writingsuggestions="false" data-theme="dark" class="sovereign-workspace vela">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
   <title>VELA</title>
   <script src="/assets/brand.js"></script>
+  <script defer src="/assets/access.js"></script>
   <link rel="stylesheet" href="/ui.css" />
   <link rel="stylesheet" href="/assets/vendor/katex.min.css" />
   <script defer src="/assets/vendor/markdown-it.min.js"></script>
@@ -24,15 +25,15 @@
     <aside class="sidebar" id="sidebar" aria-label="VELA">
       <div class="brand"><svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6 L12 19 L20 6" /><circle cx="4" cy="6" r="1.6" /><circle cx="20" cy="6" r="1.6" /><circle class="vertex" cx="12" cy="19" r="2" /></svg><div><strong id="brand-name">VELA</strong><small id="brand-tagline">Personal intelligence environment</small></div></div>
       <button id="new-chat" class="new-chat" type="button"><span aria-hidden="true">＋</span> New conversation</button>
-      <input type="search" id="chat-search" class="chat-search" placeholder="Search conversations" aria-label="Search conversations" />
+      <input type="search" id="chat-search" autocorrect="off" autocomplete="off" class="chat-search" placeholder="Search conversations" aria-label="Search conversations" />
       <nav id="chat-list" class="chat-list" aria-label="Conversations"></nav>
       <div class="side-bottom"><button id="visual-examples" class="nav" type="button"><span aria-hidden="true">∿</span> Example conversations</button>
         <button id="appearance" class="nav" type="button">Daylight appearance</button>
         <div class="side-divider"></div>
         <button class="nav active" data-view="chat" type="button"><span aria-hidden="true">✳</span> Conversations</button>
         <button class="nav" data-view="memory" type="button"><span aria-hidden="true">▤</span> Memory</button>
+        <button class="nav" data-view="usage" type="button"><span aria-hidden="true">◐</span> Usage</button>
         <button class="nav" data-view="builder" type="button"><span aria-hidden="true">◇</span> Builder <em>read-only</em></button>
-        <details class="usage" id="usage"><summary>Model usage</summary><div id="usage-body" class="usage-body" aria-live="polite"></div></details>
         <div class="status-row"><span class="green-dot"></span><span>Local vault connected</span></div>
         <dl class="continuity" aria-label="What VELA remembers">
           <div><dt>Conversations</dt><dd>Saved on this computer · Forget reaches them</dd></div>
@@ -61,7 +62,7 @@
             <p id="study-status" role="status"></p>
           </details>
           <div class="composer-box">
-            <textarea id="message" rows="1" placeholder="Write, question, explore, or continue…" aria-label="Message" aria-describedby="composer-limit composer-note"></textarea>
+            <textarea id="message" autocorrect="off" autocomplete="off" rows="1" placeholder="Write, question, explore, or continue…" aria-label="Message" aria-describedby="composer-limit composer-note"></textarea>
             <div class="composer-bar">
               <div class="composer-left">
                 <label class="attachment-picker" title="Load a .txt or .md file as a source record draft in Memory"><span aria-hidden="true">＋</span><span class="attach-label">Text source</span><input id="text-file" type="file" accept=".txt,.md,.markdown" aria-label="Attach text or Markdown source" /></label>
@@ -84,28 +85,28 @@
         <div class="content">
           <header class="memory-intro"><p class="eyebrow">YOUR SECOND BRAIN</p><h1>Memory</h1>
             <p class="lede">Capture what matters, correct it, decide what counts as approved memory. Conversations draw on it, and you see exactly what leaves this device before anything is sent.</p>
-            <div class="warning"><span>◈</span><div><strong>Prototype trust boundary</strong><p>Use synthetic, non-sensitive data for now. This app has no login or application-layer vault encryption. It is bound to your own computer; cloud requests need explicit per-request consent.</p></div></div>
+            <div class="warning"><span>◈</span><div><strong>Prototype trust boundary</strong><p>Use synthetic, non-sensitive data for now. The page opens only with a one-time link from your terminal; the vault itself is not encrypted. It is bound to your own computer; cloud requests need explicit per-request consent.</p></div></div>
           </header>
           <div class="two-columns">
             <section class="panel" id="capture">
               <div class="panel-header"><div><span class="eyebrow">01 / INPUT</span><h2>Capture a thought</h2></div><span class="muted-symbol">✎</span></div>
               <label for="note">Thought or observation</label>
-              <textarea id="note" rows="5" placeholder="Something you want your future self to remember..."></textarea>
+              <textarea id="note" autocorrect="off" autocomplete="off" rows="5" placeholder="Something you want your future self to remember..."></textarea>
               <div class="capture-footer"><label class="field-inline" for="sensitivity">Classification <select id="sensitivity"><option value="private">Private (local by default)</option><option value="sensitive">Sensitive (never sent to cloud in V0)</option></select></label><button id="save" class="primary" type="button">Save to vault <span>↗</span></button></div>
               <p id="capture-status" class="micro" aria-live="polite">Only original text is stored. No inference is automatically promoted as fact.</p>
             </section>
             <section class="panel" id="library">
               <div class="panel-header"><div><span class="eyebrow">02 / MEMORY</span><h2>Your source library</h2></div><span class="counter" id="count">0 records</span></div>
-              <div class="search-row"><input type="search" id="search" placeholder="Search memories (exact phrase)..." aria-label="Search memories"/><button class="secondary" id="refresh" type="button">Search</button></div>
+              <div class="search-row"><input type="search" id="search" autocorrect="off" autocomplete="off" placeholder="Search memories (exact phrase)..." aria-label="Search memories"/><button class="secondary" id="refresh" type="button">Search</button></div>
               <div class="records" id="records"><p class="empty">No source records yet. Capture a thought to begin.</p></div>
               <div class="library-footer"><span id="selected-count">0 pinned for conversations</span><button class="text-button" id="export" type="button">Export JSON ↗</button></div>
-              <div class="library-footer"><input type="file" id="import-file" accept="application/json" aria-label="Export file"/><span><button class="text-button" id="import" type="button" title="Untrusted: claims arrive as unverified proposals">Import</button> <button class="text-button" id="restore" type="button" title="Your own backup: restores approvals and deletions">Restore backup</button></span></div>
+              <div class="library-footer"><input type="file" id="import-file" accept="application/json" aria-label="Export file"/><span><button class="text-button" id="import" type="button" title="Untrusted: claims arrive as unverified proposals">Import</button> <button class="text-button" id="restore" type="button" title="Your own backup: restores approvals, deletions and saved conversations">Restore backup</button></span></div>
             </section>
           </div>
           <section class="panel claims-panel" id="claims"><div class="panel-header"><div><span class="eyebrow">03 / INTERPRETATION</span><h2>Memory claims</h2></div><span class="counter" id="claim-count">0 claims</span></div>
             <p class="micro">Source records are <b>evidence</b>: what was actually captured. A claim is an <b>interpretation</b> linked to evidence. Only an <b>approved</b> claim with intact evidence counts as approved memory; proposed, contested, rejected and superseded claims do not, an approved claim stops counting if its evidence is corrected, and forgetting a source also forgets the claims derived from it. Every decision is kept in the claim's history. Only approved claims with intact evidence can enter a message's context, as approved memory, and a cloud request sends them only after you approve that exact context.</p>
             <label for="claim-text">Propose a claim from the <span id="claim-source-count">0</span> records selected above</label>
-            <div class="search-row"><input id="claim-text" maxlength="2000" placeholder="e.g. The garden project starts in May"/><button class="secondary" id="add-claim" type="button">Propose claim</button></div>
+            <div class="search-row"><input id="claim-text" autocorrect="off" autocomplete="off" maxlength="2000" placeholder="e.g. The garden project starts in May"/><button class="secondary" id="add-claim" type="button">Propose claim</button></div>
             <div class="records" id="claims-list"><p class="empty">No claims yet.</p></div><button class="text-button" id="more-claims" type="button" hidden>Load older claims ↓</button>
           </section>
           <footer><span>VELA / FOUNDING BUILD · CODENAME SOVEREIGN</span><span>More life. Less interface.</span></footer>
@@ -120,6 +121,14 @@
           <div id="builder-body" aria-live="polite"></div>
         </div>
       </section>
+      <section class="usage-view" id="usage-view" aria-label="Usage" hidden>
+        <div class="content">
+          <header class="usage-intro"><p class="eyebrow">ON THIS COMPUTER · USAGE</p><h1>Usage</h1>
+            <p class="lede">Where each plan stands, which models you have used, and in which conversations. Plan bars come only from what the provider reports. Everything else is counted from conversations saved here.</p>
+          </header>
+          <div id="usage-body" aria-live="polite"></div>
+        </div>
+      </section>
     </main>
   </div>
   <dialog id="connections-dialog" aria-labelledby="connections-title"><h2 id="connections-title">Model connections</h2><div id="connections-body"></div><button id="connections-close" type="button" class="secondary">Close</button></dialog>
@@ -131,10 +140,10 @@
     <p>Before schema 5 a storage defect could remove a claim's evidence links without trace, so VELA cannot prove these are all the sources this claim was made from. It is not approved memory until you either confirm that the sources below adequately support it on their own, or reconstruct it with evidence you choose (the old claim is kept as superseded history).</p>
     <div id="reval-claim" class="context-item"></div>
     <div class="source-label">SURVIVING EVIDENCE — read and tick each one</div><div id="reval-evidence"></div>
-    <label for="reval-note">Note for the history (optional)</label><textarea id="reval-note" rows="2" maxlength="500"></textarea>
+    <label for="reval-note">Note for the history (optional)</label><textarea id="reval-note" autocorrect="off" autocomplete="off" rows="2" maxlength="500"></textarea>
     <p id="reval-blocked" class="blocked" hidden></p>
     <p class="micro">Reconstruct: select the evidence in the library first; the new claim cites the selected records (or these surviving ones if none is selected) and starts as proposed.</p>
     <div class="dialog-footer"><button type="button" class="secondary" id="reval-cancel">Cancel</button><button type="button" class="secondary" id="reval-reconstruct">Reconstruct instead</button><button type="button" class="primary" id="reval-confirm" disabled>Confirm these sources support it</button></div></dialog>
-  <dialog id="edit-dialog"><form method="dialog" id="edit-form"><h2>Correct source record</h2><p>This creates a new active revision; the prior version remains local history until deletion.</p><textarea id="edit-text" rows="5" required></textarea><div class="dialog-footer"><button type="button" class="secondary" id="cancel-edit">Cancel</button><button type="submit" class="primary">Save correction</button></div></form></dialog>
+  <dialog id="edit-dialog"><form method="dialog" id="edit-form"><h2>Correct source record</h2><p>This creates a new active revision; the prior version remains local history until deletion. A correction keeps the restriction of the record it corrects.</p><textarea id="edit-text" autocorrect="off" autocomplete="off" rows="5" required></textarea><div class="dialog-footer"><button type="button" class="secondary" id="cancel-edit">Cancel</button><button type="submit" class="primary">Save correction</button></div></form></dialog>
 </body>
 </html>

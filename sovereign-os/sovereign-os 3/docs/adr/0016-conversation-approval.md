@@ -35,3 +35,22 @@
 
 `tests/browser/test_chat_ui.py`: a conversation approval sends later messages without a review until withdrawn; it
 belongs to one conversation and does not survive a reload.
+
+## Addendum, 2026-12-31 — the approval covers only what was reviewed
+
+An independent audit of PR 36 (finding F-06) found that decision 2 let a later message send a private memory item or a
+passage of an earlier conversation the person had never been shown. The option the founder chose said a review returns
+only when something new would leave, so decision 2 is narrowed to match it:
+
+1. A conversation approval keeps the set of memory items and earlier exchanges the person has reviewed in that
+   conversation for that provider and model. A plan is sent without a review only when everything it includes is in
+   that set.
+2. A plan that would send anything else shows the review card again and says why. **Approve & send** on that card adds
+   what it shows to the set. The person's own messages and the conversation's earlier turns stay covered as before.
+3. The approval also ends when the tab reads the conversation again from the vault because it changed elsewhere, and
+   on a trusted restore.
+
+This supersedes the first consequence above for items not yet reviewed: they are seen before they leave. Like the
+rest of this ADR it is interface behaviour; the server's checks are unchanged.
+
+Evidence: `test_a_conversation_approval_does_not_cover_memory_the_person_has_not_reviewed_there`.

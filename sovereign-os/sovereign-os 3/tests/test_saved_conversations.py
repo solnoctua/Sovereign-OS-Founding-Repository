@@ -2,7 +2,7 @@
 
 The invariants under test: only the server records a turn, from the bundle it compiled; every tombstone (Forget,
 claim deletion, trusted restore) removes in the same transaction the earliest turn that used the forgotten item and
-everything after it, with the manual title; nothing incomplete is stored; backups never carry conversation text.
+everything after it, with the manual title; nothing incomplete is stored. Backups: tests/test_backup_conversations.py.
 """
 import json
 import sqlite3
@@ -86,16 +86,18 @@ def test_a_request_without_a_conversation_saves_nothing(client):
     assert client.get("/api/conversations").json() == {"conversations": []}
 
 
-def test_forget_removes_the_dependent_suffix_and_the_manual_title_atomically(client):
+@pytest.mark.parametrize("everything", [False, True])
+def test_forget_removes_what_used_the_item_and_the_manual_title_atomically(client, everything):
     keep = note(client, "Harbor syncs every five minutes.")
     gone = note(client, "Lantern stores readings in SQLite.")
     ask_local(client, "When does Harbor sync?", turn="t1")
     ask_local(client, "Where does Lantern store readings?", turn="t2")
     ask_local(client, f"Follow-up {SECRET}", turn="t3")                    # uses nothing, but follows t2
     assert client.patch("/api/conversations/c1", json={"title": "Lantern notes"}).status_code == 200
-    assert client.request("DELETE", f"/api/memories/{gone['id']}").status_code == 200
+    assert client.request("DELETE", f"/api/memories/{gone['id']}", params={"everything": everything}).status_code == 200
     saved = client.get("/api/conversations/c1").json()
-    assert [t["id"] for t in saved["turns"]] == ["t1"] and saved["custom_title"] is None and saved["cleared"] == 2
+    assert [t["id"] for t in saved["turns"]] == (["t1"] if everything else ["t1", "t3"])
+    assert saved["custom_title"] is None and saved["cleared"] == (2 if everything else 1)
     assert saved["turns"][0]["included"][0]["id"] == keep["id"]
 
 
@@ -159,16 +161,6 @@ def test_identifiers_are_validated_and_nothing_is_echoed(client):
     assert client.patch("/api/conversations/c1", json={"title": "T", "extra": 1}).status_code == 422
 
 
-def test_backups_never_carry_conversations_and_a_trusted_restore_clears_them(client):
-    note(client, "Lantern stores readings in SQLite.")
-    ask_local(client, f"Where does Lantern store readings? {SECRET}", turn="t1")
-    vault = client.app.state.vault
-    backup = vault.export()
-    assert SECRET not in json.dumps(backup)
-    assert vault.restore_trusted(backup)["conversations_cleared"] == 1
-    assert client.get("/api/conversations").json() == {"conversations": []}
-
-
 def test_schema_5_vault_migrates_additively_to_6(tmp_path):
     path = tmp_path / "v5.db"
     vault = store.Vault(str(path))
@@ -197,7 +189,7 @@ def test_removing_an_exchange_does_not_free_later_ones_from_forget(client):
     ask_local(client, f"Another follow-up {SECRET}", turn="t3")
     assert client.request("DELETE", "/api/conversations/c1/turns/t1").status_code == 200
     assert turns(client) == ["t2", "t3"]
-    assert client.request("DELETE", f"/api/memories/{gone['id']}").status_code == 200
+    assert client.request("DELETE", f"/api/memories/{gone['id']}?everything=true").status_code == 200
     assert turns(client) == []
 
 
@@ -209,7 +201,9 @@ def test_regenerating_an_exchange_does_not_free_later_ones_from_forget(client):
     vault.record_turn("c1", "t1", message="Where?", reply="In SQLite.", items=item, **turn)
     vault.record_turn("c1", "t2", message="And then?", reply="Still SQLite.", items=[], **turn)
     assert vault.record_turn("c1", "t1b", message="Where?", reply="Elsewhere.", items=[], replaces="t1", **turn)["stored"]
-    vault.delete(gone["id"])
+    plan = vault.forget_preview(gone["id"])
+    assert (plan["exchange_ids"], plan["exchanges_kept"]) == (["t2"], 1)     # t2 repeats it; the new t1b does not
+    vault.delete(gone["id"], everything=True)
     assert turns(client) == []
 
 

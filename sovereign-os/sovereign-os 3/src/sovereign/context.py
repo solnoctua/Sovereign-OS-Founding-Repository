@@ -1,4 +1,4 @@
-"""Context Compiler V0: governed retrieval (ADR-0004).
+"""Context Compiler: governed retrieval (ADR-0004).
 
 retrieval ≠ authority ≠ disclosure ≠ inference.
 
@@ -9,8 +9,12 @@ becomes model messages, and a provider receives nothing but the messages of an a
 The compiler only reads the vault, and nothing it produces is persisted.
 
 Authority comes from MemoryClaim (ADR-0003): only an approved claim whose evidence is intact may
-be used, as `approved_memory`; active source records may be used as `evidence`. A claim is as
-sensitive as its most sensitive evidence. Sensitive items never leave the device.
+be used, as `approved_memory`; active source records may be used as `evidence`.
+
+Disclosure uses one value, the *effective sensitivity* (ADR-0007, policy v1), derived from canonical state on every
+read and never stored: an item is `private` only if its own label (record) or evidence (claim) is private and every
+item it corrects or supersedes, transitively, is found and is private too. Everything else is `sensitive`, and
+sensitive items never leave the device. It changes no authority, relevance or local use.
 
 A conversation turn (ADR-0008, PROPOSED) also carries the active conversation's earlier cloud
 exchanges. They travel as plain text under a separately versioned ConversationPolicy, are shown in
@@ -25,13 +29,13 @@ from datetime import date
 import hashlib
 import json
 import re
-from typing import Callable
+from typing import Callable, Iterable
 
 from . import claims as rules
 from . import identity
 from . import recall as recalling
 
-POLICY_VERSION = "sovereign.context.v0"
+POLICY_VERSION = "sovereign.context.v1"
 
 # Exclusion reasons in precedence order: an excluded candidate's `reason` is the first that applies.
 # Forgotten data has no reason code because it is never a candidate: Forget removes it, and a pinned
@@ -57,7 +61,8 @@ class PinnedSourceForgotten(ValueError):
 
 @dataclass(frozen=True)
 class ContextPolicy:
-    """The V0 compilation policy. Changing any value must change `version` (and so every token).
+    """The compilation policy. Changing any value must change `version` (and so every token).
+    v1 (ADR-0007) is v0 with effective sensitivity and its lineage bound.
     ADR-0004 A1 added the two message bounds within v0: they govern only messages longer than 2,000 code points, which
     were refused before, so no existing token changes meaning. From now on they follow the rule above."""
     version: str = POLICY_VERSION
@@ -66,7 +71,8 @@ class ContextPolicy:
     retrieval_limit: int = 50      # lexical candidates considered per kind (records, claims)
     max_question_chars: int = 16_000   # code points in one message; equal to ConversationPolicy.max_message_chars
     retrieval_question_chars: int = 2_000   # leading code points whose terms drive retrieval and relevance (A1)
-    cloud_sensitivities: frozenset[str] = frozenset({"private"})   # what may leave the device
+    cloud_sensitivities: frozenset[str] = frozenset({"private"})   # effective sensitivities that may leave the device
+    max_lineage_depth: int = 1000  # predecessors walked per item; a longer lineage is unresolved, so sensitive
 
 
 POLICY = ContextPolicy()
@@ -137,7 +143,7 @@ class RetrievalCandidate:
     created_at: str
     status: str                     # source: active | superseded; claim: its lifecycle status
     support: str | None             # claims only: supported | stale | orphaned (derived from current evidence)
-    sensitivity: str                # source: its own; claim: inherited from current evidence, most restrictive
+    sensitivity: str                # EFFECTIVE sensitivity (ADR-0007), never the stored label
     source_ids: tuple[str, ...]     # claims only: the evidence it cites
     origin: str | None              # claims only: human | model | imported
     pinned: bool                    # explicitly selected by the user
@@ -145,10 +151,12 @@ class RetrievalCandidate:
     matched_terms: tuple[str, ...]
     via: str                        # why retrieved: "pinned" | "lexical" | "provenance" (cites a candidate record)
     integrity: str | None = None    # claims only: committed | unconfirmed | mismatch (anything else fails closed)
+    sensitivity_basis: str | None = None   # why it is sensitive (SENSITIVITY_BASES), None when private; local only
 
     def describe(self) -> dict:
         out = {"id": self.id, "type": self.type, "content": self.content, "created_at": self.created_at,
                "status": self.status, "sensitivity": self.sensitivity,
+               "sensitivity_basis": self.sensitivity_basis,
                "relevance": {"score": self.score, "matched_terms": list(self.matched_terms),
                              "pinned": self.pinned, "via": self.via}}
         if self.type == "claim":
@@ -231,6 +239,7 @@ class ContextBundle:
     provider_profile: dict | None = None        # ADR-0010: separately versioned execution contract
     provider_request: dict | None = None        # exact JSON body; excludes credentials
     recall: dict | None = None                  # conversation turns only (ADR-0015): earlier conversations quoted
+    rests_on: tuple[str, ...] = ()              # local only: the saved exchanges this turn's history was matched to
 
     @property
     def outbound(self) -> dict | None:
@@ -288,7 +297,7 @@ class ContextBundle:
 def bind_provider(bundle: ContextBundle, profile: dict | None, request: dict | None) -> ContextBundle:
     """Extend the existing compiler token, never replace its full retrieval/history fingerprint.
 
-    The pure vault policy remains v0; every HTTP cloud plan also binds ADR-0010's provider
+    The pure vault policy keeps its own version; every HTTP cloud plan also binds ADR-0010's provider
     contract. A changed model, endpoint, transport, limit, allowlist or wire body requires
     a new preview. Local plans and pure compiler benchmarks remain unchanged.
     """
@@ -303,27 +312,119 @@ def bind_provider(bundle: ContextBundle, profile: dict | None, request: dict | N
 
 # --- Policy -------------------------------------------------------------------------------------
 
-def inherited_sensitivity(sources: list[dict]) -> str:
-    """A claim is as sensitive as its most sensitive current evidence. Positive validation: it is `private`
-    only if it has evidence and every source is present, hash-verified (`active` or `superseded`) and
-    `private`; missing, unverified or unknown-state evidence (or none) counts as sensitive."""
-    if not sources or any(s["state"] not in rules.VERIFIED_STATES or s["sensitivity"] != "private" for s in sources):
-        return "sensitive"
-    return "private"
+SENSITIVITY_BASES = ("own", "evidence", "active_with_correction", "lineage", "lineage_unresolved")
+
+
+def evidence_sensitivity(links: Iterable[tuple[str, str]], integrity: str | None) -> str:
+    """A claim's evidence-derived sensitivity (ADR-0007 §4.2), from each link's evidence state and that record's
+    *effective* sensitivity. Positive validation: `private` only if there is evidence, every link is present and
+    hash-verified (`active` or `superseded`), every linked record is effectively private, and the set is proven
+    complete (`committed`). A set that may have lost a sensitive link cannot vouch for `private`."""
+    links = list(links)
+    if links and integrity == "committed" and all(
+            state in rules.VERIFIED_STATES and effective == "private" for state, effective in links):
+        return "private"
+    return "sensitive"
+
+
+@dataclass(frozen=True)
+class LineageNode:
+    """What the lineage rule reads about one item: nothing else of it matters."""
+    private: bool                   # own-private: a record's stored label, or a claim's evidence-derived sensitivity
+    pointer: object                 # its `supersedes_id` exactly as stored (None, text, or malformed)
+    active: bool = False            # records only: status is exactly "active"
+
+    @classmethod
+    def record(cls, label, status, pointer) -> "LineageNode":
+        return cls(isinstance(label, str) and label == "private", pointer, isinstance(status, str) and status == "active")
+
+
+class SensitivityResolver:
+    """Effective sensitivity of items of ONE kind in one snapshot: the only implementation of ADR-0007 §4.4.
+
+    `lookup(id)` gives a LineageNode or None. `corrected` holds the record ids that another record names as its
+    predecessor (§4.6). It must return what §4.4's reference returns for every item; two things differ inside:
+
+    - No visited set. An item that others name is resolved further only when it is not itself restrictive, so walking a
+      cycle again meets nothing new and ends at the bound, which is `unresolved`, exactly like a detected cycle.
+    - Results are shared. `_event` keeps, per item, the first event on its walk and the distance to it (a restrictive
+      predecessor, the root, or a break). A walk stopped by the bound leaves `_skip` links over the stretch it found
+      clear, so no walk examines more than `limit` predecessors and a whole vault costs linear work.
+    """
+
+    def __init__(self, own_basis: str, lookup: Callable[[str], LineageNode | None], corrected=frozenset(),
+                 limit: int = POLICY.max_lineage_depth):
+        self.own_basis, self.lookup, self.corrected, self.limit = own_basis, lookup, corrected, limit
+        self._event: dict[str, tuple[str, int]] = {}
+        self._skip: dict[str, tuple[str, int]] = {}
+
+    def resolve(self, item_id: str) -> tuple[str, str | None]:
+        """(effective sensitivity, basis). An item that does not exist cannot be verified, so it is sensitive."""
+        node = self.lookup(item_id)
+        if node is None:
+            return "sensitive", "lineage_unresolved"
+        if not node.private:
+            return "sensitive", self.own_basis
+        if node.active and item_id in self.corrected:
+            return "sensitive", "active_with_correction"
+        event, distance = self._walk(item_id)
+        if event == "restrictive" and distance <= self.limit:
+            return "sensitive", "lineage"
+        if event == "root" and distance <= self.limit:
+            return "private", None
+        return "sensitive", "lineage_unresolved"
+
+    def _walk(self, start: str) -> tuple[str, int]:
+        at, walked, path, bounded = start, 0, [], False
+        while True:
+            if at in self._event:
+                event, further = self._event[at]
+                total = walked + further
+                break
+            path.append((at, walked))
+            if at in self._skip:
+                at, further = self._skip[at]
+                walked += further
+                if walked <= self.limit:
+                    continue
+                event, total, bounded = "broken", walked, True
+                break
+            pointer = self.lookup(at).pointer
+            if pointer is None:
+                event, total = "root", walked
+                break
+            if walked == self.limit:
+                event, total, bounded = "broken", walked, True
+                break
+            predecessor = self.lookup(pointer) if isinstance(pointer, str) and pointer != at else None
+            if predecessor is None:                                 # malformed, its own predecessor, or missing
+                event, total = "broken", walked
+                break
+            if not predecessor.private or predecessor.active:       # a walked record always has a correction (§4.4)
+                event, total = "restrictive", walked + 1
+                break
+            at, walked = pointer, walked + 1
+        if bounded:
+            self._event[start] = (event, 0)
+            self._skip.update((item, (at, walked - position)) for item, position in path if position < walked)
+        else:
+            self._event.update((item, (event, total - position)) for item, position in path)
+        return event, total
 
 
 def _candidates(facts: dict) -> list[RetrievalCandidate]:
     found: list[RetrievalCandidate] = []
     for rec in facts["records"]:
         found.append(RetrievalCandidate(rec["id"], "source", rec["content"], rec["created_at"], rec["status"], None,
-                                        rec["sensitivity"], (), None, rec["pinned"], rec["score"],
-                                        tuple(rec["matched_terms"]), "pinned" if rec["pinned"] else "lexical"))
+                                        rec["effective_sensitivity"], (), None, rec["pinned"], rec["score"],
+                                        tuple(rec["matched_terms"]), "pinned" if rec["pinned"] else "lexical",
+                                        sensitivity_basis=rec["sensitivity_basis"]))
     for claim in facts["claims"]:
         found.append(RetrievalCandidate(claim["id"], "claim", claim["text"], claim["created_at"], claim["status"],
-                                        claim["support"], inherited_sensitivity(claim["sources"]),
+                                        claim["support"], claim["effective_sensitivity"],
                                         tuple(claim["source_ids"]), claim["origin"], False, claim["score"],
                                         tuple(claim["matched_terms"]), "lexical" if claim["score"] else "provenance",
-                                        claim["integrity"]))
+                                        claim["integrity"], claim["sensitivity_basis"]))
     return found
 
 
@@ -595,8 +696,10 @@ def _token(policy, question, provider, boundary, pinned, included, excluded, blo
         "policy": policy.version, "question": question, "provider": provider, "boundary": boundary,
         "pinned": list(pinned), "blocked": blocked, "messages": messages, "retrieval": retrieval,
         "included": [[i.candidate.id, i.candidate.type, i.role, i.candidate.content, list(i.candidate.source_ids),
-                      i.candidate.status, i.candidate.support, i.candidate.sensitivity] for i in included],
-        "excluded": [[e.candidate.id, e.candidate.type, list(e.reasons)] for e in excluded],
+                      i.candidate.status, i.candidate.support, i.candidate.sensitivity,
+                      i.candidate.sensitivity_basis] for i in included],
+        "excluded": [[e.candidate.id, e.candidate.type, list(e.reasons), e.candidate.sensitivity,
+                      e.candidate.sensitivity_basis] for e in excluded],
     }
     if conversation is not None:
         core["conversation"] = conversation
@@ -641,15 +744,28 @@ def retrieval_text(question: str, policy: ContextPolicy = POLICY) -> str:
     return head + "\n" + tail
 
 
+SENSITIVE_SELECTED = ("Sensitive source records, including corrections of sensitive or unverifiable earlier versions, cannot "
+                      "be sent to cloud providers. Deselect them or use local mode.")
+RESTRICTED_HISTORY = ("An earlier reply in this conversation was written from memory that is now restricted to this device, so "
+                      "this conversation cannot be sent to cloud providers. Start a new conversation or use local mode.")
+UNSAVED_HISTORY = ("An earlier exchange that would travel with this message is not saved in this conversation as it was sent: "
+                   "it was removed, forgotten or changed, or it could not be saved. Nothing was sent. Reload the page and open "
+                   "the conversation again to continue from what is saved, or start a new conversation.")
+
+
 def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ...], facts: dict,
                  policy: ContextPolicy = POLICY, conversation=None,
                  conversation_policy: ConversationPolicy = CONVERSATION, earlier: list[dict] | None = None,
-                 recall_policy: recalling.RecallPolicy = recalling.POLICY) -> ContextBundle:
+                 recall_policy: recalling.RecallPolicy = recalling.POLICY,
+                 history_state: dict | None = None) -> ContextBundle:
     """Pure policy: compile retrieved facts (see `Vault.context_candidates`) into a ContextBundle.
 
     `conversation` (ADR-0008) is the active conversation's earlier exchanges, or None for ADR-0004's single
     question. It never changes which vault items are retrieved, admitted or excluded; for a cloud target it
-    changes the outbound messages, and for every target it is bound into the token."""
+    changes the outbound messages, and for every target it is bound into the token. `history_state` says what the
+    saved conversations know about it (`Vault.history_state`): an exchange that is restricted to this device, or that
+    the named conversation does not hold, blocks a cloud plan (ADR-0007 §20)."""
+    state_of_history = history_state or {"rests_on": [], "restricted": [], "unsaved": False}
     history = None if conversation is None else conversation_history(conversation, conversation_policy)
     boundary = "local" if provider == "local" else "cloud"
     included: list[ContextItem] = []
@@ -676,11 +792,14 @@ def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ..
     blocked = None
     if boundary == "cloud":
         # Explicitly selecting sensitive evidence for a cloud request is refused outright, not silently dropped.
-        sensitive = [r["id"] for r in facts["records"] if r["pinned"] and r["sensitivity"] not in policy.cloud_sensitivities]
+        sensitive = [r["id"] for r in facts["records"]
+                     if r["pinned"] and r["effective_sensitivity"] not in policy.cloud_sensitivities]
         if sensitive:
-            blocked = {"code": "sensitive_selected", "ids": sensitive,
-                       "detail": "Sensitive source records cannot be sent to cloud providers in V0. "
-                                 "Deselect them or use local mode."}
+            blocked = {"code": "sensitive_selected", "ids": sensitive, "detail": SENSITIVE_SELECTED}
+        elif state_of_history["restricted"]:
+            blocked = {"code": "restricted_history", "ids": list(state_of_history["restricted"]), "detail": RESTRICTED_HISTORY}
+        elif state_of_history["unsaved"]:
+            blocked = {"code": "unsaved_history", "ids": [], "detail": UNSAVED_HISTORY}
     summary = binding = found = None
     if history is not None and earlier is not None:
         # ADR-0015: excerpts of other saved conversations, chosen for this message alone. They never change which
@@ -712,7 +831,8 @@ def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ..
     token = _token(policy, question, provider, boundary, pinned, included, excluded, blocked,
                    list(messages) if messages else None, retrieval, binding)
     return ContextBundle(policy, question, provider, boundary, terms_of(retrieval_text(question, policy)), tuple(pinned), tuple(included),
-                         tuple(excluded), blocked, retrieval, messages, token, summary, recall=found)
+                         tuple(excluded), blocked, retrieval, messages, token, summary, recall=found,
+                         rests_on=tuple(state_of_history["rests_on"]))
 
 
 def compile_context(vault, question: str, provider: str, pinned: list[str],
@@ -724,7 +844,8 @@ def compile_context(vault, question: str, provider: str, pinned: list[str],
         conversation_history(conversation)          # refuse a malformed history before reading the vault
     if len(set(pinned)) != len(pinned):
         raise ValueError("Duplicate record ids.")
-    facts = vault.context_candidates(scorer(retrieval_text(question, policy)), list(pinned), policy.retrieval_limit)
+    facts = vault.context_candidates(scorer(retrieval_text(question, policy)), list(pinned), policy.retrieval_limit,
+                                     policy.max_lineage_depth)
     for pin in facts["pinned"]:
         if pin["kind"] == "forgotten":
             raise PinnedSourceForgotten(f"Selected source was forgotten: {pin['id']}")
@@ -736,5 +857,13 @@ def compile_context(vault, question: str, provider: str, pinned: list[str],
     if recall and conversation is not None:
         # A second read snapshot (ADR-0015 §5): the token is recomputed when the message is sent, and saving the turn
         # checks again that every quoted exchange still exists.
-        earlier = vault.recall_turns(conversation_id, recalling.POLICY.scan_limit)
-    return build_bundle(question, provider, pinned, facts, policy, conversation, earlier=earlier)
+        earlier = vault.recall_turns(conversation_id, recalling.POLICY.scan_limit, policy.max_lineage_depth, refs=False)
+    state = (vault.history_state(conversation, conversation_id, policy.max_lineage_depth)
+             if conversation and provider != "local" else None)
+    bundle = build_bundle(question, provider, pinned, facts, policy, conversation, earlier=earlier, history_state=state)
+    # For the local review only, and read only for what is quoted: the items each quoted exchange holds.
+    quoted = bundle.recall["included"] if bundle.recall else []
+    held = vault.exchange_refs([r["turn_id"] for r in quoted]) if quoted else {}
+    for r in quoted:
+        r["refs"] = held[r["turn_id"]]
+    return bundle
