@@ -205,7 +205,7 @@ def test_local_and_cloud_turns_carry_only_approved_conversation(page, server):
     assert [m["role"] for m in sent] == ["system", "user", "assistant", "user"]
     assert sent[1]["content"] == "How does Lantern store readings?" and sent[2]["content"].startswith("Reply 1 from kimi.")
     assert "Where does Lantern store readings?" not in str(sent)        # the local turn stayed local
-    page.locator(".msg.assistant:not(.local)").last.locator("summary", has_text="Memory used").click()
+    page.locator(".msg.assistant:not(.local)").last.locator(".reply-details > summary").click()
     shot(page, "2-reply-with-memory-used")
 
     page.locator(".msg.assistant:not(.local)").last.locator("button.cite").first.click()
@@ -1621,7 +1621,7 @@ def test_a_conversation_approval_sends_later_messages_without_a_review_until_it_
     say(page, "And how long does the Lantern battery last?", "openai")              # no review card this time
     expect(page.locator(".msg.assistant")).to_have_count(2)
     expect(page.locator(".msg.review")).to_have_count(0)
-    expect(page.locator(".msg.assistant").nth(1)).to_contain_text("sent under this conversation's approval")
+    expect(page.locator(".msg.assistant").nth(1)).to_contain_text("Sent under this conversation's approval")
     expect(page.locator(".msg.assistant").nth(1).locator("details.items summary").last).to_contain_text("Memory used")
     assert len(server["calls"]) == 2
     # Another provider is not covered: its reply would also carry the first provider's replies.
@@ -1669,9 +1669,9 @@ def test_a_new_conversation_shows_and_cites_the_earlier_conversation_it_quotes(p
     expect(card.locator(".context-item.recalled")).to_have_count(1)
     card.get_by_role("button", name="Approve & send").click()
     reply = page.locator(".msg.assistant")
-    expect(reply.locator(".msg-meta")).to_contain_text("quoted 1 earlier exchange")
+    expect(reply.locator(".reply-details > summary")).to_contain_text("quoted 1 earlier exchange")
     assert "EARLIER CONVERSATIONS" in server["calls"][-1]["messages"][-1]["content"]
-    reply.locator("details.items summary").first.click()
+    reply.locator(".reply-details > summary").click()
     reply.get_by_role("button", name="Open conversation").click()
     expect(page.locator("#chat-title")).to_contain_text("Explain the Zephyr turbine gearbox")
 

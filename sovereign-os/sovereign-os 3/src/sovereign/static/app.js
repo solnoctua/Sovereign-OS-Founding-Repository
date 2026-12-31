@@ -487,12 +487,18 @@ function toggleWeb(){
 const pageKey=u=>{try{return new URL(u).href}catch{return null}};
 function pageLink(url,text){const a=el("a","web-link",text);a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.title=url;return a}
 const pageHost=u=>{try{return new URL(u).hostname.replace(/^www\./,"")}catch{return ""}};
+const SOURCES_SHOWN=4;
+function sourceCards(pages,from=1){
+  const list=el("ol","source-cards");list.start=from;
+  for(const p of pages){const li=el("li"),card=pageLink(p.url,"");card.className="source-card";card.append(el("span","source-title",p.title),el("small","",pageHost(p.url)));li.append(card);list.append(li)}
+  return list;
+}
 function sourcesView(web){
   const box=el("div","web-sources");
   if(web.sources.length){
     box.append(el("div","source-label",web.cited===false?"PAGES FOUND (none cited in the reply)":"WEB SOURCES"));
-    const list=el("ol");for(const p of web.sources){const li=el("li");li.append(pageLink(p.url,p.title),el("small","",pageHost(p.url)));list.append(li)}
-    box.append(list);
+    box.append(sourceCards(web.sources.slice(0,SOURCES_SHOWN)));const rest=web.sources.slice(SOURCES_SHOWN);
+    if(rest.length){const more=el("details","items");more.append(el("summary","",`${rest.length} more source${s(rest.length)}`),sourceCards(rest,SOURCES_SHOWN+1));box.append(more)}
   }
   if(web.queries.length){const d=el("details","items");d.append(el("summary","",`Searched the web (${web.queries.length})`));for(const q of web.queries)d.append(el("p","web-query",q));box.append(d)}
   return box;
@@ -645,7 +651,7 @@ function turnView(chat,turn,isLast){
     if(!turn.reply)wrap.append(searching||pendingLine(`Waiting for ${target}…`,"waiting"));
     else{
       const open=openVisualAt(turn.reply);                  // an unfinished visual specification is not shown as raw JSON
-      wrap.append(renderTurn(turn,undefined,open<0?turn.reply:turn.reply.slice(0,open)));
+      wrap.append(renderTurn(turn,arrivingCite,open<0?settleMarkdown(turn.reply):turn.reply.slice(0,open)));
       wrap.append(searching?searching:open>=0?activity("wave","Receiving a visual specification…","visual"):activity("orbit",`Streaming from ${target}`,"streaming"));
     }
     wrap.append(button("Stop generation",()=>stopGeneration(chat,turn),"secondary"));return wrap;
@@ -799,6 +805,36 @@ function itemsDetails(title,items,open){
   for(const x of items)d.append(itemNode(x));
   return d;
 }
+// While a reply arrives its labels already look like citations, so nothing shifts at the end; they open once it is complete.
+const arrivingCite=label=>el("span","cite",label);
+const ICON={copy:["M5.5 5.5h7v7h-7z","M3.5 10.5v-7h7"],redo:["M12.8 8a4.8 4.8 0 1 1-1.5-3.5","M12.8 2.2v2.9H9.9"],remove:["M3 4.5h10","M6 4.5v-1.5h4v1.5","M4.5 4.5l.6 8.5h5.8l.6-8.5"]};
+function withIcon(b,name){
+  const mark=svgEl("svg",{viewBox:"0 0 16 16","aria-hidden":"true",class:"action-icon"});for(const d of ICON[name])mark.append(svgEl("path",{d}));
+  b.replaceChildren(mark,el("span","",b.textContent));return b;
+}
+// Under a reply: what you can do with it and who wrote it, then one line that says what was sent. Everything else
+// (reported model, tokens, the memory and conversations used) is one click away and stays open once opened.
+function replyFooter(chat,turn,isLast,quoted,sentFiles){
+  const foot=el("div","reply-foot"),bar=el("div","msg-meta reply-actions");
+  bar.append(withIcon(button("Copy",e=>copy(turn.reply,e.currentTarget)),"copy"));
+  if(isLast){const target=$("provider").value;bar.append(withIcon(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)),"redo"))}
+  bar.append(withIcon(removeButton(chat,turn),"remove"));
+  bar.append(el("span","reply-model",[providerName(turn.provider),turn.model||"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:""].filter(Boolean).join(" · ")));
+  const used=turn.context?.included.length,earlier=turn.receipt?.conversation?.sent_messages||0;
+  const sent=used===undefined?"":`Sent ${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}${sentFiles.length?` · ${sentFiles.length} file${s(sentFiles.length)}`:""}${turn.web&&!turn.webUsed?.queries.length?" · no web search was needed":""}`;
+  const more=el("details","reply-details");more.open=!!turn.detailsOpen;more.addEventListener("toggle",()=>{turn.detailsOpen=more.open});
+  more.append(el("summary","",sent||"Reply details"));
+  const facts=el("p","reply-facts");
+  if(turn.auto)facts.append(el("span","auto-sent","Sent under this conversation's approval"));
+  facts.append(el("span","",`Reported model: ${turn.reportedModel||"not supplied"}${turn.reportedUpstream?" · upstream: "+turn.reportedUpstream:""}`));
+  if(turn.usage)facts.append(el("span","tokens",`Tokens: ${turn.usage.input_tokens?.toLocaleString("en-US")??"?"} in / ${turn.usage.output_tokens?.toLocaleString("en-US")??"?"} out · cost unavailable`));
+  more.append(facts);
+  const few=list=>list.length>0&&list.length<=3;
+  if(quoted.length)more.append(recallDetails(`Earlier conversations used (${quoted.length})`,quoted,few(quoted)));
+  if(turn.context){more.append(itemsDetails(`Memory used (${turn.context.included.length})`,turn.context.included,few(turn.context.included)));const removed=removedNote(turn.context);if(removed)more.append(removed)}
+  else more.append(el("p","micro","Memory details for this reply were removed from this tab after a Forget."));
+  foot.append(bar,more);return foot;
+}
 function replyView(chat,turn,isLast){
   const wrap=el("div","msg assistant");const labels=new Map((turn.context?.included||[]).map(x=>[x.label,x]));
   const quoted=turn.context?.recall?.included||[],earlierLabels=new Map(quoted.map(r=>[r.label,r]));
@@ -815,20 +851,7 @@ function replyView(chat,turn,isLast){
   cite.link=href=>{const key=pageKey(href);return key&&pages.has(key)?pageLink(href):null};
   wrap.append(renderTurn(turn,cite));
   if(turn.webUsed)wrap.append(sourcesView(turn.webUsed));
-  const used=turn.context?.included.length,earlier=turn.receipt?.conversation?.sent_messages||0;
-  const meta=el("div","msg-meta");
-  meta.append(el("span","",[providerName(turn.provider),turn.model||"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:"",
-    used===undefined?"":`sent ${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}${sentFiles.length?` · ${sentFiles.length} file${s(sentFiles.length)}`:""}${turn.web&&!turn.webUsed?.queries.length?" · no web search was needed":""}`].filter(Boolean).join(" · ")));
-  if(turn.auto)meta.append(el("span","auto-sent","sent under this conversation's approval"));
-  meta.append(el("span","",`Reported model: ${turn.reportedModel||"not supplied"}${turn.reportedUpstream?" · upstream: "+turn.reportedUpstream:""}`));
-  if(turn.usage){meta.append(el("span","tokens",`Tokens: ${turn.usage.input_tokens??"?"} in / ${turn.usage.output_tokens??"?"} out · cost unavailable`))}
-  meta.append(button("Copy",e=>copy(turn.reply,e.currentTarget)));
-  if(isLast){const target=$("provider").value;meta.append(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)))}
-  meta.append(removeButton(chat,turn));
-  wrap.append(meta);
-  if(quoted.length)wrap.append(recallDetails(`Earlier conversations used (${quoted.length})`,quoted,false));
-  if(turn.context){wrap.append(itemsDetails(`Memory used (${turn.context.included.length})`,turn.context.included,false));const removed=removedNote(turn.context);if(removed)wrap.append(removed)}
-  else wrap.append(el("p","micro","Memory details for this reply were removed from this tab after a Forget."));
+  wrap.append(replyFooter(chat,turn,isLast,quoted,sentFiles));
   return wrap;
 }
 const removedNote=ctx=>ctx?.removed?el("p","micro",`${ctx.removed} item${s(ctx.removed)} considered for this message ${ctx.removed===1?"was":"were"} removed from this tab after you forgot or deleted ${ctx.removed===1?"it":"them"}.`):null;
@@ -848,7 +871,7 @@ function localView(chat,turn,isLast){
   meta.append(removeButton(chat,turn));
   wrap.append(meta);return wrap;
 }
-async function copy(text,btn){try{await navigator.clipboard.writeText(text);btn.textContent="Copied"}catch{btn.textContent="Copy failed"}setTimeout(()=>{btn.textContent="Copy"},1500)}
+async function copy(text,btn){const label=btn.querySelector("span")||btn;try{await navigator.clipboard.writeText(text);label.textContent="Copied"}catch{label.textContent="Copy failed"}setTimeout(()=>{label.textContent="Copy"},1500)}
 
 // --- Composer, pins and views ----------------------------------------------------------------------------------
 // Starters are editable user text, not a persistent mode or a hidden system instruction. They use the ordinary
