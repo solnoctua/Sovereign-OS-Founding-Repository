@@ -59,7 +59,7 @@ def address(value) -> str | None:
 _FARES = re.compile(r"https://www\.google\.com/travel/flights\?q=Flights%20to%20([A-Z]{3})%20from%20([A-Z]{3})%20on%20(20\d\d-[01]\d-[0-3]\d)"
                     r"(?:%20through%20(20\d\d-[01]\d-[0-3]\d)|%20one%20way)(?![\w%?&=#/.+-])")
 FARES = "https://www.google.com/travel/flights?q=Flights%20to%20SYD%20from%20TYO%20on%202030-02-03%20one%20way"
-MAX_FARES = 7
+MAX_FARES = 5
 
 
 def fares(reply: str) -> list[dict]:
