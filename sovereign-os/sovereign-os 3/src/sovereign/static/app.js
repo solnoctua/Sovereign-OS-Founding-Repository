@@ -1,6 +1,6 @@
 "use strict";
-// Sovereign browser UI. Conversations (ADR-0008, PROPOSED) live only in this tab's memory: this file uses no
-// browser storage and the server stores no conversation. Every model-bound byte is compiled by the server's
+// Sovereign browser UI. The server saves each finished exchange in the vault (ADR-0014, PROPOSED); this file uses no
+// browser storage. Every model-bound byte is compiled by the server's
 // Context Compiler, and a cloud message is sent only after its exact preview is approved (ADR-0004).
 const $=id=>document.getElementById(id);
 const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers:[],editId:null,
@@ -1042,7 +1042,7 @@ function emptyState(){
   const ideas=el("div","suggestions");
   for(const [label,text] of [["What have I recorded about…","What have I recorded about "],["Stress-test an idea","Stress-test this idea: "],["Brainstorm directions","Brainstorm directions for "]])
     ideas.append(button(label,()=>{$("message").value=text;autosize();$("message").focus()},"suggestion"));
-  box.append(ideas,button("Explore example conversations",showExamples,"text-button"),el("p","micro","Prototype: synthetic or non-sensitive data only. Conversations live only in this tab; reloading clears them."));
+  box.append(ideas,button("Explore example conversations",showExamples,"text-button"),el("p","micro","Prototype: synthetic or non-sensitive data only. Conversations are saved in your vault on this computer until you delete them."));
   return box;
 }
 function userMessage(chat,turn,isLast){
