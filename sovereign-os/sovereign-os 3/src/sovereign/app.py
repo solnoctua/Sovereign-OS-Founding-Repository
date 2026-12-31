@@ -130,7 +130,7 @@ class HistoryMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: Text = Field(min_length=1, max_length=context.CONVERSATION.max_message_chars)
     # A reply names the cloud provider that wrote it; the person's own messages name none (checked by the compiler).
-    provider: Literal["kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription"] | None = None
+    provider: Literal["kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription", "grok-subscription"] | None = None
 
 
 class FileIn(BaseModel):
@@ -221,7 +221,7 @@ class CompileIn(BaseModel):
     # extra="forbid": a client cannot smuggle context, roles, authority or messages into a request.
     model_config = ConfigDict(extra="forbid")
     question: Text = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
-    provider: Literal["local", "kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription"] = "local"
+    provider: Literal["local", "kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription", "grok-subscription"] = "local"
     model: str | None = Field(default=None, min_length=1, max_length=200)
     options: dict = Field(default_factory=dict)
     visuals: bool = False

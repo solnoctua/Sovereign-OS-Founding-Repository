@@ -7,7 +7,7 @@ const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers
   chats:[],activeId:null,query:"",forgotten:new Set(),draftFiles:[],draftWeb:true,
   files:{max_file_bytes:25*1024*1024,max_files:20,max_request_chars:5000000},
   conversation:{max_message_chars:16000,max_request_messages:64,max_question_chars:16000,retrieval_question_chars:2000}};
-const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference","claude-subscription":"Claude · your subscription","chatgpt-subscription":"ChatGPT · your subscription"};
+const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference","claude-subscription":"Claude · your subscription","chatgpt-subscription":"ChatGPT · your subscription","grok-subscription":"Grok · your subscription"};
 const providerName=id=>PROVIDER_NAME[id]||id;
 const onThisComputer=id=>!!state.providers.find(p=>p.id===id)?.local_inference;   // a model running here (ADR-0028)
 const s=n=>n===1?"":"s";
@@ -53,10 +53,12 @@ function sync(chat,path,options){
 // Usage, laid out as Claude's and ChatGPT's own usage pages show it: one row per limit with a bar, the share used and
 // when it resets. A bar is drawn only from a figure the vendor's own software reported. What Sovereign itself sent
 // is a separate line under it and is never drawn as a share of a plan.
-const USAGE_ROWS={"claude-subscription":["five_hour","seven_day"],"chatgpt-subscription":["five_hour","seven_day"]};
+const USAGE_ROWS={"claude-subscription":["five_hour","seven_day"],"chatgpt-subscription":["five_hour","seven_day"],"grok-subscription":["plan"]};
 const USAGE_WINDOW={five_hour:"Current session",seven_day:"Weekly · all models",seven_day_opus:"Weekly · Opus",seven_day_sonnet:"Weekly · Sonnet",overage:"Extra usage"};
-const CHATGPT_WINDOW={five_hour:"5-hour limit",seven_day:"Weekly limit"};
-const USAGE_NAME={"claude-subscription":"Claude","chatgpt-subscription":"ChatGPT"};
+const CHATGPT_WINDOW={plan:"Plan limit",five_hour:"5-hour limit",seven_day:"Weekly limit"};
+const USAGE_NAME={"claude-subscription":"Claude","chatgpt-subscription":"ChatGPT","grok-subscription":"Grok"};
+const NO_FIGURE={runtime:["Not reported yet","Claude reports this when it changes."],not_offered:["Not shared","OpenAI does not give apps this figure."],
+  not_read:["Not read","VELA does not read your Grok plan. Its usage page has the figure."]};
 const compact=n=>n>=1e6?`${(n/1e6).toFixed(1)}M`:n>=1e3?`${(n/1e3).toFixed(1)}k`:String(n);
 const clock=iso=>{const d=new Date(iso);return Number.isNaN(d.getTime())?"":d.toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"})};
 function resetsIn(iso,now=Date.now()){
@@ -86,8 +88,7 @@ function usageAccount(a){
       const r=said.get(w),label=(a.vendor_figure==="runtime"?USAGE_WINDOW:CHATGPT_WINDOW)[w]||USAGE_WINDOW[w]||w;
       if(r&&typeof r.utilization==="number")box.append(usageRow(label,`${Math.round(r.utilization*100)}% used`,[resetsIn(r.resets_at),`reported ${ago(r.at)}`].filter(Boolean).join(" · "),r.utilization,r.status!=="allowed"));
       else if(r)box.append(usageRow(label,r.status==="rejected"?"Limit reached":r.status==="allowed_warning"?"Close to limit":"Within limit",[resetsIn(r.resets_at),`reported ${ago(r.at)}`].filter(Boolean).join(" · "),null,false));
-      else box.append(usageRow(label,a.vendor_figure==="runtime"?"Not reported yet":"Not shared",
-        a.vendor_figure==="runtime"?"Claude reports this when it changes.":"OpenAI does not give apps this figure.",null,false));
+      else box.append(usageRow(label,...NO_FIGURE[a.vendor_figure]||NO_FIGURE.not_offered,null,false));
     }
     if(a.limit_reached_at)box.append(el("small","usage-limit",`A request was refused for a usage limit ${ago(a.limit_reached_at)}. No reset time was given.`));
   }

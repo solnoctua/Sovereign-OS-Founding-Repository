@@ -16,6 +16,7 @@ import time
 from datetime import date
 from . import registry
 from . import chatgpt
+from . import grok
 from . import local
 from . import subscription
 from . import web as websearch
@@ -73,8 +74,14 @@ LOCAL_READ_TIMEOUT_SECONDS = 600   # loading the weights and reading a long prom
 MAX_LOCAL_STREAM_BYTES = 32 * 1024 * 1024
 MAX_LOCAL_EVENTS = 100_000         # one line per token, reasoning included; the byte bound applies as well
 LOCAL_REFRESH_SECONDS = 15
-RUNTIME_CREDENTIALS = tuple(subscription.BLANKED)     # what the Claude runtime would read besides its own flag
-SUBSCRIPTIONS = frozenset({"claude-subscription", "chatgpt-subscription"})
+# What a vendor's runtime would read from the environment besides its own flag: removed in local-only mode.
+RUNTIME_CREDENTIALS = ("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "XAI_API_KEY")
+# ADR-0030 (PROPOSED): Grok through the person's own plan, in xAI's own program. A flag, not a key, as for Claude.
+PROVIDERS["grok-subscription"] = {"name": "Grok (your subscription)", "api_key": "SOVEREIGN_GROK_SUBSCRIPTION",
+    "model": "GROK_SUBSCRIPTION_MODEL", "models": "GROK_SUBSCRIPTION_MODELS", "transport": grok.TRANSPORT,
+    "endpoint": grok.ENDPOINT, "defaults": ("grok-4.7", "grok-4.6", "grok-4.5")}
+RUNTIMES = {subscription.TRANSPORT: subscription, grok.TRANSPORT: grok}      # vendor programs run on this computer
+SUBSCRIPTIONS = frozenset({"claude-subscription", "chatgpt-subscription", "grok-subscription"})
 FLAG_ENABLED = frozenset({"ollama"}) | SUBSCRIPTIONS              # enabled with "1"; there is no API key to hold
 CATALOG_URLS={"openai":"https://api.openai.com/v1/models", "anthropic":"https://api.anthropic.com/v1/models", "kimi":"https://api.moonshot.ai/v1/models", "openrouter":"https://openrouter.ai/api/v1/models", "ollama":OLLAMA+"/api/tags"}
 CATALOGS={}
@@ -328,6 +335,8 @@ def _configuration(provider: str):
         raise ValueError("Cloud Ollama models are excluded from local inference")
     if provider=="ollama" and any(m.lower().endswith(":local") for m in models):
         raise ValueError("Name a local model without the :local ending; Sovereign adds it")
+    if provider == "grok-subscription" and any(not grok.MODEL.fullmatch(m) for m in models):
+        raise ValueError("Only xAI's own grok- models can use the Grok plan route")
     return config, default or None, models
 
 
@@ -393,6 +402,8 @@ def available() -> list[dict]:
             error = "Not signed in with ChatGPT. Run: python -m sovereign.chatgpt login"
         if provider == "ollama" and local.active() and cached(provider).get("cloud_disabled") is False:
             error = MESSAGES["local_cloud_on"]
+        if provider == "grok-subscription" and has_key and not error:
+            error = grok.problem()
         ready = bool(has_key and models and not error)
         options.append({"id": provider, "name": config["name"], "cloud": True, "ready": ready,
                         "configured": ready, "verified": False, "default_model": default,
@@ -431,8 +442,11 @@ def payload(profile: dict, messages: list[dict]) -> dict:
     if profile.get("research"):
         messages=[dict(m) for m in messages]
         messages[0]={**messages[0],"content":messages[0]["content"]+f"\n\nToday is {profile['today']}. "+researching.LEAD}
-    if profile["transport"] == subscription.TRANSPORT:
-        return subscription.payload(profile, messages)
+    if profile["transport"] in RUNTIMES:
+        body = subscription.payload(profile, messages)
+        if not isinstance(body["prompt"], str) and profile["transport"] == grok.TRANSPORT:
+            raise ValueError("This connection does not accept pictures.")
+        return grok.payload(profile, body) if profile["transport"] == grok.TRANSPORT else body
     settings=profile.get("options",{})
     if profile["transport"] == CHATGPT_TRANSPORT:
         # OpenAI's plan-usage rules: `store: false` and `stream: true` always; instructions instead of a system
@@ -877,12 +891,12 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
         raise ProviderError("configuration_changed") from None
     if _undated(current) != _undated(profile):          # an approved reply that is still running at midnight goes on
         raise ProviderError("configuration_changed")
-    if profile["transport"] == subscription.TRANSPORT:
+    if profile["transport"] in RUNTIMES:
         if os.getenv(PROVIDERS[provider]["api_key"]) != "1" or not profile["model"]:
             raise ProviderError("configuration")
         try:
             async with asyncio.timeout(profile["timeout_seconds"]):
-                async for event in subscription.execute(profile, payload(profile, messages), ProviderError, _delta):
+                async for event in RUNTIMES[profile["transport"]].execute(profile, payload(profile, messages), ProviderError, _delta):
                     yield event if event["type"] in ("delta", "tool") else {
                         **event, "provider": provider, "model": profile["model"], "request_id": None,
                         "configuration": profile.get("options", {}), "transport": profile["transport"]}

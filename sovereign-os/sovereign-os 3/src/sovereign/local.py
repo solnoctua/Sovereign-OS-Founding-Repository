@@ -27,7 +27,7 @@ _SYSTEM = ("/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/", "/System/")
 _LOOKUPS = frozenset({"socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo"})
 _SENDS = frozenset({"socket.connect", "socket.sendto", "socket.sendmsg"})
 _CHILDREN = frozenset({"subprocess.Popen", "os.posix_spawn", "os.exec"})
-_READER_TASKS = frozenset({"read", "pages", "picture"})
+_READER_TASKS = frozenset({"read", "draw"})
 _active = False
 
 

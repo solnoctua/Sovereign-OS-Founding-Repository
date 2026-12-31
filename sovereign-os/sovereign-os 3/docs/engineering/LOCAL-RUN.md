@@ -92,6 +92,8 @@ Restart now collects and validates every selected credential **before** stopping
 
 Create API credentials and arrange API billing directly with [OpenAI](https://platform.openai.com/api-keys), [Anthropic](https://console.anthropic.com/) and [Moonshot/Kimi](https://platform.moonshot.ai/). ChatGPT/Claude subscriptions are not by themselves authorization for API use. Provider configuration and readiness are distinct from an authorized, successful live connection test. Use a defined budget and synthetic input for any live test. See the provider integration guide for model-specific limits and the exact disclosure workflow.
 
+To use a Grok plan instead of an API key ([ADR-0030](../adr/0030-grok-subscription-route.md)): install xAI's program (`npm install -g @xai-official/grok`), run `grok login`, type `/privacy` inside `grok` to opt out of training, then start Sovereign with `SOVEREIGN_GROK_SUBSCRIPTION=1 python -m sovereign` (the lifecycle command above does not pass this setting). Test data only while the Security Gate is not passed.
+
 ## Failure and recovery
 
 - **Missing credentials/model:** the application shows the provider as unconfigured; local evidence retrieval remains available. Local evidence is not a generative model. No silent provider fallback occurs.
