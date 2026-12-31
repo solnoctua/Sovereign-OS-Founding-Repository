@@ -3,8 +3,8 @@
   "date": "2026-12-31",
   "subject": "ADR-0032 phone access",
   "base_commit": "c7dcbdf3560328e28a518db88b3820ac657fe9ca",
-  "head_commit": "918d9c6375cd8da7b03e0a0d23bd582a1314f917",
-  "scope": "Diff base...head: access, phone, app, replies, store, tailnet, service, __main__, static/access.js, static/app.js, new tests and documents. Probed with synthetic data on Linux: TestClient, a real uvicorn server, Chromium with a virtual passkey and the test HTTPS forwarder, a stand-in Tailscale. Nine of ten mutations of the checks were caught by the new tests. Not covered: real Tailscale, launchd, macOS, Safari, a real iPhone; the full suite was not rerun. The reviewer shares the builder's model family, so this is not the different-model review SECURITY-GATE asks for. RECHECK of ac2a05d (diff 75e4c92..ac2a05d read in full): F-1 to F-5 no longer reproduce and are set to fixed; F-6 to F-10 are new, all from that commit. 75 tests in test_replies, test_phone_setup, test_phone_access, adversarial/test_access and the 7 in browser/test_phone_ui passed. Line numbers in F-1 to F-5 refer to 75e4c92, those in F-6 to F-10 to ac2a05d. RECHECK of a73526b (diff ac2a05d..a73526b read in full): F-6 to F-10 fixed; F-11 (P3, advisory) is new, with line numbers of a73526b. Passed: test_replies, test_phone_setup and browser/test_phone_ui (36), browser/test_operational_ui and test_chat_ui (104). PASS covers this reviewer's scope only: real Tailscale, macOS, Safari and an iPhone are unverified, and the different-model review asked for by SECURITY-GATE is outstanding. RECHECK of 918d9c6 (diff a73526b..918d9c6 read in full): F-11 fixed, nothing new; browser/test_phone_ui passed (9).",
+  "head_commit": "4708547dc08340389751d19e9387617340701be8",
+  "scope": "Diff base...head: access, phone, app, replies, store, tailnet, service, __main__, static/access.js, static/app.js, new tests and documents. Probed with synthetic data on Linux: TestClient, a real uvicorn server, Chromium with a virtual passkey and the test HTTPS forwarder, a stand-in Tailscale. Nine of ten mutations of the checks were caught by the new tests. Not covered: real Tailscale, launchd, macOS, Safari, a real iPhone; the full suite was not rerun. The reviewer shares the builder's model family, so this is not the different-model review SECURITY-GATE asks for. RECHECK of ac2a05d (diff 75e4c92..ac2a05d read in full): F-1 to F-5 no longer reproduce and are set to fixed; F-6 to F-10 are new, all from that commit. 75 tests in test_replies, test_phone_setup, test_phone_access, adversarial/test_access and the 7 in browser/test_phone_ui passed. Line numbers in F-1 to F-5 refer to 75e4c92, those in F-6 to F-10 to ac2a05d. RECHECK of a73526b (diff ac2a05d..a73526b read in full): F-6 to F-10 fixed; F-11 (P3, advisory) is new, with line numbers of a73526b. Passed: test_replies, test_phone_setup and browser/test_phone_ui (36), browser/test_operational_ui and test_chat_ui (104). PASS covers this reviewer's scope only: real Tailscale, macOS, Safari and an iPhone are unverified, and the different-model review asked for by SECURITY-GATE is outstanding. RECHECK of 918d9c6 (diff a73526b..918d9c6 read in full): F-11 fixed, nothing new; browser/test_phone_ui passed (9). REVIEW of 918d9c6..4e4a601: without_forgotten and the replayed start event, the launch agent settings, the Home Screen app and its picture policy, and the merge of 9049477 only where it meets replies that outlive the page. F-12 to F-14 are new and come from that meeting; their line numbers are of 4e4a601. Passed: browser/test_phone_ui, test_replies, test_phone_setup, test_phone_access and test_forget_what_is_necessary (121). Not run: the full suite and the other browser tests. The merged change itself was not reviewed as a whole. RECHECK of 99882b8 (diff 4e4a601..99882b8 read in full): F-12 to F-14 fixed; F-15 (P3, advisory) is new, with line numbers of 99882b8. The two changed test expectations were judged and are justified. Passed: test_forget_what_is_necessary, test_replies, test_saved_conversations, the changed test in browser/test_chat_ui and browser/test_phone_ui (97), and 43 more of browser/test_chat_ui about Forget, tabs and titles. PASS has the limits stated above. RECHECK of 4708547 (diff 99882b8..4708547 read in full), F-15 only, at vault level: fixed, no new finding. test_forget_what_is_necessary passed (57).",
   "verdict": "PASS",
   "findings": [
     {
@@ -31,7 +31,7 @@
           "commit": "ac2a05d"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
     },
     {
       "id": "F-2",
@@ -55,7 +55,7 @@
           "commit": "ac2a05d"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
     },
     {
       "id": "F-3",
@@ -79,7 +79,7 @@
           "commit": "ac2a05d"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
     },
     {
       "id": "F-4",
@@ -102,7 +102,7 @@
           "commit": "ac2a05d"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
     },
     {
       "id": "F-5",
@@ -125,7 +125,7 @@
           "commit": "ac2a05d"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
     },
     {
       "id": "F-6",
@@ -149,7 +149,7 @@
           "commit": "a73526b"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
     },
     {
       "id": "F-7",
@@ -172,7 +172,7 @@
           "commit": "a73526b"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
     },
     {
       "id": "F-8",
@@ -195,7 +195,7 @@
           "commit": "a73526b"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
     },
     {
       "id": "F-9",
@@ -217,7 +217,7 @@
           "commit": "a73526b"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
     },
     {
       "id": "F-10",
@@ -240,7 +240,7 @@
           "commit": "a73526b"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
     },
     {
       "id": "F-11",
@@ -263,7 +263,102 @@
           "commit": "918d9c6"
         }
       ],
-      "independent_disposition": "pending"
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-12",
+      "severity": "P2",
+      "title": "Reading a conversation again undoes what the person did meanwhile: a new message vanishes, a removed one returns",
+      "summary": "reloadChat() empties the conversation, waits for the vault, then replaces chat.turns with the saved turns and the message it noted at the start. The composer stays usable during the wait. A message sent meanwhile is dropped without a word, and its text is no longer in the box. A pending message removed meanwhile is put back and prepared again for approval; this also happens to a regeneration that Remove was checking (settle/mayDrop), so it is F-11 by another way, though nothing is sent without a new approval. The function came with the merge, but adopt() and rejoin() now reach it through finish(), and the wait is as long as the phone's connection is slow.",
+      "evidence": [
+        "src/sovereign/static/app.js:197-219 reloadChat(), above all :217 chat.turns=keep?[...turns,keep]:turns",
+        "src/sovereign/static/app.js:238 and :753 prepare the message again when it is back in chat.turns; :399 finish() reloads a stale conversation",
+        "Suggested: when the answer arrives, keep the turns added since the call began, and keep `keep` only if chat.turns still holds it",
+        "Recheck 99882b8, Chromium: all three reproductions, and a message sent after a stale reply finished, now keep what the person added and leave out what was removed. Also held: a message approved during the wait (one provider call, shown and saved) and a second reload during the first."
+      ],
+      "reproduction": "Chromium, the reload's read of the conversation held back by script. (a) Saved exchange; vaultChangedElsewhere(); type and send 'typed meanwhile': status 'review'; release the read: only the saved exchange is left and the box is empty. The same after a reply that finished while the conversation was marked stale. (b) Message in review; vaultChangedElsewhere(); cancel(): gone; release: back in 'review'. (c) Stopped regeneration; cancel() and vaultChangedElsewhere() in one tick: gone; release: back in 'review', provider calls unchanged at 2.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Turns added during the read stay and are prepared again; removed ones do not return. The new test failed before the fix.",
+          "commit": "99882b8"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-13",
+      "severity": "P2",
+      "title": "A running reply that repeats a forgotten item is saved when it rests only on exchanges that Forget kept",
+      "summary": "Forget now keeps exchanges that rest on a removed one without repeating the item, and deletes those that repeat it. A reply still being written is not saved yet, so it is not compared. Its save is refused only if something it was written from is gone or its own conversation was cleared. If it rests on a kept exchange in another conversation, neither holds: it is listed, joined and saved although the same reply, saved a moment earlier, would have been deleted. Under the former full reach the kept exchange went, and the save was refused. It is narrow: the repeated text must come from the person's message or the model, because an item the compiler supplied is checked by itself.",
+      "evidence": [
+        "src/sovereign/store.py:1714-1725 _fallen() has no trace of a Forget that kept what the reply rests on",
+        "src/sovereign/store.py:1345-1375 _forget_exchanges() raises `cleared` only in conversations that lost an exchange",
+        "Suggested: also change the revision of conversations that hold a kept exchange, so a reply running there is refused, or compare a running reply when it is saved",
+        "Recheck 99882b8: the same vault sequence now gives reply_stands() False and record_turn() 'forgotten'. A request that begins while the Forget is being written is F-15."
+      ],
+      "reproduction": "Vault level, synthetic: record 'The quokka weighs 4417 grams'; a1 in conversation a used it; b1 in b quotes a1 and does not repeat it; b2 in b rests on b1 and repeats the record. With b2 saved first, delete() removes a1 and b2. With b2 recorded after delete(), with the revision read before it, as a running reply does: reply_stands() is True, record_turn() stores it and the text is in the vault. Not driven through a live provider stream.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "A reply written from an exchange that a Forget has kept since is refused. Tested, and the expectation of one existing browser test changed with it.",
+          "commit": "99882b8"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-14",
+      "severity": "P3",
+      "title": "A change in another tab drops a typed message whose sending failed",
+      "summary": "vaultChangedElsewhere() keeps only a pending message. One that failed ('Could not prepare this message', usual on a phone without a connection) or was stopped has status 'error' or 'interrupted'. It is removed with its text, without a notice. For a Stop that was not heard, the warning that the reply may still be saved goes with it.",
+      "evidence": [
+        "src/sovereign/static/app.js:231-239 keeps pendingTurn(chat) only",
+        "src/sovereign/static/app.js:197-219 with lost=0 no notice stays",
+        "Recheck 99882b8, Chromium: the failed message stays. A stopped one stays too with its warning, and Try again shows the saved reply without a second provider call."
+      ],
+      "reproduction": "Chromium: one saved exchange; abort /api/context/compile; send 'typed while offline': status 'error', text shown; vaultChangedElsewhere(). Observed: only the saved exchange remains, the box is empty, no notice. The stopped case was read, not run.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Failed and stopped messages stay, without automatic retry. The new test failed before the fix.",
+          "commit": "99882b8"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-15",
+      "severity": "P3",
+      "title": "A reply requested while a Forget is being written escapes the check added for F-13",
+      "summary": "The counter is raised inside the Forget's transaction, before it is committed. A request that begins between that moment and the commit still reads the vault as it was, but already gets the new number, so its reply does not count as older than the Forget. If it rests on a kept exchange and repeats the item, it is saved. The window is part of one Forget: short in a small vault, up to seconds in a very large one by the measurement in ADR-0015. The same narrow conditions as in F-13 apply.",
+      "evidence": [
+        "src/sovereign/store.py:1358-1361 the number is raised and given to the kept exchanges before the commit",
+        "src/sovereign/store.py conversation_revision() reads the last committed state and the current number",
+        "Suggested: mark the kept exchanges with the next number before the commit, and raise the counter only after it",
+        "Recheck 4708547: a request made during the Forget gets the old number, so reply_stands() is False and the save is 'forgotten'; one made after it stands. Three threads forgetting 12 items, one writing and three requesting: none of 28 sampled requests that still saw the item stood afterwards, and new requests did. After a Forget that rolled back, requests resting on what it would have kept are refused until the next write commits: it errs towards refusing and ends by itself, so it is not a finding."
+      ],
+      "reproduction": "Vault level, the vault of F-13: during delete(), at the call of _remove_turns, another thread reads conversation_revision('b'); it gets '0:0@1' while the record and a1 are still visible to it. After delete() returns: reply_stands() True, record_turn() stores 'The quokka weighs 4417 grams'.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The counter is raised after the commit and read before the vault.",
+          "commit": "4708547"
+        }
+      ],
+      "independent_disposition": "accepted"
     }
   ]
 }
