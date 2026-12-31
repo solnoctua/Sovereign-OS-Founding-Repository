@@ -104,7 +104,7 @@ async function loadConversations(){
     archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)}));
 }
 async function openChat(chat){
-  if(!chat.loaded){
+  if(!chat.loaded&&!pendingTurn(chat)){
     try{
       const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
       chat.turns=data.turns.map(storedTurn);chat.customTitle=data.custom_title;
@@ -199,8 +199,8 @@ const usesForgotten=turn=>(turn.used||[]).some(k=>state.forgotten.has(k));
 const listsForgotten=turn=>(turn.listed||[]).some(k=>state.forgotten.has(k));
 const REASONS={forget:"the first of them used memory you have since forgotten",
   claim:"the first of them used a claim you have since deleted",
-  restore:"a trusted restore can change your vault, and this tab cannot tell which messages depended on what it changed",
-  unknown:"a deletion or restore may have changed your vault, and this tab could not confirm whether it did"};
+  restore:"a trusted restore can change your vault, and this tab cannot tell which messages depended on what it changed. Open the conversation again to see what is saved",
+  unknown:"a deletion or restore may have changed your vault, and this tab could not confirm whether it did. Open the conversation again to see what is saved"};
 // Conservative suffix invalidation (ADR-0008 §6): Sovereign cannot trace every way later text repeats earlier text,
 // so it clears the first affected turn and every turn after it: your messages, replies, previews and pending
 // requests. Earlier turns stay. One content-free notice takes their place.
@@ -209,7 +209,11 @@ function invalidateFrom(chat,index,reason){
   for(const t of removed)retire(t);
   const count=removed.reduce((n,t)=>n+(t.status==="cleared"?t.count:1),0);
   // A manual title can repeat any cleared message, and the tab cannot trace that, so clearing goes with it (F-6).
-  if(chat.customTitle){chat.customTitle=null;saveTitle(chat)}
+  // After a restore, or when the outcome is unknown, the vault decides what is still saved: this tab only stops showing
+  // the title and the messages, and opening the conversation again reads the vault (ADR-0020).
+  const vaultDecides=reason==="restore"||reason==="unknown";
+  if(chat.customTitle){chat.customTitle=null;if(!vaultDecides)saveTitle(chat)}
+  if(vaultDecides&&chat.saved)chat.loaded=false;
   chat.turns=[...chat.turns.slice(0,index),{id:uid(),status:"cleared",count,reason,seq:0}];
 }
 // A turn keeps for display only what is still in the vault: forgotten items are removed from its context and preview,
@@ -423,6 +427,17 @@ function clearAllConversations(reason){
   SovereignModels.clearTransient();
   for(const chat of state.chats)if(chat.turns.some(t=>t.status!=="cleared"))invalidateFrom(chat,0,reason);
   drawChat();drawChatList();
+}
+// After a restore (ADR-0020): conversations it brought back join the list, and titles are the vault's.
+async function mergeSavedConversations(){
+  const data=await api("/api/conversations");
+  for(const c of data.conversations){
+    const saved={saved:true,customTitle:c.custom_title,archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)};
+    const chat=state.chats.find(x=>x.id===c.id);
+    if(chat)Object.assign(chat,saved);else state.chats.push({id:c.id,turns:[],loaded:false,...saved});
+  }
+  state.chats.sort((a,b)=>(b.updated||0)-(a.updated||0));
+  drawChatList();drawChat();
 }
 function invalidateReviews(notice){
   for(const chat of state.chats)for(const turn of chat.turns)
@@ -1096,20 +1111,24 @@ async function init(){
  $("reval-confirm").addEventListener("click",confirmRevalidation);
  $("reval-reconstruct").addEventListener("click",()=>{const c=state.reval;$("reval-dialog").close();claimAction(c,"correct")});
  $("export").addEventListener("click",()=>{window.location.href="/api/export"});
+ const restoredChats=r=>` Restored ${r.conversations_restored} conversation${s(r.conversations_restored)} (${r.conversation_turns_restored} exchange${s(r.conversation_turns_restored)}).`
+  +(r.conversations_skipped_existing?` Conversations already saved here and left as they are: ${r.conversations_skipped_existing}.`:"")
+  +(r.conversation_turns_withheld?` Exchanges in the backup left out because they followed from something forgotten or not restored: ${r.conversation_turns_withheld}.`:"")
+  +(r.conversation_turns_cleared?` Exchanges saved here and removed because they followed from something the backup says was forgotten: ${r.conversation_turns_cleared}.`:"");
  const loadFile=async(trusted)=>{const file=$("import-file").files[0];if(!file){alert("Choose an export file first.");return}
   let payload,r;
   try{payload=JSON.parse(await file.text())}catch(e){setStatus(e.message,true);return}
-  if(trusted&&!confirm("Trusted restore: only for your own Sovereign backup. It restores prior approvals and applies its deletions to this vault. Every conversation in this tab is cleared. Continue?"))return;
+  if(trusted&&!confirm("Trusted restore: only for your own Sovereign backup. It restores prior approvals and applies its deletions to this vault. It also brings back the saved conversations in the backup; conversations already saved here are kept, except messages that used something the backup says was forgotten. Open conversations are closed. Continue?"))return;
   try{r=trusted?await vaultChange("/api/restore",{method:"POST",body:JSON.stringify({confirm_trusted_restore:true,backup:payload})},()=>clearAllConversations("unknown"))
                :await api("/api/import",{method:"POST",body:JSON.stringify(payload)})}
-  catch(e){setStatus(e.unknown?`The restore's outcome is unknown (${e.message}): your vault may have changed, so every conversation in this tab was cleared.`:e.message,true);return}
+  catch(e){setStatus(e.unknown?`The restore's outcome is unknown (${e.message}): your vault may have changed, so every conversation open in this tab was closed. Reload the page to see what is saved.`:e.message,true);return}
   // A committed restore is a vault-state boundary (F-4): it can change canonical state in ways this tab cannot trace,
   // so every conversation is cleared now, synchronously, before the refresh or any other request can fail or wait.
   if(trusted)clearAllConversations("restore");
   invalidateReviews("Your vault changed since this preview. Review the updated context before sending.");
   const skipped=r.records_skipped?` ${r.records_skipped} records were skipped because they would replace, resurrect or re-support existing evidence.`:"";
-  const done=(trusted?`Restored ${r.imported} records and ${r.claims_restored} claims (${r.approved_claims_restored} approved). Every saved conversation was cleared.`:`Imported ${r.imported} records; ${r.claims_imported_as_proposed} claims arrived as unverified proposals.`)+skipped;
-  try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
+  const done=(trusted?`Restored ${r.imported} records and ${r.claims_restored} claims (${r.approved_claims_restored} approved).${restoredChats(r)}`:`Imported ${r.imported} records; ${r.claims_imported_as_proposed} claims arrived as unverified proposals.${Array.isArray(payload.conversations)&&payload.conversations.length?" Conversations in the file were ignored; only Restore backup brings them back.":""}`)+skipped;
+  try{await refresh();if(trusted)await mergeSavedConversations()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
   setStatus(done)};
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));
  try{await loadConversations()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}

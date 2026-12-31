@@ -238,11 +238,13 @@ def test_trusted_restore_preserves_state_and_history(client,tmp_path):
     a,b,made=lifecycle_fixture(client)
     before=claims(client)
     snapshot=client.get("/api/export").json()
-    assert snapshot["schema"]=="sovereign.v0.records.3" and len(snapshot["claims"])==6
+    assert snapshot["schema"]=="sovereign.v0.records.4" and len(snapshot["claims"])==6
     second=TestClient(create_app(str(tmp_path / "new.db")))
     assert restore(second,snapshot)=={"imported":2,"records_skipped":0,"claims_restored":6,"approved_claims_restored":1,
                                       "claims_skipped_existing":0,"claims_skipped_conflict":0,"claims_forgotten":0,
-                                      "conversations_cleared":0}
+                                      "conversations_restored":0,"conversation_turns_restored":0,
+                                      "conversations_skipped_existing":0,"conversation_turns_withheld":0,
+                                      "conversation_turns_cleared":0}
     assert claims(second)==before
     assert restore(second,snapshot)["claims_skipped_existing"]==6
     assert claims(second)==before

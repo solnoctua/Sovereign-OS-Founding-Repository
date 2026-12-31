@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 from typing import Iterator, Mapping
 from uuid import UUID, uuid4, uuid5
@@ -37,12 +38,15 @@ SCHEMA_VERSION = 6
 # rowid the only uniqueness constraint left is each table's primary key, which the BEFORE triggers guard.
 # claim_events keeps INTEGER PRIMARY KEY AUTOINCREMENT: its rowid *is* `seq`, guarded by claim_events_no_replace.
 ROWID_FREE_TABLES = ("records", "tombstones", "claims", "claim_sources", "claim_tombstones")
-EXPORT_SCHEMAS = ("sovereign.v0.records.1", "sovereign.v0.records.2", "sovereign.v0.records.3")
+EXPORT_SCHEMAS = ("sovereign.v0.records.1", "sovereign.v0.records.2", "sovereign.v0.records.3", "sovereign.v0.records.4")
 # Version 3 of the backup format adds each claim's evidence-set commitment (`evidence_set`, null when the claim has
 # none). Backups in versions 1 and 2 predate commitments, so every claim they carry restores as `unconfirmed`.
-EXPORT_SCHEMA = "sovereign.v0.records.3"
-# One explicit size policy shared by export, import and restore: anything export produces is restorable.
-MAX_BACKUP_BYTES = 128 * 1024 * 1024
+# Version 4 = version 3 plus saved conversations (ADR-0020, PROPOSED). Version 3 is still written on request, for a
+# backup without conversations.
+MEMORY_EXPORT_SCHEMA, EXPORT_SCHEMA = EXPORT_SCHEMAS[2:]
+# One explicit size policy shared by export, import and restore: anything export produces is restorable. 384 MiB is
+# more than a year of heavy daily use, and a browser can still hold the file as one string (ADR-0020).
+MAX_BACKUP_BYTES = 384 * 1024 * 1024
 MAX_ID, MAX_CONTENT, MAX_SOURCE = 200, 10000, 200
 MAX_PAGE = 200   # claims per listing page (pages are complete via the cursor, not capped)
 # Ordinary import gives claims deterministic ids in this namespace, so a file can never occupy
@@ -332,8 +336,8 @@ SCHEMA5_ADDITIONS = f"""
 
 
 # Saved conversations (ADR-0014). Transcript content, never memory or authority (ADR-0015, PROPOSED, lets another
-# conversation quote an exchange as labelled earlier discussion, nothing more), and never part of
-# a backup. `conversation_turn_refs` names the vault items a turn's reply was compiled with (`included` only). The
+# conversation quote an exchange as labelled earlier discussion, nothing more). Backup format 4 carries them
+# (ADR-0020, PROPOSED). `conversation_turn_refs` names the vault items a turn's reply was compiled with (`included` only). The
 # triggers make every tombstone, from Forget, claim deletion or a trusted restore, remove in the same transaction the
 # earliest turn of each conversation that used the forgotten item and every later turn (ADR-0008 §6.2's suffix rule),
 # clear that conversation's manual title and count what was cleared, so nothing derived from it survives Forget.
@@ -524,6 +528,153 @@ def _lineage_order(items: list[dict], final_status) -> list[dict]:
     if len(ordered) != len(items):
         raise ValueError("Cyclic supersession in import.")
     return ordered
+
+
+# --- Conversations in a backup (ADR-0020, PROPOSED) ------------------------------------------------------------
+
+CONVERSATION_COLUMNS = ("id", "custom_title", "cleared", "created_at", "updated_at", "archived_at")
+TURN_COLUMNS = ("id", "seq", "kind", "message", "reply", "provider", "model", "reported_model", "usage", "items", "created_at")
+_CONVERSATION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")   # what the API accepts: any other id could not be opened or deleted
+_ITEM_KEYS = {"id", "type", "role", "label", "pinned"}
+
+
+def _storable(value, low: int, high: int) -> bool:
+    """Text a conversation column holds. Transcripts may contain a NUL (a model can write one), so both lengths must
+    fit: Python's, and SQLite's `length()`, which stops at the NUL and is what the column's CHECK measures."""
+    if not isinstance(value, str) or len(value) > high or len(value.split("\x00", 1)[0]) < low:
+        return False
+    try:
+        value.encode("utf-8")   # an unpaired surrogate cannot be stored
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _stored_json(text: str):
+    """JSON text as stored, or ValueError for anything the interface could not send back to the browser."""
+    try:
+        value = json.loads(text)
+        json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return value
+    except (ValueError, RecursionError):
+        raise ValueError("Invalid conversation in backup.") from None
+
+
+def _parse_conversations(payload: dict) -> list[dict]:
+    """Validate a format 4 backup's conversations as strictly as storage and the interface need; `[]` for formats 1-3.
+
+    Call after `Vault._parse` accepted the payload. Unlike an unknown key in a record, one here is refused: only
+    Sovereign writes this section. A reference must name an item the backup holds, or one it says was forgotten.
+    """
+    if payload["schema"] != EXPORT_SCHEMA:
+        return []
+    refused = ValueError("Invalid conversation in backup.")   # never quotes the text
+    conversations = payload.get("conversations")
+    if not isinstance(conversations, list):
+        raise refused
+    known = {("record", r["id"]) for r in payload["records"] + payload["tombstones"]}
+    known |= {("claim", c["id"]) for c in payload.get("claims", []) + payload.get("claim_tombstones", [])}
+    counter = lambda v, low: type(v) is int and low <= v < 2**53   # noqa: E731
+    optional = lambda v, low, high: v is None or _storable(v, low, high)   # noqa: E731
+    seen_conversations, seen_turns = set(), set()
+    parsed = []
+    for conv in conversations:
+        if (not isinstance(conv, dict) or set(conv) != {*CONVERSATION_COLUMNS, "turns"}
+                or not isinstance(conv["id"], str) or not _CONVERSATION_ID.fullmatch(conv["id"])
+                or conv["id"] in seen_conversations or not optional(conv["custom_title"], 1, MAX_TITLE)
+                or not counter(conv["cleared"], 0)
+                or not all(_storable(conv[k], 1, 64) for k in ("created_at", "updated_at"))
+                or not optional(conv["archived_at"], 1, 64) or not isinstance(conv["turns"], list)):
+            raise refused
+        seen_conversations.add(conv["id"])
+        turns, last = [], 0
+        for turn in conv["turns"]:
+            if (not isinstance(turn, dict) or set(turn) != {*TURN_COLUMNS, "refs"}
+                    or not isinstance(turn["id"], str) or not _CONVERSATION_ID.fullmatch(turn["id"])
+                    or turn["id"] in seen_turns or not counter(turn["seq"], last + 1)
+                    or turn["kind"] not in ("cloud", "local")
+                    or not _storable(turn["message"], 1, MAX_MESSAGE) or not _storable(turn["reply"], 0, MAX_REPLY)
+                    or not _storable(turn["provider"], 1, 40)
+                    or not all(optional(turn[k], 0, 200) for k in ("model", "reported_model"))
+                    or not optional(turn["usage"], 1, 2000) or not _storable(turn["items"], 2, 20000)
+                    or not _storable(turn["created_at"], 1, 64) or not isinstance(turn["refs"], list)):
+                raise refused
+            seen_turns.add(turn["id"])
+            last = turn["seq"]
+            refs = [tuple(r) for r in turn["refs"] if isinstance(r, list) and len(r) == 2
+                    and all(isinstance(part, str) for part in r)]
+            if len(refs) != len(turn["refs"]) or len(set(refs)) != len(refs) or not set(refs) <= known:
+                raise refused
+            if turn["usage"] is not None and not isinstance(_stored_json(turn["usage"]), dict):
+                raise refused
+            items = _stored_json(turn["items"])
+            if not isinstance(items, list):
+                raise refused
+            quoted = []
+            for item in items:
+                if (not isinstance(item, dict) or not {"id", "type"} <= set(item) <= _ITEM_KEYS
+                        or not isinstance(item["id"], str) or item["type"] not in ("source", "claim", "recall")   # the compiler's types
+                        or not all(item.get(k) is None or isinstance(item[k], str) for k in ("role", "label"))
+                        or item.get("pinned") not in (None, True, False)):
+                    raise refused
+                if item["type"] == "recall":
+                    quoted.append(item["id"])   # may name an exchange its owner deleted since (ADR-0015, decision 7)
+                elif ("claim" if item["type"] == "claim" else "record", item["id"]) not in refs:
+                    raise refused   # Forget could not reach this turn through an item it says it used
+            turns.append({**turn, "refs": set(refs), "quoted": quoted})
+        parsed.append({**conv, "turns": turns})
+    return parsed
+
+
+def _merge_conversations(db: sqlite3.Connection, conversations: list[dict]) -> dict:
+    """Add a backup's conversations after its records, claims and tombstones were merged, in the same transaction.
+
+    - Local state wins: a conversation already here (or sharing a turn id with one) is left as it is, never merged.
+    - Tombstones dominate: the first turn that depends on an item this vault does not hold now (forgotten here or in
+      the backup, or not restored) and every later turn stay out, with the manual title, counted in `cleared`: what
+      the Forget triggers would have left (ADR-0008 section 6.2).
+    - A turn's inherited references (ADR-0015, decision 6) are derived again from what it quotes, not trusted.
+    """
+    refs_of = {turn["id"]: turn["refs"] for conv in conversations for turn in conv["turns"]}
+    existing = {t for conv in conversations for turn in conv["turns"] for t in (turn["id"], *turn["quoted"])
+                if Vault._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", t)}
+    for turn_id in existing:   # the exchange as it is here is the one a restored turn will quote
+        refs_of[turn_id] = {tuple(r) for r in db.execute(
+            "SELECT item_kind, item_id FROM conversation_turn_refs WHERE turn_id=?", (turn_id,))}
+    changed = True
+    while changed:
+        changed = False
+        for conv in conversations:
+            for turn in conv["turns"]:
+                inherited = set().union(*(refs_of.get(q, ()) for q in turn["quoted"])) - turn["refs"]
+                if inherited:
+                    turn["refs"] |= inherited
+                    changed = True
+    live = {("record", r[0]) for r in db.execute("SELECT id FROM records")}
+    live |= {("claim", r[0]) for r in db.execute("SELECT id FROM claims")}
+    counts = dict.fromkeys(("conversations_restored", "conversation_turns_restored", "conversations_skipped_existing",
+                            "conversation_turns_withheld"), 0)
+    insert_turn = (f"INSERT INTO conversation_turns(conversation_id, {', '.join(TURN_COLUMNS)}) "
+                   f"VALUES ({', '.join('?' * (len(TURN_COLUMNS) + 1))})")
+    for conv in conversations:
+        turns = conv["turns"]
+        if (Vault._exists(db, "SELECT 1 FROM conversations WHERE id=?", conv["id"])
+                or any(turn["id"] in existing for turn in turns)):
+            counts["conversations_skipped_existing"] += 1
+            continue
+        kept = next((n for n, turn in enumerate(turns) if not turn["refs"] <= live), len(turns))
+        withheld = len(turns) - kept
+        db.execute(f"INSERT INTO conversations({', '.join(CONVERSATION_COLUMNS)}) VALUES (?,?,?,?,?,?)",
+                   (conv["id"], None if withheld else conv["custom_title"], conv["cleared"] + withheld,
+                    conv["created_at"], conv["updated_at"], conv["archived_at"]))
+        for turn in turns[:kept]:
+            db.execute(insert_turn, (conv["id"], *(turn[k] for k in TURN_COLUMNS)))
+            db.executemany("INSERT INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
+                           [(turn["id"], *ref) for ref in sorted(turn["refs"])])
+        counts["conversations_restored"] += 1
+        counts["conversation_turns_restored"] += kept
+        counts["conversation_turns_withheld"] += withheld
+    return counts
 
 
 class Vault:
@@ -1213,16 +1364,18 @@ class Vault:
 
     # --- Portability ----------------------------------------------------------
 
-    def export(self) -> dict:
+    def export(self, conversations: bool = True) -> dict:
         """A single-snapshot export (one read transaction), restorable by this software version.
+
+        With `conversations=False`, a format 3 backup: everything except saved conversations (ADR-0020).
 
         Refused with VaultStateInvalid when the snapshot holds a state that a trusted restore would reject
         or silently drop, so an export that succeeds is always a complete, restorable backup (ADR-0003, ADR-0006).
         """
         with self.connection() as db:
-            return self._checked_payload(db, "Export")
+            return self._checked_payload(db, "Export", conversations)
 
-    def _checked_payload(self, db: sqlite3.Connection, action: str) -> dict:
+    def _checked_payload(self, db: sqlite3.Connection, action: str, conversations: bool = False) -> dict:
         """This snapshot's export payload, or VaultStateInvalid if no backup could restore it exactly (ADR-0006).
 
         SQLite's own checks run first, so a CHECK violation or a mistyped value is found before any row is
@@ -1234,6 +1387,8 @@ class Vault:
         if not findings:
             try:
                 payload = self._export_payload(db)
+                if conversations:
+                    payload |= {"schema": EXPORT_SCHEMA, "conversations": self._export_conversations(db)}
             except (sqlite3.Error, TypeError, ValueError, KeyError):
                 findings = {"unreadable_rows": self._undecodable_text(db) or 1}
             else:
@@ -1276,9 +1431,25 @@ class Vault:
         claim_rows = db.execute("SELECT * FROM claims ORDER BY created_at,id").fetchall()
         claims = [{k: c[k] for k in keys} for c in (self._claim(db, r) for r in claim_rows)]
         claim_tombs = db.execute("SELECT * FROM claim_tombstones ORDER BY deleted_at,id").fetchall()
-        return {"schema": EXPORT_SCHEMA, "exported_at": stamp(),
+        return {"schema": MEMORY_EXPORT_SCHEMA, "exported_at": stamp(),
                 "records": [dict(r) for r in rows], "tombstones": [dict(t) for t in tombs],
                 "claims": claims, "claim_tombstones": [dict(t) for t in claim_tombs]}
+
+    @staticmethod
+    def _export_conversations(db: sqlite3.Connection) -> list[dict]:
+        """Every saved conversation with its turns in order, every column as stored (`items` and `usage` stay the JSON
+        text the server wrote), and each turn's vault references as [kind, id] pairs."""
+        refs: dict[str, list] = {}
+        for turn_id, kind, item in db.execute("SELECT turn_id, item_kind, item_id FROM conversation_turn_refs "
+                                              "ORDER BY turn_id, item_kind, item_id"):
+            refs.setdefault(turn_id, []).append([kind, item])
+        turns: dict[str, list] = {}
+        for row in db.execute(f"SELECT conversation_id, {', '.join(TURN_COLUMNS)} FROM conversation_turns "
+                              "ORDER BY conversation_id, seq"):
+            turns.setdefault(row["conversation_id"], []).append(
+                {**{k: row[k] for k in TURN_COLUMNS}, "refs": refs.get(row["id"], [])})
+        return [{**{k: row[k] for k in CONVERSATION_COLUMNS}, "turns": turns.get(row["id"], [])}
+                for row in db.execute("SELECT * FROM conversations ORDER BY created_at, id")]
 
     def _validity_findings(self, db: sqlite3.Connection, payload: dict) -> dict[str, int]:
         """Canonical states no backup could restore exactly, by class and count; empty for a valid vault.
@@ -1323,8 +1494,15 @@ class Vault:
             1 for c in payload["claims"] if c["evidence_set"] is not None
             and (c["evidence_set"]["link_count"], c["evidence_set"]["digest"])
             != (len(c["source_ids"]), evidence_set_digest(c["id"], c["source_hashes"]))))
+        if "conversations" in payload:
+            # A restore withholds a turn whose item is missing, so such a backup would come back shorter.
+            note("conversation_item_missing", count(
+                """SELECT count(*) FROM conversation_turn_refs r WHERE
+                   (r.item_kind = 'record' AND NOT EXISTS (SELECT 1 FROM records WHERE id = r.item_id))
+                   OR (r.item_kind = 'claim' AND NOT EXISTS (SELECT 1 FROM claims WHERE id = r.item_id))"""))
         try:
             self._parse(payload, trusted=True)
+            _parse_conversations(payload)
         except (ValueError, KeyError, TypeError):
             note("not_restorable", 1)
         return findings
@@ -1402,10 +1580,10 @@ class Vault:
                     or not all(h is None or (_is_text(h, 64, 64) and not _has_nul(h)) for h in hashes.values())):
                 raise ValueError("Invalid claim evidence hashes in import.")
             claim["source_hashes"] = {rid: hashes.get(rid) for rid in source_ids}
-            # A trusted backup in format 3 carries each claim's evidence-set commitment, which must match the links
+            # A trusted backup in format 3 or 4 carries each claim's evidence-set commitment, which must match the links
             # it carries: a backup that lost part of a claim's evidence is refused, not restored as complete (D-A).
             # Earlier formats predate commitments, and an ordinary import makes new claims with their own.
-            committed = row.get("evidence_set") if trusted and payload["schema"] == EXPORT_SCHEMA else None
+            committed = row.get("evidence_set") if trusted and payload["schema"] in EXPORT_SCHEMAS[2:] else None
             if committed is not None:
                 if (not isinstance(committed, dict) or set(committed) != {"link_count", "digest", "basis", "note", "at"}
                         or type(committed["link_count"]) is not int or not _is_text(committed["digest"], 64, 64)
@@ -1480,7 +1658,7 @@ class Vault:
         approved or contested) arrive as new `proposed` claims with origin `imported` and a
         deterministic id derived from the file's id; history/approvals in the file are noted,
         not trusted, and they attach only to evidence present in the vault. The file's
-        tombstones only filter the file's own content.
+        tombstones only filter the file's own content. Conversations in the file are ignored (ADR-0020).
         """
         records, tombs, claims, claim_tombs = self._parse(payload, trusted=False)
         file_tombs = {t["id"] for t in tombs}
@@ -1523,13 +1701,15 @@ class Vault:
         storage lifecycle triggers, so prior authority is preserved but no illegal history can
         be written. Local state is never overwritten and the support of claims already in the
         vault is never raised. Integrity of the backup file itself (signing) is not verified in V0.
+
+        Saved conversations already here are kept, except the turns the backup's deletions reach (the Forget
+        triggers); a format 4 backup then adds its own (`_merge_conversations`, ADR-0020, PROPOSED).
         """
         records, tombs, claims, claim_tombs = self._parse(payload, trusted=True)
+        conversations = _parse_conversations(payload)
         restored = approved = existing = conflicts = 0
         with self.connection(write=True) as db:
-            # A trusted restore clears every saved conversation (founder decision 2026-11-29, ADR-0014): what it
-            # forgets or reintroduces cannot be traced through conversation text. Backups never contain conversations.
-            conversations_cleared = db.execute("DELETE FROM conversations").rowcount
+            turns_before = db.execute("SELECT count(*) FROM conversation_turns").fetchone()[0]
             live_before = db.execute("SELECT count(*) FROM claims").fetchone()[0]
             db.executemany("INSERT INTO tombstones(id,deleted_at) VALUES (?,?)", [(t["id"], t["deleted_at"]) for t in tombs])
             db.executemany("INSERT INTO claim_tombstones(id,deleted_at) VALUES (?,?)", [(t["id"], t["deleted_at"]) for t in claim_tombs])
@@ -1556,10 +1736,12 @@ class Vault:
                                    claim["created_at"], claim["history"], claim["evidence_set"])
                 restored += 1
                 approved += claim["status"] == "approved"
+            turns_cleared = turns_before - db.execute("SELECT count(*) FROM conversation_turns").fetchone()[0]
+            merged = _merge_conversations(db, conversations)
         return {"imported": imported, "records_skipped": skipped_records, "claims_restored": restored,
                 "approved_claims_restored": approved, "claims_skipped_existing": existing,
                 "claims_skipped_conflict": conflicts, "claims_forgotten": forgotten,
-                "conversations_cleared": conversations_cleared}
+                "conversation_turns_cleared": turns_cleared, **merged}
 
 
 def _rebuild_without_rowid(db: sqlite3.Connection) -> None:
