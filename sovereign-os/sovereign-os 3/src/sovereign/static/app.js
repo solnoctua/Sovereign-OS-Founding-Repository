@@ -48,10 +48,48 @@ function sync(chat,path,options){
   return api(`/api/conversations/${encodeURIComponent(chat.id)}${path||""}`,options).catch(e=>{
     if(e.status!==404)$("composer-note").textContent=`This change was not saved on this computer: ${e.message}`;return null});
 }
+// Model usage board. A vendor's own statement about the plan and Sovereign's own count are shown as separate lines:
+// a count from here is never presented as the account's number.
+const USAGE_WINDOW={five_hour:"5-hour window",seven_day:"7-day window",seven_day_opus:"7-day Opus window",seven_day_sonnet:"7-day Sonnet window",overage:"Extra usage"};
+const USAGE_STATE={allowed:"within the limit",allowed_warning:"close to the limit",rejected:"limit reached"};
+const compact=n=>n>=1e6?`${(n/1e6).toFixed(1)}M`:n>=1e3?`${(n/1e3).toFixed(1)}k`:String(n);
+const clock=iso=>{const d=new Date(iso);return Number.isNaN(d.getTime())?"":d.toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"})};
+function usageAccount(a){
+  const box=el("div","usage-account");box.dataset.account=a.id;box.append(el("strong","",providerName(a.id)));
+  const vendor=a.id.startsWith("chatgpt")?"OpenAI":"Claude";
+  for(const r of a.reported){
+    const parts=[USAGE_WINDOW[r.window]||r.window];
+    if(typeof r.utilization==="number")parts.push(`${Math.round(r.utilization*100)}% used`);
+    parts.push(USAGE_STATE[r.status]||r.status);
+    if(r.resets_at)parts.push(`resets ${clock(r.resets_at)}`);
+    box.append(el("span","usage-vendor",`${vendor} reported at ${clock(r.at)}: ${parts.join(" · ")}`));
+    if(typeof r.utilization==="number"){const m=el("div","usage-meter"+(r.status==="allowed"?"":" high"));const bar=el("i");bar.style.width=`${Math.round(r.utilization*100)}%`;m.append(bar);box.append(m)}
+  }
+  if(a.limit_reached_at)box.append(el("span","usage-limit",`${vendor} refused a request for a usage limit at ${clock(a.limit_reached_at)}. No reset time was given.`));
+  if(!a.reported.length&&a.billing==="subscription")box.append(el("span","",a.vendor_figure==="runtime"
+    ?"Claude has not reported a plan limit since Sovereign started. It reports when the state changes."
+    :"OpenAI does not tell apps how much of your plan is left. Its usage page has the real figure."));
+  const c=a.counted,five=c.five_hours,week=c.seven_days,month=c.thirty_days;
+  const tokens=week.input_tokens+week.output_tokens;
+  box.append(el("span","",`Sent from here: ${five.answers} answer${s(five.answers)} in 5 hours · ${week.answers} in 7 days · ${month.answers} in 30 days`));
+  if(week.answers)box.append(el("span","",`${compact(tokens)} tokens in 7 days`+(week.answers_without_token_counts?` (${week.answers_without_token_counts} answer${s(week.answers_without_token_counts)} came without a count)`:"")));
+  if(a.manage_url){const link=el("a","",`Open ${vendor==="OpenAI"?"ChatGPT":vendor} usage page ↗`);link.href=a.manage_url;link.target="_blank";link.rel="noopener noreferrer";box.append(link)}
+  return box;
+}
+async function loadUsage(){
+  const body=$("usage-body");if(!body)return;
+  try{
+    const data=await api("/api/usage");body.replaceChildren();
+    if(!data.accounts.length)body.append(el("p","usage-note","No model account is connected yet."));
+    for(const a of data.accounts)body.append(usageAccount(a));
+    if(data.accounts.length)body.append(el("p","usage-note",data.counted_scope));
+  }catch(e){body.replaceChildren(el("p","usage-note",`Usage could not be loaded: ${e.message}`))}
+}
 function saveTitle(chat){return sync(chat,"",{method:"PATCH",body:JSON.stringify({title:chat.customTitle||null})})}
 // The first saved turn creates the conversation on the server; a title chosen before it is sent then.
 function afterSave(chat,saved){
   if(!saved?.stored)return;
+  if($("usage")?.open)loadUsage();
   const first=!chat.saved;chat.saved=true;
   if(first&&chat.customTitle)saveTitle(chat);
 }
@@ -1018,6 +1056,7 @@ async function init(){
  select.addEventListener("change",()=>{updateModels();const chat=activeChat();if(chat){chat.provider=select.value;chat.model=$("model").value}updateComposer();drawChat()});
  $("model").addEventListener("change",()=>{const chat=activeChat();if(chat)chat.model=$("model").value;updateComposer()});
  $("connections").addEventListener("click",showConnections);
+ $("usage").addEventListener("toggle",()=>{if($("usage").open)loadUsage()});
  $("visual-examples").addEventListener("click",showExamples);
  $("appearance").addEventListener("click",()=>{const root=document.documentElement,light=root.dataset.theme!=="light";root.dataset.theme=light?"light":"dark";root.dataset.themeChosen="1";themeLabel();
    api("/api/preferences",{method:"PUT",body:JSON.stringify({theme:root.dataset.theme})}).catch(()=>{$("appearance").title+=" Not saved: the server could not store it."})});
@@ -1075,6 +1114,7 @@ async function init(){
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));
  try{await loadConversations()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
  drawChatList();drawChat();autosize();
+ if($("usage").open)loadUsage();   // opened before the listeners were attached
  await refresh();
 }
 init().catch(err=>{$("composer-note").textContent="Initialization failed: "+err.message});

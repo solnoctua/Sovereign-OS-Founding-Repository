@@ -4,6 +4,7 @@ from __future__ import annotations
 from importlib.resources import files
 import json
 import asyncio
+from datetime import datetime, timezone
 import secrets
 import os
 import sqlite3
@@ -17,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import builder_view, context, provenance, providers, store
+from . import builder_view, context, provenance, providers, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
 
@@ -255,6 +256,13 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
                 "preferences": read_preferences(vault.path),
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
+
+    @app.get("/api/usage")
+    def usage_board():
+        # Read-only and local: counts from saved turns plus what a vendor's own runtime last reported. No request is made.
+        now = datetime.now(timezone.utc)
+        since = (now - max(usage.WINDOWS.values())).isoformat(timespec="seconds")
+        return usage.board(vault.usage_rows(since), providers.available(), now)
 
     @app.put("/api/preferences")
     def save_preferences(body: PreferencesIn):
@@ -543,6 +551,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
             result = providers.generate(question.provider, [dict(m) for m in bundle.messages],
                                         profile=bundle.provider_profile, stream=question.stream)
         except providers.ProviderError as exc:
+            if exc.code == "rate_limit":
+                usage.limit_reached(question.provider)
             raise HTTPException(502, {"code": exc.code, "message": str(exc)}) from None
         except Exception:
             raise HTTPException(502, "The model request failed. Review provider configuration.") from None
@@ -577,6 +587,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 except asyncio.CancelledError:
                     raise
                 except providers.ProviderError as exc:
+                    if exc.code == "rate_limit":
+                        usage.limit_reached(question.provider)
                     yield json.dumps({**exc.event(), "disclosure_status": "unknown"}) + "\n"
                 except Exception:
                     yield json.dumps({**providers.ProviderError("unavailable").event(), "disclosure_status": "unknown"}) + "\n"

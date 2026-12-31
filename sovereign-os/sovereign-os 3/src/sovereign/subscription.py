@@ -16,6 +16,8 @@ import contextlib
 import shutil
 import tempfile
 
+from . import usage as usage_board
+
 TRANSPORT = "claude_agent_sdk"
 ENDPOINT = "claude-agent-sdk: Claude Code runtime on this computer, signed in with your Claude subscription"
 # Never let the subprocess fall back to a paid API account or see another provider's key.
@@ -63,6 +65,7 @@ async def execute(profile: dict, body: dict, error, delta):
         from claude_agent_sdk.types import StreamEvent
     except ImportError:
         raise error("configuration") from None
+    limit_event = getattr(sdk, "RateLimitEvent", None)            # absent from older SDK releases
     workdir = tempfile.mkdtemp(prefix="sovereign-claude-")       # empty: nothing for the runtime to read
     options = ClaudeAgentOptions(
         system_prompt=body["system_prompt"], model=body["model"], tools=[], allowed_tools=[], mcp_servers={},
@@ -113,6 +116,11 @@ async def execute(profile: dict, body: dict, error, delta):
                                     failed = "output_limit"
                                     break
                                 yield piece
+                elif limit_event is not None and isinstance(message, limit_event):
+                    # The runtime's own statement about the plan (window, state, reset). Shown as reported; no content.
+                    info = message.rate_limit_info
+                    usage_board.report("claude-subscription", info.rate_limit_type, info.status,
+                                       info.utilization, info.resets_at)
                 elif isinstance(message, ResultMessage):
                     if message.is_error:
                         failed = "incomplete" if message.subtype == "error_max_turns" else "unavailable"

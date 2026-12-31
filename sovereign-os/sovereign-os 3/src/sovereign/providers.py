@@ -389,7 +389,10 @@ async def _stream_events(response, provider: str):
             raise ProviderError("protocol")
         kind = event.get("type")
         if kind in {"error", "response.failed"}:
-            raise ProviderError("unavailable")
+            # A plan limit can arrive after streaming began (OpenAI plan-usage docs); it is a limit, not an outage.
+            failure = event.get("error") or (event.get("response") or {}).get("error") or {}
+            code = failure.get("code") if isinstance(failure, dict) else None
+            raise ProviderError("rate_limit" if code == "subscription_sharing_usage_limit_exceeded" else "unavailable")
         if provider == "openai":
             if kind in {"response.output_text.delta", "response.refusal.delta"}:
                 yield _delta(event["delta"])

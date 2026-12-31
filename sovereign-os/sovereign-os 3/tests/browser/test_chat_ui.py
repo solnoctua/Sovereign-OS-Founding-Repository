@@ -1674,3 +1674,16 @@ def test_a_new_conversation_shows_and_cites_the_earlier_conversation_it_quotes(p
     reply.locator("details.items summary").first.click()
     reply.get_by_role("button", name="Open conversation").click()
     expect(page.locator("#chat-title")).to_contain_text("Explain the Zephyr turbine gearbox")
+
+
+def test_the_usage_board_separates_what_was_counted_here_from_what_a_vendor_reported(page, server):
+    page.locator("#usage summary").click()
+    board = page.locator("#usage-body")
+    expect(board.locator("[data-account=kimi]")).to_contain_text("Sent from here: 0 answers in 5 hours")
+    say(page, "A synthetic question about tides.", "kimi")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_be_visible()
+    expect(board.locator("[data-account=kimi]")).to_contain_text("Sent from here: 1 answer in 5 hours")   # refreshed by the saved turn
+    expect(board.locator(".usage-vendor")).to_have_count(0)            # no vendor reported anything: no figure is shown
+    expect(board.locator(".usage-meter")).to_have_count(0)
+    expect(board).to_contain_text("Saved conversations in Sovereign only")

@@ -1096,6 +1096,13 @@ class Vault:
             db.execute("UPDATE conversations SET updated_at=? WHERE id=?", (at, conversation_id))
         return {"stored": True, "seq": seq}
 
+    def usage_rows(self, since: str) -> list[tuple]:
+        """Route, token counts and time of saved cloud turns since `since`. No message, reply or item is read."""
+        with self.connection() as db:
+            return [tuple(r) for r in db.execute(
+                "SELECT provider, usage, created_at FROM conversation_turns WHERE kind = 'cloud' AND created_at >= ?",
+                (since,)).fetchall()]
+
     def list_conversations(self) -> list[dict]:
         with self.connection() as db:
             rows = db.execute("""SELECT c.*, (SELECT count(*) FROM conversation_turns t WHERE t.conversation_id = c.id) AS turns,

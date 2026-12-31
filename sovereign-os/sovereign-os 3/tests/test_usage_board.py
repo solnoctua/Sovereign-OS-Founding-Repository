@@ -1,0 +1,125 @@
+"""Model usage board. Synthetic data only.
+
+The board shows two kinds of figure and never merges them: what a vendor's own software reported about the plan, and
+what Sovereign itself counted on saved turns. Where a vendor reports nothing, the board says so rather than estimate.
+"""
+import asyncio
+from datetime import datetime, timedelta, timezone
+import json
+
+from fastapi.testclient import TestClient
+import pytest
+
+from sovereign import providers, usage
+from sovereign.app import create_app
+
+NOW = datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc)
+ACCOUNTS = [{"id": "local", "cloud": False, "ready": True},
+            {"id": "claude-subscription", "cloud": True, "ready": True, "billing": "subscription"},
+            {"id": "chatgpt-subscription", "cloud": True, "ready": True, "billing": "subscription"},
+            {"id": "openai", "cloud": True, "ready": False, "billing": "api"},
+            {"id": "kimi", "cloud": True, "ready": False, "billing": "api"}]
+
+
+@pytest.fixture(autouse=True)
+def clean():
+    usage.reset()
+    yield
+    usage.reset()
+
+
+def row(provider, hours_ago, tokens=(100, 20)):
+    at = (NOW - timedelta(hours=hours_ago)).isoformat(timespec="seconds")
+    return provider, json.dumps({"input_tokens": tokens[0], "output_tokens": tokens[1]}) if tokens else None, at
+
+
+def account(board, route):
+    return next(a for a in board["accounts"] if a["id"] == route)
+
+
+def test_counts_fall_into_their_windows_and_say_when_a_token_count_is_missing():
+    rows = [row("claude-subscription", 1), row("claude-subscription", 30), row("claude-subscription", 24 * 20, None),
+            row("claude-subscription", 24 * 40), row("openai", 2), ("claude-subscription", "{not json", "never")]
+    board = usage.board(rows, ACCOUNTS, NOW)
+    claude = account(board, "claude-subscription")["counted"]
+    assert claude["five_hours"] == {"answers": 1, "input_tokens": 100, "output_tokens": 20, "answers_without_token_counts": 0}
+    assert claude["seven_days"]["answers"] == 2 and claude["seven_days"]["input_tokens"] == 200
+    assert claude["thirty_days"]["answers"] == 3 and claude["thirty_days"]["answers_without_token_counts"] == 1
+    assert [a["id"] for a in board["accounts"]] == ["claude-subscription", "chatgpt-subscription", "openai"]   # kimi: unused, not ready
+    assert "not counted" in board["counted_scope"]
+
+
+def test_a_vendor_that_reports_nothing_is_shown_as_such_and_never_given_a_number():
+    board = usage.board([row("chatgpt-subscription", 1)], ACCOUNTS, NOW)
+    chatgpt = account(board, "chatgpt-subscription")
+    assert chatgpt["vendor_figure"] == "not_offered" and chatgpt["reported"] == [] and chatgpt["limit_reached_at"] is None
+    assert chatgpt["manage_url"] == "https://chatgpt.com/settings/usage"
+    assert "utilization" not in json.dumps(chatgpt)
+    assert account(board, "claude-subscription")["vendor_figure"] == "runtime"
+
+
+def test_only_the_documented_shape_of_a_vendor_report_is_kept():
+    usage.report("claude-subscription", "five_hour", "allowed_warning", 0.82, 1798722000, now=NOW)
+    usage.report("claude-subscription", "seven_day", "allowed", None, None, now=NOW)
+    usage.report("claude-subscription", "made_up_window", "allowed", 0.1, None)
+    usage.report("claude-subscription", "five_hour", "surprising", 0.1, None)
+    usage.report("claude-subscription", "overage", "allowed", 7, "soon", now=NOW)      # out-of-range values are dropped
+    reported = {r["window"]: r for r in account(usage.board([], ACCOUNTS, NOW), "claude-subscription")["reported"]}
+    assert set(reported) == {"five_hour", "seven_day", "overage"}
+    assert reported["five_hour"] == {"window": "five_hour", "status": "allowed_warning", "utilization": 0.82,
+                                     "resets_at": "2026-12-31T13:00:00+00:00", "at": "2026-12-31T12:00:00+00:00"}
+    assert reported["overage"]["utilization"] is None and reported["overage"]["resets_at"] is None
+
+
+def test_the_claude_runtime_report_reaches_the_board(monkeypatch):
+    sdk = pytest.importorskip("claude_agent_sdk")
+    monkeypatch.setenv("SOVEREIGN_CLAUDE_SUBSCRIPTION", "1")
+    info = sdk.RateLimitInfo(status="allowed_warning", resets_at=1798722000, rate_limit_type="five_hour", utilization=0.9)
+
+    async def query(*, prompt, options):
+        yield sdk.SystemMessage(subtype="init", data={"tools": [], "mcp_servers": [], "apiKeySource": "none"})
+        yield sdk.RateLimitEvent(rate_limit_info=info, uuid="u", session_id="s")
+        yield sdk.AssistantMessage(content=[sdk.TextBlock(text="A reply.")], model="claude-x")
+        yield sdk.ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1,
+                                session_id="s", usage={"input_tokens": 7, "output_tokens": 3})
+    monkeypatch.setattr(sdk, "query", query)
+    profile = providers.resolve_profile("claude-subscription", None, True, {}, False)
+
+    async def collect():
+        return [e async for e in providers.generate("claude-subscription", [{"role": "system", "content": "S"}, {"role": "user", "content": "q"}],
+                                                    profile=profile, stream=True)]
+    assert asyncio.run(collect())[-1]["type"] == "done"
+    (reported,) = account(usage.board([], ACCOUNTS), "claude-subscription")["reported"]
+    assert (reported["window"], reported["status"], reported["utilization"]) == ("five_hour", "allowed_warning", 0.9)
+
+
+def test_the_api_counts_saved_turns_and_records_a_refusal_for_a_limit_without_inventing_a_reset(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("OPENAI_MODEL", "openai-synthetic")
+    monkeypatch.delenv("OPENAI_MODELS", raising=False)
+    state = {"limit": False}
+
+    async def events(provider, profile):
+        if state["limit"]:
+            raise providers.ProviderError("rate_limit")
+        yield {"type": "delta", "text": "A scripted reply."}
+        yield {"type": "done", "provider": provider, "model": profile["model"], "reported_model": profile["model"],
+               "complete": True, "usage": {"input_tokens": 11, "output_tokens": 5}, "request_id": "r", "finish_reason": "stop"}
+    monkeypatch.setattr(providers, "generate", lambda p, m, *, profile, stream: events(p, profile))
+    client = TestClient(create_app(str(tmp_path / "vault.db")))
+
+    def say(turn):
+        body = {"question": "A synthetic question about tides.", "provider": "openai", "stream": True,
+                "conversation": {"history": []}, "conversation_id": "tides"}
+        plan = client.post("/api/context/compile", json=body).json()
+        return client.post("/api/ask", json={**body, "context_token": plan["context_token"],
+                                             "approve_cloud_disclosure": True, "turn_id": turn}).text
+    say("tides-0")
+    openai = account(client.get("/api/usage").json(), "openai")
+    assert openai["counted"]["five_hours"] == {"answers": 1, "input_tokens": 11, "output_tokens": 5, "answers_without_token_counts": 0}
+    assert openai["limit_reached_at"] is None and openai["reported"] == []
+    state["limit"] = True
+    assert '"rate_limit"' in say("tides-1")
+    openai = account(client.get("/api/usage").json(), "openai")
+    assert openai["limit_reached_at"] and openai["reported"] == [] and openai["counted"]["five_hours"]["answers"] == 1
+    assert "tides" not in json.dumps(client.get("/api/usage").json())          # no content, title or id on the board
