@@ -18,7 +18,8 @@ LABEL = "os.sovereign.server"
 LOG = "service.log"
 # Switches, model names and places. Never a key: the file is readable by backups and other programs of this account.
 KEPT = re.compile(r"PATH|LANG|SOVEREIGN_[A-Z]+_SUBSCRIPTION|SOVEREIGN_OLLAMA_ENABLED|OLLAMA_MODELS?|SOVEREIGN_DB_PATH|"
-                  r"SOVEREIGN_STATE_DIR|SOVEREIGN_MAX_OUTPUT_TOKENS|SOVEREIGN_LOCAL_ONLY")
+                  r"SOVEREIGN_STATE_DIR|SOVEREIGN_MAX_OUTPUT_TOKENS|SOVEREIGN_LOCAL_ONLY|"
+                  r"(CLAUDE|CHATGPT)_SUBSCRIPTION_MODELS?|CLAUDE_CONFIG_DIR|SOVEREIGN_BUILDER_LEDGER")
 Refused = private_files.Refused
 
 
@@ -29,8 +30,8 @@ def agent_file() -> Path:
 def description(state: Path, keep_awake: bool, environ=os.environ, python: str = sys.executable) -> dict:
     log = str(state / LOG)
     kept = {k: v for k, v in sorted(environ.items()) if KEPT.fullmatch(k) and v}
-    for name in ("SOVEREIGN_DB_PATH", "SOVEREIGN_STATE_DIR"):
-        if name in kept:                # the agent runs in another folder, where a relative place would be another vault
+    for name in ("SOVEREIGN_DB_PATH", "SOVEREIGN_STATE_DIR", "CLAUDE_CONFIG_DIR"):
+        if name in kept:                # the agent runs in another folder, where a relative place would be another one
             kept[name] = str(Path(kept[name]).expanduser().absolute())
     return {
         "Label": LABEL,

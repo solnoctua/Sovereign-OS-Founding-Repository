@@ -156,3 +156,10 @@ def test_a_phone_is_not_added_for_an_address_that_changed_meanwhile():
 def test_off_when_already_off_asks_nothing_of_tailscale(tail, capsys):
     assert launcher.main(["phone", "off"]) == 0
     assert not [c for c in tail.calls() if c[-1] == "off"] and "may still" not in capsys.readouterr().out
+
+
+def test_the_launch_agent_keeps_every_setting_the_subscriptions_read(tmp_path):
+    from sovereign import builder_view, providers
+    names = {c[k] for p, c in providers.PROVIDERS.items() if p in providers.FLAG_ENABLED for k in ("api_key", "model", "models")}
+    given = {name: "1" for name in names} | {"CLAUDE_CONFIG_DIR": str(tmp_path), builder_view.ENV: str(tmp_path / "ledger.db")}
+    assert len(names) > 5 and service.description(tmp_path, False, given)["EnvironmentVariables"] == given
