@@ -460,6 +460,30 @@ def test_a_trusted_restore_that_deletes_records_clears_conversations(page, serve
     expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
 
 
+def test_the_forget_dialog_says_how_many_saved_exchanges_go(page, server):
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    cloud_turn(page, "And after that?", 2)
+    page.click("button[data-view=memory]")
+    seen = []
+    page.once("dialog", lambda dialog: (seen.append(dialog.message), dialog.accept()))
+    page.locator(".record", has_text=STORAGE).get_by_role("button", name="Forget").click()
+    expect(page.locator("#capture-status")).to_contain_text("2 saved exchange(s) from 1 conversation(s)")
+    assert "2 saved exchange(s) in 1 conversation(s) will be deleted" in seen[0]
+    assert server["app"].state.vault.list_conversations()[0]["turns"] == 0
+
+
+def test_a_reply_that_was_not_saved_says_so_and_does_not_block_the_conversation(page, server, monkeypatch):
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    vault = server["app"].state.vault
+    with monkeypatch.context() as m:
+        m.setattr(vault, "record_turn", lambda *a, **k: {"stored": False, "reason": "history_changed"})
+        cloud_turn(page, "Second question", 2)
+        expect(page.locator(".msg.assistant").last).to_contain_text("This exchange was not saved")
+    cloud_turn(page, "Third question", 3)
+    assert [m["content"] for m in server["calls"][2]["messages"] if m["role"] == "user"][:-1] == ["How does Lantern store readings?"]
+    assert vault.list_conversations()[0]["turns"] == 2
+
+
 # --- F-3: earlier messages left out are counted in full ---------------------------------------------------------
 
 INJECT = """n => {
@@ -478,6 +502,10 @@ INJECT = """n => {
 ])
 def test_omitted_earlier_messages_are_counted_across_browser_and_server(page, server, exchanges, sent, omitted,
                                                                          by_browser, by_server):
+    for n in range(exchanges):                  # only exchanges the vault holds travel (ADR-0007 §20)
+        assert server["app"].state.vault.record_turn(
+            f"acc-{exchanges}", f"t{exchanges}-{n}", kind="cloud", message=f"Question {n}", reply=f"Answer {n}", provider="kimi",
+            model=None, reported_model=None, usage=None, items=[])["stored"]
     page.evaluate(INJECT, exchanges)
     say(page, "Where are we now?", "kimi")
     card = page.locator(".msg.review")

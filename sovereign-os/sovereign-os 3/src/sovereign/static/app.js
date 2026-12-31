@@ -87,7 +87,11 @@ async function loadUsage(){
 }
 function saveTitle(chat){return sync(chat,"",{method:"PATCH",body:JSON.stringify({title:chat.customTitle||null})})}
 // The first saved turn creates the conversation on the server; a title chosen before it is sent then.
-function afterSave(chat,saved){
+// A reply that was not saved never travels as history: the server sends only exchanges it can trace (ADR-0007 §20).
+const NOT_SAVED={forgotten:"something it was written from was forgotten or removed meanwhile",
+  history_changed:"an earlier message it was written from was forgotten or removed meanwhile"};
+function afterSave(chat,saved,turn){
+  if(saved?.stored===false&&saved.reason!=="not_requested")turn.unsaved=NOT_SAVED[saved.reason]||"it could not be written to the vault";
   if(!saved?.stored)return;
   if($("usage")?.open)loadUsage();
   const first=!chat.saved;chat.saved=true;
@@ -171,12 +175,12 @@ function clip(text,limit){
   return pieces.slice(0,headEnd).join("")+omission(total-head-tail)+pieces.slice(tailStart).join("");
 }
 // The earlier complete cloud exchanges a turn carries, oldest first, and how many eligible earlier messages this
-// browser left out (its request limit) or shortened. Local, failed, pending and cleared turns never travel, and
+// browser left out (its request limit) or shortened. Local, failed, unsaved, pending and cleared turns never travel, and
 // neither does any turn's compiled context: memory is compiled afresh for every message.
 function historyBefore(chat,turn){
   const stop=chat.turns.findIndex(t=>t.id===(turn.replaces||turn.id));
   const limit=state.conversation.max_message_chars,cap=Math.floor(state.conversation.max_request_messages/2)*2;
-  const eligible=chat.turns.slice(0,stop<0?chat.turns.length:stop).filter(t=>t.status==="done"&&t.provider!=="local"&&t.reply)
+  const eligible=chat.turns.slice(0,stop<0?chat.turns.length:stop).filter(t=>t.status==="done"&&t.provider!=="local"&&t.reply&&!t.unsaved)
     .flatMap(t=>[{role:"user",content:t.message},{role:"assistant",content:t.reply,provider:t.provider}]);
   const kept=eligible.slice(-cap);let clipped=0;
   const history=kept.map(m=>{const content=clip(m.content,limit);if(content!==m.content)clipped++;return {...m,content}});
@@ -262,7 +266,7 @@ async function runLocal(chat,turn){
   try{
     const data=await api("/api/ask",{method:"POST",body:JSON.stringify({question:turn.message,provider:"local",source_ids:turn.pins,...saveIds(chat,turn)})});
     if(!current(chat,turn,seq))return;
-    Object.assign(turn,{context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"local"});remember(turn);afterSave(chat,data.saved);finish(chat,turn);
+    Object.assign(turn,{context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"local"});remember(turn);afterSave(chat,data.saved,turn);finish(chat,turn);
   }catch(e){if(!current(chat,turn,seq))return;turn.status="error";turn.error=`Could not search your vault: ${e.message}`}
   draw(chat);
 }
@@ -314,7 +318,7 @@ async function approve(chat,turn){
     }else{
       const data=await api("/api/ask",{method:"POST",body:JSON.stringify(body),signal:turn.controller.signal});
       if(!current(chat,turn,seq))return;
-      Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});afterSave(chat,data.saved);
+      Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});afterSave(chat,data.saved,turn);
       remember(turn);finish(chat,turn);
     }
   }catch(e){
@@ -354,7 +358,7 @@ async function streamReply(chat,turn,seq,body,started){
           else turn.drawTimer=setTimeout(()=>{if(current(chat,turn,seq)&&turn.status==="sending"){draw(chat);lastDraw=performance.now()}},110);
         }else if(event.type==="done"){
           if(!startedEvent||event.complete!==true||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Incomplete streaming response.");
-          done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved);
+          done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved,turn);
         }else if(event.type==="error"){
           if(event.code==="refusal")turn.reply="";
           throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
@@ -536,8 +540,11 @@ function turnView(chat,turn,isLast){
     wrap.append(button("Retry with fresh approval",()=>run(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));return wrap;
   }
   if(turn.status==="review"||turn.status==="blocked")return reviewCard(chat,turn);
-  if(turn.status==="done")return replyView(chat,turn,isLast);
-  if(turn.status==="local")return localView(chat,turn,isLast);
+  if(["done","local"].includes(turn.status)){
+    const view=turn.status==="done"?replyView(chat,turn,isLast):localView(chat,turn,isLast);
+    if(turn.unsaved)view.append(el("p","notice",`This exchange was not saved: ${turn.unsaved}. It stays in this tab until you close it and is not sent with later messages.`));
+    return view;
+  }
   const wrap=el("div","msg assistant failed");wrap.append(el("p","",turn.error||"Something went wrong."));
   const actions=el("div","review-actions");actions.append(button("Try again",()=>run(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));
   wrap.append(actions);return wrap;
@@ -828,7 +835,15 @@ function validForgetResult(plan,result){
     return ids.size===expected.length&&expected.every(item=>ids.has(item.id));
   };
   return result?.removed===true&&sameIds(result.record_ids,plan.records)&&sameIds(result.claim_ids,plan.claims)&&
-    result.records_forgotten===plan.records.length&&result.claims_forgotten===plan.claims.length;
+    result.records_forgotten===plan.records.length&&result.claims_forgotten===plan.claims.length&&
+    ["exchanges_forgotten","conversations_affected"].every(k=>Number.isInteger(plan[k])&&result[k]===plan[k]);
+}
+// What Forget does to saved conversations, in the server's own numbers.
+function conversationImpact(plan){
+  const n=plan.exchanges_forgotten,c=plan.conversations_affected,k=plan.exchanges_restricted;
+  if(!n)return "No saved conversation used them.";
+  return `${n} saved exchange(s) in ${c} conversation(s) will be deleted: every exchange that used or quoted them, and everything after it in the same conversation.`+
+    (k?` ${k} more exchange(s) rest on those less directly and may repeat them. They stay on this computer and are never sent to a cloud model again; delete them yourself if you want them gone.`:"");
 }
 async function refresh(){
   const q=$("search").value.trim();
@@ -929,11 +944,11 @@ function drawRecords(){
         const older=plan.records_forgotten-1;
         const shown=plan.claims.slice(0,5).map(c=>`  • [${c.status}] ${c.text}`).join("\n");
         const rest=plan.claims_forgotten>5?`\n  …and ${plan.claims_forgotten-5} more`:"";
-        if(!confirm(`Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\nThey are removed from the active vault and will not return on import or restore. In this tab's conversations, everything from the first message that used them onward is cleared. Backups and copies already sent to a provider may retain them. Later revisions of what you forget, and claims that replaced the claims it removes, stay restricted to this device.`))return;
+        if(!confirm(`Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\n${conversationImpact(plan)}\n\nThey are removed from the active vault and will not return on import or restore. Backups and copies already sent to a provider may retain them. Later revisions of what you forget, and claims that replaced the claims it removes, stay restricted to this device.`))return;
         const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id)];
         const r=await vaultChange(`/api/memories/${encodeURIComponent(record.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"),result=>validForgetResult(plan,result));
         state.selected.delete(record.id);purgeForgotten([...r.record_ids.map(i=>"record:"+i),...r.claim_ids.map(i=>"claim:"+i)]);
-        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s); conversations in this tab no longer show them. Backups and provider copies are not covered.`;
+        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s), and ${r.exchanges_forgotten} saved exchange(s) from ${r.conversations_affected} conversation(s); conversations in this tab no longer show them. Backups and provider copies are not covered.`;
         try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}).`,true);return}
         setStatus(done);
       }catch(e){setStatus(e.unknown?`The Forget's outcome is unknown (${e.message}): conversations in this tab that used these items were cleared.`:e.message,true)}
@@ -1204,7 +1219,7 @@ function modelSettings(){
   return $("effort").value?{...rest,reasoning_effort:$("effort").value}:rest;
 }
 function initModelRegistry(){
- const toolbar=el('div','model-toolbar');const pick=button('Browse models',()=>modelPicker.open()),compare=button('Compare models',()=>{if(overLimit($('message').value.trim())){updateComposer();$('message').focus();return;}const chat=activeChat(),turn={id:'comparison-end'};const history=chat?historyBefore(chat,turn).history:[];modelPicker.compare({question:$('message').value,conversation:{history},source_ids:selectedRecords().map(r=>r.id),visuals:true});});
+ const toolbar=el('div','model-toolbar');const pick=button('Browse models',()=>modelPicker.open()),compare=button('Compare models',()=>{if(overLimit($('message').value.trim())){updateComposer();$('message').focus();return;}const chat=activeChat(),turn={id:'comparison-end'};const history=chat?historyBefore(chat,turn).history:[];modelPicker.compare({question:$('message').value,conversation:{history},...(chat?{conversation_id:chat.id}:{}),source_ids:selectedRecords().map(r=>r.id),visuals:true});});
  toolbar.append(pick,compare);document.querySelector('.chat-header').append(toolbar);
  modelPicker=SovereignModels.create({getSelection:()=>$("provider").value!=="local"&&$("model").value?{provider:$("provider").value,model:$("model").value,options:modelSettings()}:null,onPin:pin=>{$("provider").disabled=pin;$("model").disabled=pin||$("provider").value==="local";},onCatalog:providers=>{state.providers=providers;const selected=$('provider').value;const before=$('model').value;$('provider').replaceChildren(...providers.map(p=>{const o=el('option','',providerName(p.id));o.value=p.id;return o;}));$('provider').value=selected;updateModels(before);},onSelect:value=>{chosenOptions=value.options;chosenKey=value.provider+"/"+value.model;$('provider').value=value.provider;updateModels(value.model);updateEffort(value.options?.reasoning_effort);const chat=activeChat();if(chat){chat.provider=value.provider;chat.model=value.model;}updateComposer();$('provider').disabled=modelPicker.pinned;}});
  $('provider').addEventListener('change',()=>{chosenOptions={};});$('model').addEventListener('change',()=>{chosenOptions={};updateEffort();});

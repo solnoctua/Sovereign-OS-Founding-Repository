@@ -239,6 +239,7 @@ class ContextBundle:
     provider_profile: dict | None = None        # ADR-0010: separately versioned execution contract
     provider_request: dict | None = None        # exact JSON body; excludes credentials
     recall: dict | None = None                  # conversation turns only (ADR-0015): earlier conversations quoted
+    rests_on: tuple[str, ...] = ()              # local only: the saved exchanges this turn's history was matched to
 
     @property
     def outbound(self) -> dict | None:
@@ -747,20 +748,24 @@ SENSITIVE_SELECTED = ("Sensitive source records, including corrections of sensit
                       "be sent to cloud providers. Deselect them or use local mode.")
 RESTRICTED_HISTORY = ("An earlier reply in this conversation was written from memory that is now restricted to this device, so "
                       "this conversation cannot be sent to cloud providers. Start a new conversation or use local mode.")
+UNSAVED_HISTORY = ("An earlier exchange that would travel with this message is not saved in this conversation as it was sent: "
+                   "it was removed, forgotten or changed, or it could not be saved. Nothing was sent. Reload the page and open "
+                   "the conversation again to continue from what is saved, or start a new conversation.")
 
 
 def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ...], facts: dict,
                  policy: ContextPolicy = POLICY, conversation=None,
                  conversation_policy: ConversationPolicy = CONVERSATION, earlier: list[dict] | None = None,
                  recall_policy: recalling.RecallPolicy = recalling.POLICY,
-                 restricted_history: list[str] | tuple[str, ...] = ()) -> ContextBundle:
+                 history_state: dict | None = None) -> ContextBundle:
     """Pure policy: compile retrieved facts (see `Vault.context_candidates`) into a ContextBundle.
 
     `conversation` (ADR-0008) is the active conversation's earlier exchanges, or None for ADR-0004's single
     question. It never changes which vault items are retrieved, admitted or excluded; for a cloud target it
-    changes the outbound messages, and for every target it is bound into the token. `restricted_history` names the
-    saved exchanges in it whose reply was written from something now restricted to this device: they block a cloud
-    plan (ADR-0007 §20)."""
+    changes the outbound messages, and for every target it is bound into the token. `history_state` says what the
+    saved conversations know about it (`Vault.history_state`): an exchange that is restricted to this device, or that
+    the named conversation does not hold, blocks a cloud plan (ADR-0007 §20)."""
+    state_of_history = history_state or {"rests_on": [], "restricted": [], "unsaved": False}
     history = None if conversation is None else conversation_history(conversation, conversation_policy)
     boundary = "local" if provider == "local" else "cloud"
     included: list[ContextItem] = []
@@ -791,8 +796,10 @@ def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ..
                      if r["pinned"] and r["effective_sensitivity"] not in policy.cloud_sensitivities]
         if sensitive:
             blocked = {"code": "sensitive_selected", "ids": sensitive, "detail": SENSITIVE_SELECTED}
-        elif restricted_history:
-            blocked = {"code": "restricted_history", "ids": list(restricted_history), "detail": RESTRICTED_HISTORY}
+        elif state_of_history["restricted"]:
+            blocked = {"code": "restricted_history", "ids": list(state_of_history["restricted"]), "detail": RESTRICTED_HISTORY}
+        elif state_of_history["unsaved"]:
+            blocked = {"code": "unsaved_history", "ids": [], "detail": UNSAVED_HISTORY}
     summary = binding = found = None
     if history is not None and earlier is not None:
         # ADR-0015: excerpts of other saved conversations, chosen for this message alone. They never change which
@@ -824,7 +831,8 @@ def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ..
     token = _token(policy, question, provider, boundary, pinned, included, excluded, blocked,
                    list(messages) if messages else None, retrieval, binding)
     return ContextBundle(policy, question, provider, boundary, terms_of(retrieval_text(question, policy)), tuple(pinned), tuple(included),
-                         tuple(excluded), blocked, retrieval, messages, token, summary, recall=found)
+                         tuple(excluded), blocked, retrieval, messages, token, summary, recall=found,
+                         rests_on=tuple(state_of_history["rests_on"]))
 
 
 def compile_context(vault, question: str, provider: str, pinned: list[str],
@@ -850,7 +858,12 @@ def compile_context(vault, question: str, provider: str, pinned: list[str],
         # A second read snapshot (ADR-0015 §5): the token is recomputed when the message is sent, and saving the turn
         # checks again that every quoted exchange still exists.
         earlier = vault.recall_turns(conversation_id, recalling.POLICY.scan_limit, policy.max_lineage_depth)
-    restricted = (vault.restricted_history(conversation, policy.max_lineage_depth)
-                  if conversation and provider != "local" else ())
-    return build_bundle(question, provider, pinned, facts, policy, conversation, earlier=earlier,
-                        restricted_history=restricted)
+    state = (vault.history_state(conversation, conversation_id, policy.max_lineage_depth)
+             if conversation and provider != "local" else None)
+    bundle = build_bundle(question, provider, pinned, facts, policy, conversation, earlier=earlier, history_state=state)
+    # For the local review only, and read only for what is quoted: the items each quoted exchange holds.
+    quoted = bundle.recall["included"] if bundle.recall else []
+    held = vault.exchange_refs([r["turn_id"] for r in quoted]) if quoted else {}
+    for r in quoted:
+        r["refs"] = held[r["turn_id"]]
+    return bundle

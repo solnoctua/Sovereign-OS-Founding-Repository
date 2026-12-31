@@ -33,15 +33,23 @@ question. That is the single largest gap between this application and the produc
    (`recall: false`). Without a match the request and its token are ADR-0008's, byte for byte; a single question
    (ADR-0004) never recalls.
 5. **Sensitivity.** An exchange may leave the device only if every vault item its reply was compiled with still exists
-   and is effectively private under ADR-0007's rule, lineage and evidence-set integrity included, and no earlier exchange
-   of its conversation is restricted. Otherwise it is listed as `sensitive_cloud` and never sent. The recall read is a second snapshot; the token is recomputed on send and saving
+   and is effectively private under ADR-0007's rule, lineage and evidence-set integrity included, and nothing it rests on
+   is restricted: the exchanges before it, those it quotes, and so on back (ADR-0007 §20). Otherwise it is listed as `sensitive_cloud` and never sent. The recall read is a second snapshot; the token is recomputed on send and saving
    re-checks that every quoted exchange exists.
-6. **Forget.** A saved turn inherits the vault references of every exchange it quoted, and of the cloud exchanges before
-   it in either conversation (ADR-0007 §20), so the existing Forget triggers
-   remove it with the item, in the same transaction. No schema change (schema stays 6).
+6. **Forget.** A saved turn inherits the vault references held by every exchange it quoted, so the existing Forget triggers
+   remove it with the item, in the same transaction. No schema change (schema stays 6). It does not inherit those of
+   the exchanges *before* the one it quoted. If that one is removed only because it came later in its conversation, the
+   quoting turn stays on this device, restricted: it is never sent to a cloud model again (ADR-0007 §20).
+   - **Known cost.** Quotations of quotations carry references on without end. In a synthetic vault (1,000 records, 25
+     topics, three same-topic quotations per turn, one turn in five also quoting another topic), one Forget removed a
+     median 8% and at most 71% of 2,000 saved exchanges, and 22% and 88% of 4,000. Without cross-topic quotation: 3% and
+     5% of 2,000. The Forget dialog says how many before anything is removed.
+     References also fill the vault file: 780 MiB for 14,600 exchanges, against 84 MiB with the alternative.
+   - **Alternative for the founder (D-3).** Inherit only the quoted turn's own items: at most 5% of 2,000. Turns two quotations away would then stay, restricted, instead of being removed.
 7. **Correction by the person.** Deleting a conversation or an exchange removes it from recall; archiving a
    conversation removes it from recall until it is unarchived. Deleting a conversation does not remove later turns
-   that already quoted it: those are the person's own conversations, and unlike Forget, deletion makes no such promise.
+   that already quoted it: those are the person's own conversations, and unlike Forget, deletion makes no such promise. They take over the deleted
+   exchange's references, so they stay usable, and a later Forget or restriction still reaches them.
 
 ## What this does not do (known limits)
 
@@ -57,6 +65,7 @@ question. That is the single largest gap between this application and the produc
 
 - D-1: accept recall as described (conversation text may be quoted across conversations and providers, with review).
 - D-2: archive excludes a conversation from recall (chosen here as the simplest correction control), or does not.
+- D-3: how far Forget follows quotations of quotations: all the way (as built), or one step (decision 6).
 
 ## Evidence
 

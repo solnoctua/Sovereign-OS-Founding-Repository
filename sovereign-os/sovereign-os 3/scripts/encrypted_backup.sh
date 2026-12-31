@@ -58,7 +58,9 @@ if [ "$CMD" != summary ]; then
   case "$IMAGE" in *.sparseimage) ;; *) die "--image must end in .sparseimage." ;; esac
 fi
 if [ -n "$URL" ]; then
-  case "$URL" in http://127.0.0.1:[0-9]*|http://localhost:[0-9]*) ;; *) die "--url must be http://127.0.0.1:PORT (loopback only)." ;; esac
+  # The whole string, so that nothing after the port can name another host ("http://127.0.0.1:8765@other-host/").
+  LOOPBACK='^http://(127\.0\.0\.1|localhost):[0-9]{1,5}/?$'   # in a variable: bash 3.2 and later then agree on quoting
+  [[ "$URL" =~ $LOOPBACK ]] || die "--url must be http://127.0.0.1:PORT (loopback only)."
   URL="${URL%/}"
 fi
 # The vault's content goes to this machine only: never through a proxy named in the environment.

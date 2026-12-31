@@ -526,7 +526,8 @@ def test_row15_authority_and_support_are_untouched(client, vault):
         assert x["support"] == rules.support_of(states) == "stale"
         assert x["authoritative"] == rules.is_authoritative(x["status"], x["support"], x["integrity"])
         assert "effective_sensitivity" not in x
-    assert set(vault.forget_preview("b")) == {"record_id", "impact_token", "records_forgotten", "claims_forgotten", "records", "claims"}
+    assert set(vault.forget_preview("b")) == {"record_id", "impact_token", "records_forgotten", "claims_forgotten", "records", "claims",
+                                              "exchanges_forgotten", "conversations_affected", "exchanges_restricted"}
     assert vault.forget_preview("b")["claims"][0]["id"] == c["id"]
 
 
@@ -858,4 +859,173 @@ def test_a_restricted_reply_is_never_sent_again_as_history(client, vault, calls,
     assert local["disclosure"]["blocked"] is None
     other = {**body, "conversation": {"history": [{"role": "user", "content": "Kestrel ledger?"},
                                                   {"role": "assistant", "content": "Another answer", "provider": "kimi"}]}}
-    assert client.post("/api/context/compile", json=other).json()["disclosure"]["blocked"] is None
+    blocked = client.post("/api/context/compile", json=other).json()["disclosure"]["blocked"]
+    assert (blocked and blocked["code"]) == ("unsaved_history" if named else None)     # unnamed, it is text the person supplied
+
+
+def rests_on(turns, bad):
+    """Independent reference: `turns` is id -> (conversation, cloud, quoted ids), in the order they were saved."""
+    def restricted(t):
+        conversation, _, quoted = turns[t]
+        before = [o for o in list(turns)[:list(turns).index(t)] if turns[o][0] == conversation and turns[o][1]]
+        return t in bad or any(restricted(q) for q in quoted) or (turns[t][1] and bool(before) and restricted(before[-1]))
+    return {t: restricted(t) for t in turns if turns[t][1]}
+
+
+@pytest.mark.parametrize("seed", range(25))
+def test_deleting_exchanges_neither_frees_nor_restricts_what_rested_on_them(vault, seed):
+    rng = random.Random(seed)
+    restore(vault, [rec("old", status="superseded", text="Unrelated"), rec("item", supersedes="old"), rec("fine")])
+    turns, bad = {}, set()
+    for n in range(16):
+        t, conversation, cloud = f"t{n}", f"c{rng.randrange(4)}", rng.random() < .8
+        quoted = [q for q in turns if cloud and turns[q][0] != conversation and turns[q][1] and rng.random() < .15]
+        uses = rng.random() < .15
+        turn(vault, conversation, t, [("source", "item" if uses else "fine")], kind="cloud" if cloud else "local",
+             recalled=[{"turn_id": q, "label": "C1"} for q in quoted])
+        turns[t] = (conversation, cloud, quoted)
+        bad |= {t} if uses else set()
+    gone = {t for t in turns if rng.random() < .3}
+    for t in gone:
+        assert vault.delete_turn(turns[t][0], t)
+    whole = f"c{rng.randrange(4)}"
+    vault.delete_conversation(whole)
+    survivors = {t for t in turns if turns[t][0] != whole} - gone
+    assert not any(restricted(vault).values())                                        # deleting made nothing worse
+    assert json.loads(json.dumps(vault.export()))["conversations"] is not None        # and the vault still backs up
+    vault.delete("old")                                                               # `item` is now unverifiable
+    assert restricted(vault) == {t: r for t, r in rests_on(turns, bad).items() if t in survivors}
+    shown = [q["turn_id"] for c in vault.list_conversations() for t in vault.get_conversation(c["id"])["turns"] for q in t["recalled"]]
+    assert set(shown) <= {q for _, _, quoted in turns.values() for q in quoted}       # what was handed on is not shown as quoted
+
+
+def test_restriction_follows_quotations_across_conversations_and_blocks_their_history(client, vault, calls):
+    restore(vault, [rec("old", status="superseded", text="Unrelated"), rec("item", supersedes="old")])
+    turn(vault, "one", "a1", [("source", "item")])
+    turn(vault, "one", "a2")
+    turn(vault, "two", "b1", recalled=[{"turn_id": "a2", "label": "C1"}])             # holds no reference to `item`
+    turn(vault, "two", "b2")
+    turn(vault, "three", "c1", recalled=[{"turn_id": "b2", "label": "C1"}])
+    turn(vault, "four", "d1")
+    with raw(vault) as db:
+        assert db.execute("SELECT turn_id FROM conversation_turn_refs").fetchall() == [("a1",)]
+    assert not any(restricted(vault).values())
+    vault.delete("old")
+    assert restricted(vault) == {"a1": True, "a2": True, "b1": True, "b2": True, "c1": True, "d1": False}
+    for conversation, tid, expected in (("three", "c1", "restricted_history"), ("four", "d1", None)):
+        history = [{"role": "user", "content": f"Kestrel ledger asked {tid}"},
+                   {"role": "assistant", "content": f"Kestrel ledger answered {tid}", "provider": "kimi"}]
+        plan = client.post("/api/context/compile", json={"question": "And?", "provider": "kimi", "conversation_id": conversation,
+                                                         "conversation": {"history": history}}).json()
+        assert (plan["disclosure"]["blocked"] or {}).get("code") == expected
+
+
+@pytest.mark.parametrize("damage", ["DELETE FROM conversation_turns WHERE id='a1'",
+                                    "UPDATE conversation_turns SET items='[' WHERE id='b1'",
+                                    "UPDATE conversation_turns SET items='[1]' WHERE id='b1'",
+                                    "UPDATE conversation_turns SET items='{}' WHERE id='a1'"])
+def test_a_link_that_cannot_be_followed_restricts(vault, damage):
+    turn(vault, "one", "a1")
+    turn(vault, "two", "b1", recalled=[{"turn_id": "a1", "label": "C1"}])
+    turn(vault, "two", "b2")
+    with raw(vault, "foreign_keys=ON") as db:
+        db.execute(damage)
+    if "{}" in damage:
+        assert not any(restricted(vault).values())       # readable, and it names nothing
+    else:
+        assert restricted(vault)["b1"] and restricted(vault)["b2"]
+        vault.delete_turn("two", "b1")                   # deleting the damaged one does not free the next
+        assert restricted(vault)["b2"]
+
+
+def test_forget_says_which_exchanges_go_and_what_stays_is_restricted(client, vault):
+    a, other = note(client), note(client, "Unrelated")
+    turn(vault, "one", "a0", [("source", other["id"])])
+    turn(vault, "one", "a1", [("source", a["id"])])
+    turn(vault, "one", "a2")
+    turn(vault, "two", "b1", recalled=[{"turn_id": "a1", "label": "C1"}])             # quotes it: goes too
+    turn(vault, "three", "c1", recalled=[{"turn_id": "a2", "label": "C1"}])           # rests on it further back: stays
+    turn(vault, "three", "c2")
+    url = f"/api/memories/{a['id']}"
+    plan = client.get(url + "/forget-preview").json()
+    counts = {"exchanges_forgotten": 3, "conversations_affected": 2, "exchanges_restricted": 2}
+    assert {k: plan[k] for k in counts} == counts
+    turn(vault, "two", "b2")                                                          # the effect changed since the preview
+    assert client.delete(url, params={"expected_impact": plan["impact_token"]}).status_code == 409
+    plan = client.get(url + "/forget-preview").json()
+    assert plan["exchanges_forgotten"] == 4
+    result = client.delete(url, params={"expected_impact": plan["impact_token"]}).json()
+    assert {k: result[k] for k in counts} == {**counts, "exchanges_forgotten": 4}
+    assert restricted(vault) == {"a0": False, "c1": True, "c2": True}
+    assert client.get(f"/api/memories/{other['id']}/forget-preview").json()["exchanges_restricted"] == 0
+
+
+# --- History is what was saved, and stays so until the reply is saved ------------------------------------
+
+def converse(client, tid, history=(), conversation="chat", during=None, **extra):
+    body = {"question": f"Kestrel ledger asked {tid}", "provider": "kimi", "conversation": {"history": list(history)},
+            "conversation_id": conversation, **extra}
+    plan = client.post("/api/context/compile", json=body).json()
+    r = client.post("/api/ask", json={**body, "turn_id": tid, "approve_cloud_disclosure": True, "context_token": plan["context_token"]})
+    if r.status_code != 200:
+        return plan["disclosure"]["blocked"]["code"], None
+    lines = [json.loads(line) for line in r.text.splitlines()] if extra.get("stream") else [r.json()]
+    return lines[-1]["saved"], [{"role": "user", "content": body["question"]},
+                                {"role": "assistant", "content": "Mocked answer", "provider": "kimi"}]
+
+
+@pytest.fixture
+def slow(monkeypatch, calls):
+    """A provider during whose reply `act` runs once: whatever the person does meanwhile."""
+    state = {"act": lambda: None}
+
+    async def events():
+        yield {"type": "delta", "text": "Mocked answer"}
+        state["act"]()
+        yield {"type": "done", "provider": "kimi", "model": "m", "complete": True, "usage": None}
+
+    def generate(provider, messages, *, profile, stream):
+        if stream:
+            return events()
+        state["act"]()
+        return "Mocked answer"
+    monkeypatch.setattr(providers, "generate", generate)
+    return state
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("change", ["forget", "remove", "delete", "restore"])
+def test_nothing_is_saved_when_the_history_a_reply_was_written_from_is_gone(client, vault, slow, stream, change):
+    item = note(client)
+    saved, first = converse(client, "t1", source_ids=[item["id"]], stream=stream)
+    assert saved["stored"]
+    vault_backup = {**vault.export(conversations=False), "records": [], "tombstones": [{"id": item["id"], "deleted_at": T}]}
+    act = {"forget": lambda: vault.delete(item["id"]), "remove": lambda: vault.delete_turn("chat", "t1"),
+           "delete": lambda: vault.delete_conversation("chat"), "restore": lambda: vault.restore_trusted(vault_backup)}[change]
+    slow["act"] = act
+    saved, _ = converse(client, "t2", first, stream=stream, question="And then?")
+    assert saved == {"stored": False, "reason": "history_changed"}
+    assert restricted(vault) == {}
+    slow["act"] = lambda: None
+    assert converse(client, "t3", first, stream=stream)[0] == "unsaved_history"            # the old text does not travel either
+
+
+def test_history_must_be_what_the_named_conversation_holds(client, vault, slow):
+    saved, first = converse(client, "t1")
+    assert saved["stored"] and converse(client, "t2", first)[0]["stored"]
+    for altered in ([{**first[0], "content": first[0]["content"] + " "}, first[1]], [first[0], {**first[1], "content": "Mocked answer "}]):
+        assert converse(client, "x", altered)[0] == "unsaved_history"
+    assert converse(client, "x", first, conversation="another")[0] == "unsaved_history"     # saved, but not there
+    local = client.post("/api/context/compile", json={"question": "?", "provider": "local", "conversation_id": "another",
+                                                      "conversation": {"history": first}}).json()
+    assert local["disclosure"]["blocked"] is None
+
+
+def test_one_reply_that_was_not_saved_does_not_block_its_conversation(client, vault, slow, monkeypatch):
+    _, first = converse(client, "t1")
+    with monkeypatch.context() as m:
+        m.setattr(vault, "record_turn", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("disk full")))
+        saved, second = converse(client, "t2", first)
+    assert saved == {"stored": False, "reason": "storage_error"}
+    assert converse(client, "t3", first + second)[0] == "unsaved_history"
+    assert converse(client, "t3", first)[0]["stored"]                                      # what the interface sends: only saved ones
