@@ -65,3 +65,23 @@ question. That is the single largest gap between this application and the produc
 budgets, marker quoting). Rollback: remove `recall.py` and its call sites; stored turns stay readable because a
 `recall` entry in a turn's `items` is ignored by older readers only after that removal is paired with the one-line
 filter in `Vault.get_conversation`.
+
+## Addendum 2026-12-31: four repairs from review of PR 35
+
+Each was reported by automated review, reproduced by a failing test, and repaired without a schema or policy-value change.
+
+1. **A quoted exchange now brings the dependencies of the history it was written from.** An exchange can repeat a
+   memory that only an earlier exchange in its conversation retrieved. Quoting it inherits, and its eligibility to
+   leave the device is judged on, its own references and those of every exchange before it in that conversation.
+   Tests: `test_a_quoted_exchange_brings_the_dependencies_of_the_history_it_was_written_from`,
+   `test_an_exchange_after_one_that_used_non_private_memory_never_leaves_the_device`.
+2. **A reopened turn reports its durable references** (`refs`), so the tab's Forget tracking still covers a turn
+   whose quoted conversation was deleted and can no longer be shown.
+   Test: `test_a_reopened_turn_reports_its_dependencies_even_when_what_it_quoted_is_gone`.
+3. **A plan describes at most 30 left-out exchanges** and counts the rest (`excluded_omitted`), so a large history
+   cannot make a plan larger than the reply stream carries. The fingerprint still covers every match.
+   Test: `test_a_large_history_cannot_make_a_plan_too_big_to_deliver_and_the_approval_still_binds_every_match`.
+4. **A quoted conversation is named by its first message, never by its manual title.** A manual title can repeat a
+   later exchange and is cleared with it by Forget; a copy on another conversation's recall card would not be. The
+   title is display only and was never sent to a model.
+   Test: `test_a_quoted_conversation_is_named_by_its_first_message_never_by_a_title_that_can_repeat_later_memory`.
