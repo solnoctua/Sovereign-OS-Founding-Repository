@@ -1039,7 +1039,7 @@ function applyPreferences(prefs){
 let renaming=null;   // {chat, close}: the single open title editor
 function startRename(){
   const chat=activeChat();if(!chat||renaming)return;
-  const slot=$("title-slot"),h=$("chat-title"),input=el("input","title-input");
+  const slot=$("title-slot"),h=$("chat-title"),input=el("input","title-input");input.setAttribute("autocorrect","off");
   const initial=chatTitle(chat);
   Object.assign(input,{id:"title-input",type:"text",value:initial});
   input.setAttribute("aria-label","Conversation title");input.setAttribute("aria-describedby","title-help");
@@ -1081,8 +1081,8 @@ async function init(){
  $("connections").addEventListener("click",showConnections);
  $("usage").addEventListener("toggle",()=>{if($("usage").open)loadUsage()});
  $("visual-examples").addEventListener("click",showExamples);
- $("appearance").addEventListener("click",()=>{const root=document.documentElement,light=root.dataset.theme!=="light";root.dataset.theme=light?"light":"dark";root.dataset.themeChosen="1";themeLabel();
-   api("/api/preferences",{method:"PUT",body:JSON.stringify({theme:root.dataset.theme})}).catch(()=>{$("appearance").title+=" Not saved: the server could not store it."})});
+ $("appearance").addEventListener("click",()=>{const root=document.documentElement,light=root.dataset.theme!=="light";root.dataset.theme=light?"light":"dark";root.dataset.themeChosen="1";themeLabel();$("appearance").title="Saving this choice…";
+   api("/api/preferences",{method:"PUT",body:JSON.stringify({theme:root.dataset.theme})}).then(themeLabel,()=>{$("appearance").title="Not saved: the server could not store this choice."})});
  themeLabel();
  window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener?.("change",()=>queueMicrotask(themeLabel));   // brand.js follows the system
  $("connections-close").addEventListener("click",()=>$("connections-dialog").close());

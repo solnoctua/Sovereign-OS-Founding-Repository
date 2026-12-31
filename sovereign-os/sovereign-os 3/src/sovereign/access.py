@@ -15,13 +15,13 @@ import ipaddress
 import re
 import secrets
 import time
-from collections import deque
 
 CODE_SECONDS = 60
 IDLE_SECONDS = 12 * 60 * 60
 MAX_SESSIONS = 32                       # the least recently used one is dropped, so open pages cannot grow memory
-MAX_FAILED_CODES, FAILED_WINDOW = 20, 60
 SESSION_PATH = "/api/session"           # the only exempt route, and only for POST
+PROOF_PATH = "/api/session/proof"
+NONCE_HEADER, PROOF_HEADER = "x-sovereign-nonce", "x-sovereign-proof"
 
 MAX_WRITE_BYTES = 8 * 1024 * 1024       # room for the largest conversation the compiler accepts (64 x 16,000 characters)
 MAX_SESSION_BYTES = 4096
@@ -29,16 +29,27 @@ LOCKED = "Locked. Open Sovereign again from the terminal: python -m sovereign op
 _HOST = re.compile(r"(127\.0\.0\.1|localhost|testserver)(:[0-9]{1,5})?")
 
 
-class TooManyGuesses(Exception):
-    pass
-
-
 def new_secret() -> str:
     return secrets.token_urlsafe(32)
 
 
-def _sign(secret: str, value: str) -> str:
-    return hmac.new(secret.encode(), b"sovereign.open-code.v1:" + value.encode(), hashlib.sha256).hexdigest()
+def _sign(secret: str, value: str, purpose: str = "open-code") -> str:
+    return hmac.new(secret.encode(), f"sovereign.{purpose}.v1:{value}".encode(), hashlib.sha256).hexdigest()
+
+
+def proof_key(secret: str, token: str) -> str:
+    """Given to the page once, with its token, and never sent back: what the page checks the server's proofs with."""
+    return _sign(secret, token, "proof-key")
+
+
+def server_proof(key: str, nonce: str) -> str:
+    """Shows that whoever answers holds `key`. With the secret itself as key, it marks a refusal as Sovereign's."""
+    return _sign(key, nonce, "server-proof")
+
+
+def nonce_in(headers) -> str | None:
+    value = headers.get(NONCE_HEADER, "")
+    return value if re.fullmatch(r"[0-9a-f]{32,64}", value) else None
 
 
 def one_time_code(secret: str, now: float | None = None) -> str:
@@ -66,19 +77,15 @@ class Access:
         self._clock = clock             # wall time: idle hours include the time the computer slept
         self._sessions: dict[str, float] = {}
         self._used: set[str] = set()    # only correctly signed codes enter, so a guesser cannot fill it
-        self._failed: deque[float] = deque()
 
     def exchange(self, code: str) -> str | None:
+        """A session token for an unused code. Wrong codes are not counted: a 256-bit signature is what stops guessing,
+        and a shared count would let any page or account that can send wrong codes keep the owner out."""
         now = self._clock()
-        while self._failed and now - self._failed[0] > FAILED_WINDOW:
-            self._failed.popleft()
-        if len(self._failed) >= MAX_FAILED_CODES:
-            raise TooManyGuesses
         value, _, signature = code.rpartition(".")
         # The signature is checked first; the time is parsed only from a value this secret signed.
         if (not _same(signature, _sign(self.secret, value)) or value in self._used
                 or not -2 <= now - int(value.split(".")[0]) <= CODE_SECONDS):
-            self._failed.append(now)
             return None
         self._used.add(value)
         token = secrets.token_urlsafe(32)
@@ -103,9 +110,13 @@ class Access:
         return _same(token, self.secret) or match is not None
 
 
-def refusal(access: Access, scope, headers, backup_bytes: int) -> tuple[int, str] | None:
-    """Why this request may not proceed, or None. One check for the whole application: any path at or under `/api`,
-    registered or not, needs a token. The path is the one the router uses, never one rebuilt from the Host header."""
+def in_api(path: str) -> bool:
+    return path == "/api" or path.startswith("/api/")
+
+
+def refusal(access: Access, scope, path: str, headers, backup_bytes: int) -> tuple[int, str] | None:
+    """Why this request or WebSocket may not proceed, or None. One check for the whole application: any path at or under
+    `/api`, registered or not, needs a token. `path` is the one the router will match."""
     server = (scope.get("server") or ("",))[0]
     try:
         exposed = not ipaddress.ip_address(server).is_loopback
@@ -119,10 +130,10 @@ def refusal(access: Access, scope, headers, backup_bytes: int) -> tuple[int, str
     origin = headers.get("origin", "")
     if origin and origin not in {f"http://127.0.0.1:{host_port}", f"http://localhost:{host_port}", "http://testserver"}:
         return 403, "Cross-origin request denied"
-    path, method = scope["path"], scope["method"]
-    if path != "/api" and not path.startswith("/api/"):
+    method = scope.get("method", "GET")     # a WebSocket has none
+    if not in_api(path):
         return None
-    opening = path == SESSION_PATH and method == "POST"
+    opening = scope["type"] == "http" and path == SESSION_PATH and method == "POST"
     if not opening and not access.allows(headers.get("authorization")):
         return 401, LOCKED
     if method in ("GET", "HEAD", "OPTIONS"):

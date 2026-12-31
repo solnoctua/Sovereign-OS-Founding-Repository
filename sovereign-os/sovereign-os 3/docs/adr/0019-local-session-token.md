@@ -11,28 +11,36 @@
 
 1. **One check for every request.** Anything at or under `/api`, registered or not, needs
    `Authorization: Bearer <token>`, compared in constant time; otherwise 401. The only exemption is
-   `POST /api/session`. The check reads the path the router uses, not one rebuilt from the `Host` header, which a
-   caller controls. Host and Origin checks stay, and Host is now matched exactly.
+   `POST /api/session`. The check reads the same path as the router, whatever `root_path` is and also when the app is
+   mounted in another, never one rebuilt from the `Host` header, which a caller controls. WebSocket connections pass
+   the same check (there are none today). Host and Origin checks stay, and Host is now matched exactly.
 2. **The secret.** The launcher makes a new 256-bit secret at every start. An app created without one makes its own, so
    it is never open. No setting or environment variable turns the check off. The secret is never in argv, an address or
    a log. It is written only to 0600 files in the private folder: `server.json` for the `open` command, and
    `authorization.header` for `encrypted_backup.sh --header-file`. Both are removed when the server stops.
 3. **Opening the page.** A one-time code is signed with the secret (HMAC-SHA-256), lasts 60 seconds and works once. It
    travels in the link's fragment, which browsers do not send. The page removes it from the address at once and trades
-   it for a session token kept in a JavaScript closure. 20 failed codes in a minute stop all exchanges until the minute
-   passes. Sessions live in server memory, end after 12 idle hours or when the server stops, and number at most 32.
+   it for a session token kept in a JavaScript closure. Failed codes are not counted: a code carries a 256-bit
+   signature, so guessing is hopeless, and a limit would let any page or program keep the owner out. Sessions live in server memory, end after 12 idle hours or when the server stops, and number at most 32.
 4. **Difference from the review.** The review had the launcher request a code from the server. Here the holder of the
    secret signs one itself. That needs no second endpoint and no network client in the application package.
 5. **The vault.** The default is `~/Library/Application Support/Sovereign.noindex/sovereign.db` on macOS and
    `~/.local/share/sovereign/sovereign.db` (or `$XDG_DATA_HOME`) on Linux: folder 0700, file 0600, outside every Git
-   worktree. `SOVEREIGN_DB_PATH` still overrides it. Start is refused, before the vault is opened, if the folder, the
+   worktree. `SOVEREIGN_DB_PATH` still overrides it, but not to a place inside a Git worktree. Start is refused, before the vault is opened, if the folder, the
    vault or a side file is a link, belongs to someone else, or is open to group or others.
 6. **An earlier `./data/sovereign.db`** stops the first start until the person chooses `--copy-existing` (one SQLite
-   snapshot, checked, original untouched) or `--start-fresh`.
+   snapshot, checked, original untouched) or `--start-fresh`. What a killed copy leaves is removed at the next start.
 7. Every API write states its size and is bounded: 8 MiB, or the backup limit for import and restore. Chunked bodies
-   are refused. `Referrer-Policy: no-referrer` is sent. The launchers bind only `127.0.0.1`, and the app refuses a
+   are refused. `Referrer-Policy: no-referrer` and `Cross-Origin-Opener-Policy: same-origin` are sent. The launchers bind only `127.0.0.1`, and the app refuses a
    request that arrived on any other interface.
 8. `sovereign.app:app` no longer exists: importing the module opened a vault. Use `create_app()`.
+9. **The page checks who answers.** When Sovereign stops, any program on the computer, even another account's, can take
+   its port, and an open tab would hand it the next message. So before each request the tab sends a random challenge to
+   `/api/session/proof`, and only the server that opened the session can answer it, with a key given to the tab once.
+   A wrong answer locks the page and nothing is sent. This costs one small local request per request.
+   A tab closed while a change waits for that answer asks before it closes, because the change is not sent yet.
+10. **One server per state folder,** held by a file lock, so `open` always means that one. Closing the terminal stops
+    the server like Ctrl-C and removes its run files; under `nohup` it keeps running.
 
 ## What a reload costs
 
@@ -44,7 +52,8 @@ where Sovereign runs, or run `python -m sovereign open`. Pasting a link into the
 - **When a session ends without a reload,** the tab locks in place and keeps its draft and conversation. A refused read
   is repeated after unlocking. A refused change is reported, never repeated by itself.
 
-A "leave this page?" prompt was considered and left out, because it would also appear on every ordinary close.
+A "leave this page?" prompt for drafts was considered and left out, because it would also appear on every ordinary
+close. The one in decision 9 appears only in the moment a change is on its way.
 
 ## Limits
 
@@ -53,7 +62,16 @@ A "leave this page?" prompt was considered and left out, because it would also a
 - The browser's launch command can show a code to other accounts for a moment, and the first navigation may be in
   browser history. The code works once, for 60 seconds. Someone who wins that race gets a session, and the owner sees
   "already used".
-- Another local account can send bad codes and delay unlocking by a minute at a time. Open pages are not affected.
+- **Another program on the port after a stop.** Realistic attacker: another account on the same computer, or a program
+  of the owner's own, waiting for Sovereign to stop. Two gaps remain. If the server stops in the milliseconds between
+  the answer and the request, that one request can go to the program. And a tab *reloaded* or opened while the other
+  program holds the port shows that program's page, which can imitate Sovereign and ask for text. The terminal is the
+  reliable sign: type into a page only when its link came from a running Sovereign.
+- A local program without a token can hold about as many half-open connections as the process may have files open, and
+  the server then stops answering until they close (seen with a limit of 256). uvicorn has no header timeout, and its
+  `limit_concurrency` would refuse the owner as well. Nothing is disclosed or lost.
+- After a forced kill (`kill -9`) or power loss the run files stay. Their secret opens nothing: each start makes a new one.
+- `SOVEREIGN_DB_PATH` can still name a vault that a second Sovereign with another state folder also opens.
 - Permission bits are checked, not macOS access control lists. The vault is not encrypted by Sovereign.
 - An earlier vault left in `./data` keeps its old permissions and is outside Forget until the person deletes it. Its
   saved theme is not copied.
@@ -62,11 +80,11 @@ A "leave this page?" prompt was considered and left out, because it would also a
 ## Validation
 
 - `tests/adversarial/test_access.py`: every registered route, unknown and later-added paths; missing, wrong, query and
-  cookie tokens; replayed, expired and forged codes; guess limit; idle end; crafted Host; other interface; body sizes.
-- `tests/test_private_start.py`: folder and file refusals, the earlier-vault choice, consistent copy, and the real
-  `python -m sovereign` and `sovereign-dev.py` processes.
+  cookie tokens; replayed, expired and forged codes; many wrong codes; root path and mounting; WebSockets; server proof; idle end; crafted Host; other interface; body sizes.
+- `tests/test_private_start.py`: folder and file refusals, the earlier-vault choice, consistent and killed copies, simultaneous
+  starts, a closed terminal, and the real `python -m sovereign` and `sovereign-dev.py` processes.
 - `tests/browser/test_access_ui.py`: locked screen, one-time link, reload and reopen, ended session, export, another
-  local origin.
+  local origin, a hostile page that floods codes, another program answering on the port.
 - Not verified: macOS itself (tests ran on Linux), a second real user account, and Safari or Firefox.
 
 ## Reversal

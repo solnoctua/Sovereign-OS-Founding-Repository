@@ -18,7 +18,7 @@ To use your subscriptions, put their settings in front:
 SOVEREIGN_CLAUDE_SUBSCRIPTION=1 SOVEREIGN_CHATGPT_SUBSCRIPTION=1 python -m sovereign
 ```
 
-It prints a link and opens it in your browser. The link works once, for 60 seconds. Ctrl-C stops the server.
+It prints a link and opens it in your browser. The link works once, for 60 seconds. Ctrl-C or closing the terminal stops the server. Only one Sovereign runs at a time; a second start tells you to use `open`.
 
 **The page says "Locked".** This happens after a reload, in a new tab, after a restart, and after 12 hours without use. Do one of these:
 
@@ -39,7 +39,7 @@ Put the same settings in front if you use them. After copying, check that your c
 
 **It refuses to start.** The folder, the vault or one of its side files can be read by other accounts, is a link, or belongs to someone else. When the permissions are the cause, the message gives the `chmod` command to run.
 
-- `SOVEREIGN_DB_PATH=/path/to/vault.db` names another vault. The same checks apply to it and its folder.
+- `SOVEREIGN_DB_PATH=/path/to/vault.db` names another vault. The same checks apply to it and its folder, and it must be outside every Git worktree.
 - `SOVEREIGN_STATE_DIR` names another folder for the running server's private files. Use the same value for `open`.
 - `--no-browser` prints the link without opening it.
 - For `encrypted_backup.sh`, pass `--header-file` with the `authorization.header` file in the private folder. It exists only while the server runs.

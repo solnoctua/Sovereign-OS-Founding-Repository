@@ -4,23 +4,28 @@
 
 It reports which Threshold 3 requirements (docs/SECURITY-GATE.md, THRESHOLD3-READINESS.md section 1) hold here. It
 changes no file or setting, never opens the vault, and never prints a key value or stored content. Anything it cannot
-establish is UNKNOWN, never PASS. It does not open the gate. Standard library only: importing `sovereign.app` would
-open a vault and `sovereign.chatgpt` needs httpx, so neither is imported here.
+establish is UNKNOWN, never PASS. It does not open the gate. Standard library only: of the application it imports just
+`access`, which holds no state, never `app` (it opens a vault) or `chatgpt` (it needs httpx).
 """
 from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass
+import hashlib
+import hmac
 import http.client
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shlex
 import stat
 import subprocess
 import sys
 import time
+
+from . import access
 
 PASS, FAIL, UNKNOWN, MANUAL = "PASS", "FAIL", "UNKNOWN", "MANUAL"
 NOTICE = ("This command does not open the Security Gate. Only the owner's explicit approval after independent "
@@ -28,11 +33,15 @@ NOTICE = ("This command does not open the Security Gate. Only the owner's explic
 TIMEOUT = 15
 MAX_CONFIG_BYTES = 1024 * 1024
 BACKUP_DAYS = 35                                    # the readiness plan asks for one backup per month
-STARTUP_FILES = (".zshrc", ".zprofile", ".zshenv", ".zlogin", ".bash_profile", ".bashrc", ".profile")
+ZSH_FILES = (".zshrc", ".zprofile", ".zshenv", ".zlogin", ".zlogout")
+STARTUP_FILES = ZSH_FILES + (".bash_profile", ".bash_login", ".bashrc", ".profile", ".bash_logout", ".cshrc", ".tcshrc",
+                             ".login")
 KEY_NAME = (r"(?:[A-Z][A-Z0-9_]*_API_KEY|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|OPENAI_ACCESS_TOKEN)")
-# An assignment with a value, commented out or not (a commented key is still a key in a file).
-KEY_LINE = re.compile(r"(?:(?<![A-Za-z0-9_$])(" + KEY_NAME + r")[ \t]*=[ \t]*|\b(?:setenv|set[ \t]+-\w+)[ \t]+("
-                      + KEY_NAME + r")[ \t]+)(?!\"\"|''|[;#\s]|$)", re.MULTILINE)
+# An assignment with a value, commented out or not (a commented key is still a key in a file). Empty quotes are no value
+# unless something follows them, and "#" starts a comment only after a space.
+KEY_LINE = re.compile(r"(?:(?<![A-Za-z0-9_$])(" + KEY_NAME + r")(?:[ \t]*=(?=\S)|[ \t]*=[ \t]+(?!#))|"
+                      r"\b(?:setenv|set(?:[ \t]+-[-\w]+)*)[ \t]+(" + KEY_NAME + r")[ \t]+(?!#)|"
+                      r"\bSETUVAR\b[^\n]*?[ \t](" + KEY_NAME + r"):)(?!(?:\"\"|'')*(?:[;\s]|$))", re.MULTILINE)
 SYNC_PREFIXES = ("dropbox", "onedrive", "google drive", "googledrive", "my drive", "icloud", "synologydrive",
                  "box sync")
 
@@ -61,12 +70,13 @@ def run(argv: list[str], home: str) -> tuple[int, str, str]:
     return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
 
-def fetch_status(port: int) -> int:
-    """The status of an unauthenticated read. The body is never read."""
+def fetch_status(port: int, nonce: str) -> tuple[int, str]:
+    """The status of a read without a token, and the server's proof for this nonce. The body is never read."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)   # never uses a proxy
     try:
-        connection.request("GET", "/api/memories")
-        return connection.getresponse().status
+        connection.request("GET", "/api/memories", headers={access.NONCE_HEADER: nonce})
+        response = connection.getresponse()
+        return response.status, response.getheader(access.PROOF_HEADER, "")
     finally:
         connection.close()
 
@@ -110,15 +120,21 @@ class Gate:
         self.cwd = Path(cwd or Path.cwd())
         self.project = Path(project or Path(__file__).resolve().parents[2])
         self.uid = os.getuid() if uid is None else uid
-        chosen = Path(vault).expanduser() if vault else Path(self.environ["SOVEREIGN_DB_PATH"]) if self.environ.get(
-            "SOVEREIGN_DB_PATH") else default_vault(self.home, system, self.environ)
-        self.vault = self.cwd / chosen
+        chosen = vault or self.environ.get("SOVEREIGN_DB_PATH")
+        self.vault = self.place(chosen) if chosen else default_vault(self.home, system, self.environ)
         self.folder = self.vault.parent
-        self.backup = self.cwd / Path(backup).expanduser() if backup else None
-        self.state = self.cwd / Path(self.environ.get("SOVEREIGN_STATE_DIR")
-                                     or self.home / ".config/sovereign").expanduser()
+        self.backup = self.place(backup) if backup else None
+        state = self.environ.get("SOVEREIGN_STATE_DIR")
+        self.state = self.place(state) if state else self.home / ".config/sovereign"
+        # Where `python -m sovereign` records its running server (private_files.state_folder).
+        self.run_file = (self.place(state) if state else default_vault(self.home, system, self.environ).parent) \
+            / "server.json"
 
     # Helpers
+
+    def place(self, text: str) -> Path:
+        """A configured path as the application reads it: `~` is the home folder, the rest relative to here."""
+        return self.home / text[2:] if text.startswith("~/") else self.cwd / Path(text).expanduser()
 
     def mac(self, *argv: str) -> tuple[int, str, str]:
         if self.system != "darwin":
@@ -149,6 +165,8 @@ class Gate:
             return "is not a folder" if directory else "is not a regular file"
         if info.st_uid != self.uid:
             return "belongs to another user"
+        if not directory and info.st_nlink != 1:
+            return "has a second name somewhere (a hard link)"
         if info.st_mode & (0o077 if directory else 0o177):
             return f"has permissions {stat.S_IMODE(info.st_mode):04o}"
         return None
@@ -206,11 +224,12 @@ class Gate:
         return FAIL, f"The vault in {self.show(self.folder)} is not private: {'; '.join(problems)}.", fix
 
     def old_vault(self):
-        places = {(base / "data/sovereign.db").resolve() for base in (self.project, self.cwd)}
-        if any(lstat(place) is not None for place in places):
-            return FAIL, ("An old vault, data/sovereign.db, is still in the project folder; it may hold earlier data."
-                          ), "Look at it yourself, then delete it or move it into the vault folder."
-        return PASS, "There is no old data/sovereign.db in the project folder or the current folder."
+        for folder in {(base / "data").resolve() for base in (self.project, self.cwd)}:
+            if lstat(folder) is not None and any(p.name.startswith("sovereign.db") for p in folder.iterdir()):
+                return FAIL, ("An old vault, data/sovereign.db, or a file that belonged to it is still in the project "
+                              "folder; it may hold earlier data."
+                              ), "Look at it yourself, then delete it or move it into the vault folder."
+        return PASS, "No file named data/sovereign.db* is in the project folder or the current folder."
 
     def sync(self):
         folders = [self.folder] + ([self.state] if lstat(self.state) is not None else [])
@@ -220,6 +239,9 @@ class Gate:
                 return FAIL, f"{self.show(folder)} is inside a synchronised folder, so copies leave this Mac.", move
         if self.system != "darwin":
             raise Unsure("Synchronisation can only be checked on macOS.")
+        vault = lstat(self.vault)
+        if vault is not None and not stat.S_ISDIR(vault.st_mode) and vault.st_nlink != 1:
+            raise Unsure("The vault has a second name somewhere (a hard link), which could be in a synchronised folder.")
         for folder in folders:
             for name in ("Desktop", "Documents"):
                 if not any(under(item, home / name) for item in (folder, folder.resolve())
@@ -298,6 +320,14 @@ class Gate:
 
     def key_files(self):
         files = [self.home / name for name in STARTUP_FILES]
+        if self.environ.get("ZDOTDIR"):
+            files += [self.place(self.environ["ZDOTDIR"]) / name for name in ZSH_FILES]
+        fish = (self.place(self.environ["XDG_CONFIG_HOME"]) if self.environ.get("XDG_CONFIG_HOME")
+                else self.home / ".config") / "fish"
+        files += [fish / "config.fish", fish / "fish_variables"]
+        if lstat(fish / "conf.d") is not None:
+            files += sorted(p for p in (fish / "conf.d").iterdir() if p.suffix == ".fish")
+        files = list(dict.fromkeys(files))
         for base in dict.fromkeys((self.project, *(p for p in self.project.parents if lstat(p / ".git")))):
             files += sorted(p for p in base.iterdir() if p.name.startswith(".env")
                             and not p.name.endswith((".example", ".sample", ".template")))
@@ -312,7 +342,7 @@ class Gate:
             except OSError:
                 unread.append(self.show(Path(path.name)))
                 continue
-            names = sorted({a or b for a, b in KEY_LINE.findall(text)})
+            names = sorted({a or b or c for a, b, c in KEY_LINE.findall(text.replace("\\\n", ""))})
             if names:
                 found.append(f"{self.show(Path(path.name))} ({', '.join(names)})")
         if found:
@@ -320,7 +350,8 @@ class Gate:
                 "Delete those lines, then replace the keys at the provider."
         if unread:
             raise Unsure(f"Could not read {', '.join(unread)}.")
-        return PASS, "Your shell startup files and the project's .env files assign no known provider key."
+        return PASS, ("The zsh, bash, csh and fish startup files in your home folder and the project's .env files assign "
+                      "no known provider key (files that those load are not followed).")
 
     def chatgpt(self):
         folder = lstat(self.state)
@@ -353,17 +384,33 @@ class Gate:
                 'rm -i "$HOME"/Downloads/sovereign-export*.json "$HOME"/Downloads/sovereign-conversation*.json'
         return PASS, "Downloads holds no unencrypted Sovereign export under its usual name."
 
-    def api_token(self):
+    def running(self) -> dict | None:
+        """The private record of the running server, or None. It is what makes an answer on the port Sovereign's."""
+        info = lstat(self.run_file)
+        if info is None or self.private(self.run_file, info):
+            return None
         try:
-            status = self.fetch(self.port)
+            record = json.loads(self.run_file.read_text(encoding="utf-8"))
+            return record if type(record["port"]) is int and isinstance(record["secret"], str) else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def api_token(self):
+        record, start = self.running(), "Start Sovereign with python -m sovereign, then run this again."
+        port, nonce = record["port"] if record else self.port, secrets.token_hex(32)
+        try:
+            status, proof = self.fetch(port, nonce)
         except ConnectionRefusedError:
-            raise Unsure(f"No server is running on port {self.port}, so the token could not be tested.",
-                         "Start Sovereign, then run this again.") from None
-        if status == 401:
-            return PASS, "The running server refuses to list memories without a token (only that route was tried)."
+            raise Unsure(f"No server is running on port {port}, so the token could not be tested.", start) from None
         if status == 200:
-            return FAIL, "The running server gives out memories to any program on this machine, without a token.", \
+            return FAIL, f"The program on port {port} answers a request for memories without a token.", \
                 "Update Sovereign to a version with the session token, then restart it."
+        # The secret is not sent: only the server that wrote the record can compute this proof.
+        if not record or not hmac.compare_digest(proof.encode(), access.server_proof(record["secret"], nonce).encode()):
+            raise Unsure(f"A program answers on port {port}, but it did not prove that it is the Sovereign recorded in "
+                         "your private folder.", start)
+        if status == 401:
+            return PASS, "Your running Sovereign refuses to list memories without a token (only that route was tried)."
         raise Unsure(f"The server answered {int(status)}, which says nothing about the token.")
 
     def encrypted_backup(self):
@@ -371,14 +418,27 @@ class Gate:
             raise Unsure("No backup was checked, because no path was given.",
                          "python -m sovereign.gate --backup /Volumes/YOUR_DISK")
         info = lstat(self.backup)
-        images = [(p.stat().st_mtime, p) for p in self.backup.iterdir()
-                  if p.suffix == ".sparseimage" and p.is_file()] if self.backup.is_dir() else \
-            [(info.st_mtime, self.backup)] if info and stat.S_ISREG(info.st_mode) else []
-        make = "bash scripts/encrypted_backup.sh backup --image /Volumes/YOUR_DISK/NAME.sparseimage " \
+        images = [p for p in self.backup.iterdir() if p.suffix == ".sparseimage" and p.is_file()] \
+            if self.backup.is_dir() else [self.backup] if info and stat.S_ISREG(info.st_mode) else []
+        make = 'bash scripts/encrypted_backup.sh backup --image "/Volumes/YOUR_DISK/vela-$(date +%Y%m%d).sparseimage" ' \
                "--url http://127.0.0.1:8765"
         if not images:
             return FAIL, "There is no encrypted backup at the path you gave.", make
-        made, latest = max(images)
+        # encrypted_backup.sh writes NAME.sparseimage.sha256 last, only after a complete backup. The date is the one in
+        # the name: opening or copying an image changes its file time.
+        dated = []
+        for image in images:
+            day = re.search(r"(?<!\d)(20\d{6})(?!\d)", image.name)
+            try:
+                made = time.mktime(time.strptime(day[1], "%Y%m%d")) if day else None
+            except ValueError:
+                made = None
+            if made is not None and lstat(Path(f"{image}.sha256")) is not None:
+                dated.append((made, image))
+        if not dated:
+            raise Unsure("No image there has both a date in its name (vela-YYYYMMDD.sparseimage) and the .sha256 file that "
+                         "the backup script writes when it finishes, so none can be recognised as a complete backup.", make)
+        made, latest = max(dated)
         if self.synced(latest):
             return FAIL, "The latest backup is in a synchronised folder.", "Move it to an offline disk."
         code, out, err = self.mac("/usr/bin/hdiutil", "isencrypted", str(latest))
@@ -388,12 +448,17 @@ class Gate:
         if found[0] == "NO":
             return FAIL, "The latest backup is not encrypted.", make
         days = (time.time() - made) / 86400
-        if days < -1:
+        if days < 0:
             raise Unsure("The latest backup is dated in the future, so its age is not known.")
-        age = f"{max(0, int(days))} day{'s' * (int(days) != 1)} old"
+        age = f"{int(days)} day{'s' * (int(days) != 1)} old"
         if days > BACKUP_DAYS:
-            return FAIL, f"The latest encrypted backup is {age}; the plan is one a month.", make
-        return PASS, f"The latest encrypted backup is {age} (this does not prove that it restores)."
+            return FAIL, f"The latest encrypted backup is {age} by its name; the plan is one a month.", make
+        with latest.open("rb") as image:
+            digest = hashlib.file_digest(image, "sha256").hexdigest()
+        if Path(f"{latest}.sha256").read_text(encoding="utf-8", errors="replace").strip() != digest:
+            return FAIL, "The latest backup differs from the checksum written with it, so it is damaged or was changed.", make
+        return PASS, (f"The latest image is encrypted, matches the checksum the backup script writes on completion, and is "
+                      f"{age} by its name. Its contents were not opened: use the script's verify command for that.")
 
     CHECKS = (("filevault", "FileVault", filevault), ("vault-files", "Vault files", vault_files),
               ("old-vault", "Old vault", old_vault), ("sync", "No sync", sync),

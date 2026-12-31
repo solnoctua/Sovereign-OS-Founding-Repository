@@ -1,6 +1,7 @@
 """The Threshold 3 machine check (ADR-0021). macOS tool answers are simulated; nothing here ran on a Mac."""
 from __future__ import annotations
 
+import hashlib
 import http.server
 import json
 import os
@@ -8,10 +9,11 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
-from sovereign import gate
+from sovereign import access, gate
 from sovereign.gate import FAIL, MANUAL, NOTICE, PASS, UNKNOWN
 
 CANARY = "sk-CANARY-do-not-print-7f3a"
@@ -19,6 +21,19 @@ SWAP = "vm.swapusage: total = 2048.00M  used = 1024.50M  free = 1023.50M"
 DESTINATION = ("====================================================\nName          : Disk\nKind          : Local\n"
                "Mount Point   : /Volumes/Disk\nID            : 0A1B2C3D-0000-0000-0000-000000000000\n")
 DATA = "/System/Volumes/Data"
+SECRET = "synthetic-server-secret-" + "x" * 20
+
+
+def image(folder: Path, days: int = 0, name: str = "vela") -> Path:
+    """A stand-in for a finished backup: a dated name and the checksum file the script writes last."""
+    path = folder / f"{name}-{time.strftime('%Y%m%d', time.localtime(time.time() - days * 86400))}.sparseimage"
+    path.write_text(CANARY)
+    Path(f"{path}.sha256").write_text(hashlib.sha256(CANARY.encode()).hexdigest() + "\n")
+    return path
+
+
+def genuine(status):
+    return lambda port, nonce: (status, access.server_proof(SECRET, nonce))
 
 
 class Mac:
@@ -49,8 +64,10 @@ def world(tmp_path):
         path.mkdir(parents=True)
     folder.chmod(0o700)
     (home / ".config/sovereign").chmod(0o700)
-    for path in (folder / "sovereign.db", folder / "sovereign.db-wal", home / ".config/sovereign/chatgpt-signin.json",
-                 tmp_path / "disk/a.sparseimage"):
+    image(tmp_path / "disk")
+    (folder / "server.json").write_text(json.dumps({"pid": os.getpid(), "port": 8765, "secret": SECRET}))
+    (folder / "server.json").chmod(0o600)
+    for path in (folder / "sovereign.db", folder / "sovereign.db-wal", home / ".config/sovereign/chatgpt-signin.json"):
         path.write_text(CANARY)
         path.chmod(0o600)
 
@@ -59,7 +76,7 @@ def world(tmp_path):
 
     w = World()
     w.home, w.project, w.folder, w.vault, w.disk = home, project, folder, folder / "sovereign.db", tmp_path / "disk"
-    w.probes = dict(runner=Mac(), fetch=lambda port: 401, system="darwin", home=home, environ={}, project=project,
+    w.probes = dict(runner=Mac(), fetch=genuine(401), system="darwin", home=home, environ={}, project=project,
                     cwd=project)
 
     def check(name, vault=None, backup=w.disk, **changes):
@@ -194,8 +211,11 @@ def test_vault_path_order(world):
 def test_an_old_vault_in_the_clone_fails(world):
     assert world.check("old-vault").status == PASS
     (world.project / "data").mkdir()
-    (world.project / "data/sovereign.db").touch()
-    assert world.check("old-vault").status == FAIL
+    for name in ("sovereign.db", "sovereign.db-wal", "sovereign.db-journal", "sovereign.db.bak"):   # F-14: leftovers
+        (world.project / "data" / name).touch()
+        assert world.check("old-vault").status == FAIL, name
+        (world.project / "data" / name).unlink()
+    assert world.check("old-vault").status == PASS
 
 
 @pytest.mark.parametrize("where", ["Library/Mobile Documents/com~apple~CloudDocs/S", "library/cloudstorage/X/S",
@@ -284,14 +304,18 @@ def test_a_refused_folder_is_unknown(world, monkeypatch):
         assert result.status == UNKNOWN and CANARY not in result.summary
 
 
-@pytest.mark.parametrize("status,expected", [(401, PASS), (200, FAIL), (403, UNKNOWN), (404, UNKNOWN), (500, UNKNOWN)])
-def test_token_probe_against_a_real_socket(world, status, expected):
+@pytest.mark.parametrize("status,proves,expected", [
+    (401, True, PASS), (200, True, FAIL), (200, False, FAIL), (403, True, UNKNOWN), (500, True, UNKNOWN),
+    (401, False, UNKNOWN)])                                     # F-4: a 401 from any other program proves nothing
+def test_token_probe_against_a_real_socket(world, status, proves, expected):
     seen = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            seen.append((self.path, self.headers.get("Authorization")))
+            seen.append((self.path, self.headers.get("Authorization"), SECRET in str(self.headers)))
             self.send_response(status)
+            if proves:
+                self.send_header(access.PROOF_HEADER, access.server_proof(SECRET, self.headers[access.NONCE_HEADER]))
             self.send_header("Content-Length", "1000000")       # promised but never sent: reading it would hang
             self.end_headers()
 
@@ -300,35 +324,121 @@ def test_token_probe_against_a_real_socket(world, status, expected):
 
     with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        (world.folder / "server.json").write_text(json.dumps({"port": server.server_port, "secret": SECRET}))
         try:
-            result = world.check("api-token", fetch=gate.fetch_status, port=server.server_port)
+            result = world.check("api-token", fetch=gate.fetch_status)
         finally:
             server.shutdown()
-    assert result.status == expected and seen == [("/api/memories", None)]
+    assert result.status == expected and seen == [("/api/memories", None, False)]
+
+
+def test_token_probe_against_the_real_application(world, tmp_path):
+    import uvicorn
+    from sovereign.app import create_app
+    app = create_app(str(tmp_path / "app.db"), secret=SECRET)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="critical", lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.02)
+    record = world.folder / "server.json"
+    port = server.servers[0].sockets[0].getsockname()[1]
+    try:
+        record.write_text(json.dumps({"port": port, "secret": SECRET}))
+        assert world.check("api-token", fetch=gate.fetch_status).status == PASS
+        record.write_text(json.dumps({"port": port, "secret": SECRET + "another run"}))
+        assert world.check("api-token", fetch=gate.fetch_status).status == UNKNOWN
+        record.unlink()
+        assert world.check("api-token", fetch=gate.fetch_status, port=port).status == UNKNOWN
+    finally:
+        server.should_exit = True
+        thread.join(10)
+
+
+def test_the_run_file_is_where_the_application_writes_it(world, monkeypatch):
+    from sovereign import private_files
+    monkeypatch.setenv("HOME", str(world.home))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setattr(private_files.sys, "platform", "darwin")
+    for state in (None, "~/.config/sovereign"):
+        monkeypatch.setenv("SOVEREIGN_STATE_DIR", state) if state else monkeypatch.delenv("SOVEREIGN_STATE_DIR", raising=False)
+        assert gate.Gate(**{**world.probes, "environ": os.environ}).run_file == private_files.state_folder() / private_files.RUN_FILE
+    (world.folder / "server.json").chmod(0o644)
+    assert world.check("api-token").status == UNKNOWN           # a record others can read proves nothing
 
 
 @pytest.mark.parametrize("error", [ConnectionRefusedError(), TimeoutError(CANARY), ValueError(CANARY)])
 def test_no_usable_server_is_unknown(world, error):
-    def fetch(port):
+    def fetch(port, nonce):
         raise error
     assert world.check("api-token", fetch=fetch).status == UNKNOWN
 
 
 def test_backup_age_presence_and_place(world, tmp_path):
-    image = world.disk / "a.sparseimage"
-    assert world.check("backup", backup=image).status == PASS
+    today = next(world.disk.glob("*.sparseimage"))
+    assert world.check("backup", backup=today).status == PASS
     assert world.check("backup", backup=None).status == UNKNOWN
     assert world.check("backup", backup=tmp_path / "none").status == FAIL
-    now = image.stat().st_mtime
-    os.utime(image, (now, now - 40 * 86400))
-    assert world.check("backup").status == FAIL
-    (world.disk / "b.sparseimage").touch()                      # the latest one counts
-    assert world.check("backup").status == PASS
-    os.utime(image, (now, now + 10 * 86400))
-    assert world.check("backup").status == UNKNOWN
+    disk = tmp_path / "disk2"
+    disk.mkdir()
+    old = image(disk, days=40)                                  # just written, as a copied or opened image looks
+    assert world.check("backup", backup=disk).status == FAIL
+    image(disk, days=3)
+    assert "3 days old" in world.check("backup", backup=disk).summary
+    image(disk, days=-3)
+    assert world.check("backup", backup=disk).status == UNKNOWN and old.exists()
     (tmp_path / "Dropbox").mkdir()
-    (tmp_path / "Dropbox/c.sparseimage").touch()
+    image(tmp_path / "Dropbox")
     assert world.check("backup", backup=tmp_path / "Dropbox").status == FAIL
+
+
+def test_an_image_that_is_not_a_finished_backup_is_not_one(world, tmp_path):   # F-5
+    disk = tmp_path / "disk2"
+    disk.mkdir()
+    (disk / "holiday-photos.sparseimage").write_text("x")
+    assert world.check("backup", backup=disk).status == UNKNOWN
+    unfinished = image(disk)
+    Path(f"{unfinished}.sha256").unlink()
+    assert world.check("backup", backup=disk).status == UNKNOWN
+    image(disk).write_text("changed since the checksum was written")
+    assert world.check("backup", backup=disk).status == FAIL
+    undated = image(disk, name="x").rename(disk / "undated.sparseimage")
+    Path(f"{undated}.sha256").write_text(hashlib.sha256(CANARY.encode()).hexdigest())
+    assert world.check("backup", backup=undated).status == UNKNOWN
+    summary = world.check("backup").summary
+    assert "not opened" in summary and "verify" in summary      # says what was not established
+
+
+@pytest.mark.parametrize("name,text", [                         # F-6
+    (".bash_login", "export OPENAI_API_KEY={}"), (".config/fish/config.fish", "set -gx ANTHROPIC_API_KEY {}"),
+    (".config/fish/config.fish", "set -g -x ANTHROPIC_API_KEY {}"), (".config/fish/conf.d/k.fish", "set --export KIMI_API_KEY {}"),
+    (".config/fish/fish_variables", "SETUVAR --export OPENAI_API_KEY:{}"), (".cshrc", "setenv OPENAI_API_KEY {}"),
+    (".zshrc", 'OPENAI_API_KEY=""{}'), (".zshrc", "OPENAI_API_KEY=''\"\"{}"), (".zshrc", "OPENAI_API_KEY=#{}"),
+    (".zshrc", "export OPENAI_API_KEY\\\n={}"), ("zsh/.zshrc", "export OPENAI_API_KEY={}")])
+def test_keys_in_less_common_places_and_forms(world, name, text):
+    path = world.home / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    environ = {"ZDOTDIR": str(world.home / "zsh")}
+    path.write_text(text.format(CANARY) + "\n")
+    result = world.check("key-files", environ=environ)
+    assert result.status == FAIL and CANARY not in str(result)
+    path.write_text(text.format("").replace("=#", "= #") + "\n")
+    assert world.check("key-files", environ=environ).status == PASS
+
+
+def test_a_tilde_in_a_configured_path_is_the_home_folder(world):    # F-14
+    folder = world.home / "Documents/S"
+    folder.mkdir(parents=True, mode=0o700)
+    (folder / "v.db").touch(0o600)
+    environ = {"SOVEREIGN_DB_PATH": "~/Documents/S/v.db"}
+    assert gate.Gate(**{**world.probes, "environ": environ}).vault == folder / "v.db"
+    assert world.check("sync", environ=environ, runner=Mac(defaults="1\n")).status == FAIL
+
+
+def test_a_hard_linked_vault_passes_nothing(world):             # F-14
+    (world.home / "Dropbox").mkdir()
+    (world.home / "Dropbox/copy.db").hardlink_to(world.vault)
+    assert world.check("vault-files").status == FAIL and world.check("sync").status == UNKNOWN
 
 
 def test_only_read_only_commands_with_absolute_paths(world):
@@ -378,7 +488,7 @@ def test_real_command_on_a_bad_home(world, flags, tmp_path):
 
 def test_macos_checks_are_unknown_elsewhere(world):
     results = gate.Gate(None, str(world.disk), **{**world.probes, "system": "linux", "environ":
-                        {"SOVEREIGN_DB_PATH": str(world.vault)}}).results()
+                        {"SOVEREIGN_DB_PATH": str(world.vault), "SOVEREIGN_STATE_DIR": str(world.folder)}}).results()
     unknown = {r.id for r in results if r.status == UNKNOWN}
     assert unknown == {"filevault", "sync", "time-machine", "spotlight", "swap", "backup"}
     assert not world.probes["runner"].calls
