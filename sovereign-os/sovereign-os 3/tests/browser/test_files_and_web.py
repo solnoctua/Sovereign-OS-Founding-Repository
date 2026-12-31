@@ -293,5 +293,7 @@ def test_files_past_the_page_picture_limit_are_kept_as_text(page, server):
     expect(page.locator("#draft-files .file-open")).to_have_text(["a.pdf", "b.pdf"])
     expect(page.locator("#draft-files .file-chip").first).to_contain_text("2 pages")
     expect(page.locator("#draft-files .file-chip").last).not_to_contain_text("page")
+    attach(page, ("scan.pdf", pdf("")))                                          # nothing would be left of a scan
+    expect(page.locator("#draft-files .file-chip").last).to_contain_text("scan.pdf was not attached: this conversation already holds its limit of 2 page pictures")
     send(page, "Compare them")
     expect(page.locator(".msg.review")).to_contain_text("Read as text only, because this conversation holds its limit of page pictures")

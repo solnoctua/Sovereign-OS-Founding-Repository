@@ -442,7 +442,7 @@ async function attachFiles(list){
       if(!wanted())continue;                                  // removed while it was being read
       const others=[...carriedFiles(),...state.draftFiles.filter(f=>f.file).map(f=>f.file)],total=others.reduce((n,f)=>n+f.text.length,file.text.length);
       if(others.reduce((n,f)=>n+(f.pages?.length||0),file.pages?.length||0)>state.files.max_request_pages){
-        if(file.kind==="image"||!file.text.trim())throw new Error(`this conversation already holds its limit of ${state.files.max_request_pages} page pictures`);
+        if(file.kind==="image"||!file.text.trim()||file.text.startsWith("[Picture only:"))throw new Error(`this conversation already holds its limit of ${state.files.max_request_pages} page pictures`);
         file.pages=[];file.note=("Read as text only, because this conversation holds its limit of page pictures: formulas and figures may be lost. "+(file.note||"")).slice(0,500);
       }
       if(total>state.files.max_request_chars)throw new Error("this conversation's files would hold too much text");
