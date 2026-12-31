@@ -306,3 +306,18 @@ def test_a_large_history_cannot_make_a_plan_too_big_to_deliver_and_the_approval_
     assert len(json.dumps(plan)) < 60_000                              # the browser reads a stream event of 262,144 at most
     turns[1999]["restricted"] = True                                   # a change in an exchange that is not listed
     assert recall.select(context.terms_of("question infrastructure"), turns, context.terms_of, "cloud")["fingerprint"] != plan["fingerprint"]
+
+
+def test_a_quoted_conversation_is_named_by_its_first_message_never_by_a_title_that_can_repeat_later_memory(client):
+    # A1 depends on nothing; A2 uses a record; the manual title repeats it. Quoting A1 must not carry the title into
+    # another conversation's display, where a Forget of the record (which clears A2 and the title) would not reach.
+    record = note(client, "Helios Orbital leases its launch pads from the port authority.")
+    vault = client.app.state.vault
+    vault.record_turn("a", "a1", message="Tell me about Helios Orbital.", reply="Helios Orbital is a launch company.", items=[], **TURN)
+    vault.record_turn("a", "a2", message="Who owns the pads?", reply="The port authority.",
+                      items=[{"id": record, "type": "record", "role": "evidence", "label": "E1"}], **TURN)
+    assert client.patch("/api/conversations/a", json={"title": "Helios leases pads from the port authority"}).status_code == 200
+    (quoted,) = [t for t in vault.recall_turns("b", 10) if t["id"] == "a1"]
+    assert quoted["title"] == "Tell me about Helios Orbital." and quoted["refs"] == []
+    vault.record_turn("b", "b1", message="Compare.", reply="A launch company.", items=[], recalled=[{"turn_id": "a1", "label": "C1"}], **TURN)
+    assert client.get("/api/conversations/b").json()["turns"][0]["recalled"][0]["title"] == "Tell me about Helios Orbital."
