@@ -620,7 +620,7 @@ function reviewCard(chat,turn){
   if(plan.recall?.included.length)actions.append(button("Send without earlier conversations",()=>{turn.recall=false;prepare(chat,turn)},"secondary"));
   else if(turn.recall===false)actions.append(button("Search earlier conversations",()=>{turn.recall=true;prepare(chat,turn)},"secondary"));
   card.append(actions);
-  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent. You are asked again if the model changes, a plan is blocked or the page is reloaded. Sensitive items never leave this device. The provider's retention policy applies.`));
+  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent. You are asked again if the model changes, a plan is blocked or the page is reloaded. ${onThisComputer(turn.provider)?"Sensitive items are not given to the model.":"Sensitive items never leave this device. The provider's retention policy applies."}`));
   return card;
 }
 // ADR-0015: passages of other saved conversations. Shown as discussion, never as memory or evidence.

@@ -293,7 +293,7 @@ def test_the_canary_notices_anything_that_is_not_loopback():
                                     "p11\nn*:11434\nn192.168.1.5:50001->203.0.113.9:443\n")
     assert [(c["pid"], c["local"]) for c in script.violations(seen)] == [(11, "*:11434"), (11, "192.168.1.5:50001")]
     assert [script.suggestion(gb)[1] for gb in (8, 16, 24, 36, 64)] == [
-        "qwen3.5:4b", "gemma4:12b", "gpt-oss:20b", "gemma4:26b", "qwen4:35b-a3b"]
+        "qwen3.5:4b", "qwen3.5:9b", "gpt-oss:20b", "gemma4:26b", "qwen4:35b-a3b"]
 
 
 def test_the_launcher_never_drops_the_request_for_local_only(monkeypatch):

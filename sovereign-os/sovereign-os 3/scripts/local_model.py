@@ -32,7 +32,7 @@ BASE = "http://127.0.0.1:11434"
 # (least memory in GB, model, download in GB, context tokens). Checked against ollama.com on 2026-12-31; a starting
 # point by size, not a quality result measured in Sovereign.
 SUGGESTED = ((48, "qwen4:35b-a3b", 37, 65_536), (32, "gemma4:26b", 18, 32_768), (24, "gpt-oss:20b", 14, 32_768),
-             (16, "gemma4:12b", 8, 16_384), (0, "qwen3.5:4b", 3.3, 8_192))
+             (16, "qwen3.5:9b", 6.6, 16_384), (0, "qwen3.5:4b", 3.3, 8_192))
 HOME = Path.home()
 TRACES = (".ollama", "Library/Logs/Ollama", "Library/Caches/ollama", "Library/Caches/com.electron.ollama",
           "Library/Application Support/Ollama")

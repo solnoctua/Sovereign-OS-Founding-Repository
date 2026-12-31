@@ -21,12 +21,12 @@ Downloading needs the internet. Everything after step 4 works without it. A **Lo
 | Mac memory | Suggested model | Download | Context |
 | --- | --- | --- | --- |
 | 8 GB | `qwen3.5:4b` | 3.3 GB | 8,192 |
-| 16 GB | `gemma4:12b` | 8 GB | 16,384 |
+| 16 GB | `qwen3.5:9b` | 6.6 GB | 16,384 |
 | 24 GB | `gpt-oss:20b` | 14 GB | 32,768 |
 | 32 GB | `gemma4:26b` | 18 GB | 32,768 |
 | 48 GB or more | `qwen4:35b-a3b` | 37 GB | 65,536 |
 
-Sizes are from ollama.com on 2026-12-31. The choices follow published guides and memory limits, not a comparison run in Sovereign. Another model: `setup --pull --model NAME`.
+Sizes are from ollama.com on 2026-12-31. The choices follow published guides and memory limits, not a comparison run in Sovereign. On 16 GB, `gemma4:12b` (8 GB) also fits but leaves less room for the browser and other apps. Another model: `setup --pull --model NAME`.
 
 ## Network test
 

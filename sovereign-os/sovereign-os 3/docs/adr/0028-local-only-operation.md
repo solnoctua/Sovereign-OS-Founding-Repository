@@ -46,7 +46,7 @@ No stored data changes. Unset the variable and restart to leave the mode. Plans 
 
 ## Validation
 
-`tests/test_local_only.py`, one browser test, and a run on 2026-12-31 against real Ollama 0.40.26 on Linux, inside a network namespace with loopback only, using SmolLM2 360M and invented data:
+`tests/test_local_only.py`, one browser test (all suites on 2026-12-31: 1,372 passed), and a run on 2026-12-31 against real Ollama 0.40.26 on Linux, inside a network namespace with loopback only, using SmolLM2 360M and invented data:
 
 - Sovereign answered from a saved note, streamed and not streamed. A system-call trace of Sovereign showed no attempt to reach another address.
 - With its cloud features off, a trace of Ollama showed none either. With default settings it tried to reach ollama.com at startup.
