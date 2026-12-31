@@ -47,7 +47,7 @@ This section was written before the Issue #6 repair. PR #20, the replacement for
 - **D15 (lineage sensitivity):** *updated 2026-11-05.* The founder approved the direction (Option C: records and claims, fail closed; no declassification in V1). ADR-0007 revision 2 is the Tier 2 policy proposal (PROPOSED), covering transitive lineage, missing and forgotten predecessors, legacy and malformed lineage, correction downgrades, untrusted import and fingerprint invalidation. Implementation is a separate Tier 2 PR. Governed declassification is deferred to D16 (Issue #25). Current behaviour is unchanged and not certified safe for real private data. Threshold 3's "D15 resolved" means implemented, independently audited and ratified, not direction approved.
 - **Enforcement claims:** `ARCHITECTURE.md` §14 now states, per mechanism, what K1 and K2 resist and do not resist. SQLite triggers are an integrity mechanism against connections, not a security boundary against processes; the single egress call site is a correctness property of one process, not isolation.
 
-### Usage thresholds (labels, not permissions)
+#### Usage thresholds (labels, not permissions)
 
 No threshold is authorized merely by being named. Each requires explicit threat modelling, independent verification and founder approval before any data of that class enters a vault.
 
@@ -95,3 +95,14 @@ The [Issue #15 repair](engineering/UNREADABLE-VAULT-TEXT.md) uses strict, conten
 ## Focused operational milestone checkpoint — 2026-12-02
 
 The [completion register](engineering/SECURITY-COMPLETION-REGISTER.md) records requirements, implementation, independent evidence, residual risks and founder decisions. Issue15 repair `63bfe33` now has independent PASS; malformed-row recovery remains absent. The separate project-vault technical preflight passed, while exact admission and owner discipline remain pending. D15 policy review passed but detailed ratification/implementation remain pending; Keychain is an inactive proposal. No sensitive content or new paid inference was used. The overall Security Gate remains **NOT PASSED**.
+
+## Threshold 3 implementation checkpoint — 2026-12-31
+
+This section supersedes the statements above where they say that these items are missing. The Security Gate remains **NOT PASSED**, and no private data is authorized.
+
+- **Implemented, all PROPOSED:** lineage sensitivity for records, claims, recalled conversations and conversation history ([ADR-0007](adr/0007-lineage-sensitivity.md), policy v1); a session token on every `/api` route and an owner-only vault folder outside Git ([ADR-0019](adr/0019-local-session-token.md)); backups that contain saved conversations ([ADR-0020](adr/0020-backups-with-conversations.md)); a read-only check of the machine ([ADR-0021](adr/0021-threshold3-machine-check.md)).
+- **Reviewed:** by separate sessions that did not write the code, using the same model family as the builders. [Findings](reviews/2026-12-31-access-findings.json) and [findings](reviews/2026-12-31-lineage-backup-findings.json). A review by a different model has not been done.
+- **Not verified:** anything on the owner's Mac, an encrypted image made by the changed script, and a restore on a fresh account.
+- **Backups and exports hold full transcripts.** Forget does not reach backups already made.
+- **Still required for Threshold 3:** the owner's actions and acceptances in [THRESHOLD3-READINESS](engineering/THRESHOLD3-READINESS.md) section 8. The owner alone approves the threshold.
+- **New ways for data to leave or be stored** (web search, files, stored vectors, local models) are separate changes. Each needs the checks listed there repeated before it is used with private data.
