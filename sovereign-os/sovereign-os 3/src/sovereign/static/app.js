@@ -819,21 +819,25 @@ function replyFooter(chat,turn,isLast,quoted,sentFiles){
   bar.append(withIcon(button("Copy",e=>copy(turn.reply,e.currentTarget)),"copy"));
   if(isLast){const target=$("provider").value;bar.append(withIcon(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)),"redo"))}
   bar.append(withIcon(removeButton(chat,turn),"remove"));
-  bar.append(el("span","reply-model",[providerName(turn.provider),turn.model||"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:""].filter(Boolean).join(" · ")));
+  // A dated or prefixed name of the same model is a detail; a different model is said at once.
+  const said=turn.reportedModel,other=said&&turn.model&&!said.includes(turn.model)&&!turn.model.includes(said)?said:"";
+  bar.append(el("span","reply-model",[providerName(turn.provider),turn.model||"",other?`answered by ${other}`:"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:""].filter(Boolean).join(" · ")));
   const used=turn.context?.included.length,earlier=turn.receipt?.conversation?.sent_messages||0;
-  const sent=used===undefined?"":`Sent ${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}${sentFiles.length?` · ${sentFiles.length} file${s(sentFiles.length)}`:""}${turn.web&&!turn.webUsed?.queries.length?" · no web search was needed":""}`;
+  const sent=used===undefined?"":`${turn.auto?"Sent under this conversation's approval: ":"Sent "}${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}${sentFiles.length?` · ${sentFiles.length} file${s(sentFiles.length)}`:""}${turn.web&&!turn.webUsed?.queries.length?" · no web search was needed":""}`;
   const more=el("details","reply-details");more.open=!!turn.detailsOpen;more.addEventListener("toggle",()=>{turn.detailsOpen=more.open});
-  more.append(el("summary","",sent||"Reply details"));
+  more.append(el("summary","",sent||(turn.auto?"Sent under this conversation's approval":"Reply details")));
   const facts=el("p","reply-facts");
-  if(turn.auto)facts.append(el("span","auto-sent","Sent under this conversation's approval"));
   facts.append(el("span","",`Reported model: ${turn.reportedModel||"not supplied"}${turn.reportedUpstream?" · upstream: "+turn.reportedUpstream:""}`));
   if(turn.usage)facts.append(el("span","tokens",`Tokens: ${turn.usage.input_tokens?.toLocaleString("en-US")??"?"} in / ${turn.usage.output_tokens?.toLocaleString("en-US")??"?"} out · cost unavailable`));
   more.append(facts);
   const few=list=>list.length>0&&list.length<=3;
   if(quoted.length)more.append(recallDetails(`Earlier conversations used (${quoted.length})`,quoted,few(quoted)));
-  if(turn.context){more.append(itemsDetails(`Memory used (${turn.context.included.length})`,turn.context.included,few(turn.context.included)));const removed=removedNote(turn.context);if(removed)more.append(removed)}
-  else more.append(el("p","micro","Memory details for this reply were removed from this tab after a Forget."));
-  foot.append(bar,more);return foot;
+  if(turn.context){more.append(itemsDetails(`Memory used (${turn.context.included.length})`,turn.context.included,few(turn.context.included)));}
+  foot.append(bar,more);
+  // What a Forget took away is said in view, never only inside the closed details.
+  const removed=turn.context?removedNote(turn.context):el("p","micro","Memory details for this reply were removed from this tab after a Forget.");
+  if(removed)foot.append(removed);
+  return foot;
 }
 function replyView(chat,turn,isLast){
   const wrap=el("div","msg assistant");const labels=new Map((turn.context?.included||[]).map(x=>[x.label,x]));

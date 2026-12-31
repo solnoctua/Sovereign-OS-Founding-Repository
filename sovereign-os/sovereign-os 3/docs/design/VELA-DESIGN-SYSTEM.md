@@ -107,9 +107,10 @@ loads, so a page can briefly show the system theme first.
 - **Arriving text** never shows unfinished markup (`settleMarkdown` in `render.js`). It is display only; the stored reply is untouched.
 - **Web sources** are cards, four at first. A link in the text is a small tag.
 - **Under a reply** there is one line of actions with the model's name, then one line that says what was sent. The reported
-  model, tokens and the memory and conversations used open from that line. What was sent is always visible without a click.
+  model, tokens and the memory and conversations used open from that line. What was sent, a Forget notice and a different answering model are visible without a click.
 - **Charts** have round axis steps, grouped bars, named categories, axis names, a value readout for pointer and arrow keys, and a
-  data table. Long names turn the bars sideways. A regression draws its fitted line. **Diagrams** flow downwards with arrowheads.
+  data table. Long names turn the bars sideways. A regression draws its fitted line. **Diagrams** flow downwards
+  with arrowheads, and no link passes behind a box.
 
 ## 4. Motion
 

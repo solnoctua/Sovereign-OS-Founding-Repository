@@ -73,7 +73,11 @@ def test_text_that_is_still_arriving_never_shows_raw_markup(page):
     # Nothing is lost: the finished text passes through whole, and an open code block shows what has arrived.
     assert page.evaluate("t=>settleMarkdown(t)", REPLY) == REPLY
     assert page.evaluate("t=>settleMarkdown(t)", "Run:\n\n```bash\necho **x") == "Run:\n\n```bash\necho **x"
-    assert page.evaluate("t=>settleMarkdown(t)", "It costs $5 and rises") == "It costs $5 and rises"
+    for text in ["It costs $5 and rises", "Next paragraph after\n\n" + r"$$\begin{aligned} a&=1\\[4pt] b&=2\end{aligned}$$" + "\n\nSecond.\n\nThird.",
+                 "In bash, `$$` is the process id.\n\nSecond.", "Escape it as `\\[` in a regex, then go on", "|x| is the absolute value of x",
+                 "Set $HOME to the path you want", "`a**b` and 2 ** 3 are powers", "An open $$ x\n\nmust not hide this", "$$" + "x" * 1200]:
+        assert page.evaluate("t=>settleMarkdown(t)", text) == text
+    assert page.evaluate("t=>settleMarkdown(t)", "So $$x = \\\\[4pt] y") == "So "
 
 
 def test_prices_and_formulas_can_share_a_sentence(page):
@@ -82,11 +86,45 @@ def test_prices_and_formulas_can_share_a_sentence(page):
         ("**$1,241** beats **$129** and US$5 for $x$", 1, "$1,241 beats $129 and US$5 for "),
         ("from $5/$6 to $7B", 0, "from $5/$6 to $7B"),
         ("exactly $0.06$, $2x$ and $3 + 4 = 7$.", 3, "exactly "),
+        ("the $2$nd $3$D model", 2, "the "),
     ]:
         box = render(page, text)
         assert box.locator(".katex").count() == formulas, text
         assert box.locator(".math-fallback").count() == 0
         expect(box).to_contain_text(shown)
+
+
+def test_table_cells_and_chart_data_keep_their_exact_text(page):
+    cells = ["2*3*4", "__init__.py", "C:\\_tmp", "$HOME/$USER", "$5 to $6", "[a](https://example.com)", "**Total**", "$\\sigma^2$"]
+    box = render(page, visual({"type": "table", "columns": ["a*b*c"], "rows": [[c] for c in cells]}), "mixed")
+    assert box.locator("td").all_text_contents()[:7] == [*cells[:6], "Total"]
+    expect(box.locator("th")).to_have_text("a*b*c")
+    expect(box.locator("td .katex")).to_have_count(1)
+    assert box.locator("td a").count() == 0
+
+
+def test_axes_stay_distinct_and_lines_and_names_stay_inside(page):
+    ticks = "ns=>ns.map(n=>n.textContent)"
+    box = render(page, visual({"type": "chart", "kind": "line", "xLabel": "long name " * 300, "series": [{"name": "s", "points": [[1000000 + i, 1250000 + i * 1000] for i in range(4)]}]}), "mixed")
+    shown = box.locator(".v-axis:not(.v-axis-name)").evaluate_all(ticks)
+    assert len(shown) == len(set(shown)), shown
+    assert box.locator(".v-axis-name").evaluate("n=>n.getBBox().width<=n.ownerSVGElement.viewBox.baseVal.width")
+    box = render(page, visual({"type": "regression", "points": [[0, 0], [1, 0], [2, 0], [3, 0], [4, 20]]}), "mixed")
+    assert box.locator("line.v-line").evaluate("n=>Math.max(n.y1.baseVal.value,n.y2.baseVal.value)<=Math.max(...[...n.ownerSVGElement.querySelectorAll('.v-gridline')].map(g=>g.y1.baseVal.value))")
+    box = render(page, visual({"type": "chart", "kind": "line", "series": [{"name": "s", "points": [[1, 10], [1, 20], [2, 5]]}]}), "mixed")
+    box.locator(".v-data summary").click()
+    expect(box.locator(".v-data td").nth(1)).to_have_text("10, 20")
+
+
+def test_no_diagram_link_passes_behind_a_box(page):
+    for edges in (["AB", "BC", "AC"], ["AB", "AC", "BD", "BA"], ["AB", "BC", "CD", "AD", "DA", "CA", "BB"]):
+        box = render(page, visual({"type": "diagram", "nodes": [{"id": c, "label": c} for c in "ABCD"], "edges": [list(e) for e in edges]}), "mixed")
+        assert box.locator(".v-edge").count() == len(edges)
+        hits = box.locator("svg").evaluate("""s=>{const boxes=[...s.querySelectorAll('.v-node')].map(n=>n.getBBox());let hits=0;
+            for(const e of s.querySelectorAll('.v-edge')){const n=e.getTotalLength();for(let d=2;d<n-1;d+=2){const p=e.getPointAtLength(d);
+              if(boxes.some(b=>p.x>b.x+1&&p.x<b.x+b.width-1&&p.y>b.y+1&&p.y<b.y+b.height-1))hits++}}return hits}""")
+        assert hits == 0, edges
+        expect(box.locator(".v-data summary")).to_have_text(f"View links ({len(edges)})")
 
 
 @pytest.mark.parametrize("block", [
@@ -146,6 +184,12 @@ def test_many_web_sources_stay_short_and_details_stay_open_across_redraws(page):
     expect(reply.locator(".tokens")).to_be_hidden()
     summary.click()
     expect(reply.locator(".tokens")).to_contain_text("8,412 in / 3 out")
+    expect(reply.locator(".reply-model")).not_to_contain_text("answered by")
+    page.evaluate("()=>{const t=activeChat().turns[0];t.reportedModel='another-one';t.context.removed=2;t.auto=true}")
     page.wait_for_function("()=>activeChat().turns[0].detailsOpen===true")
     page.evaluate("drawChat()")
     expect(reply.locator(".tokens")).to_be_visible()
+    page.evaluate("()=>{activeChat().turns[0].detailsOpen=false;drawChat()}")   # said in view, not only inside the details
+    expect(reply.get_by_text("2 items considered for this message were removed")).to_be_visible()
+    expect(summary).to_contain_text("under this conversation's approval")
+    expect(reply.locator(".reply-model")).to_contain_text("answered by another-one")

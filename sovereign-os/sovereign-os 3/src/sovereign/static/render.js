@@ -7,7 +7,8 @@ const markdownParser=window.markdownit({html:false,linkify:false,typographer:fal
 function isMoney(text,at){
   if(text[at]!=="$"||!/\d/.test(text[at+1]||""))return false;
   let end=at+1;while(end<text.length&&text[end]!=="$")end+=text[end]==="\\"?2:1;
-  return end>=text.length||/\s/.test(text[end-1])||/[\w\\$]/.test(text[end+1]||"");
+  if(end>=text.length||/\s/.test(text[end-1])||/[\d$]/.test(text[end+1]||""))return true;
+  return /[\w\\]/.test(text[end+1]||"")&&!/^\S*\w$/.test(text.slice(at+1,end));   // $2$nd and $3$D are formulas
 }
 markdownParser.inline.ruler.before("math_inline_double","money",(state,silent)=>{
   if(!isMoney(state.src,state.pos))return false;
@@ -101,15 +102,47 @@ function renderMarkdown(text,cite){
   try{appendTokens(root,markdownParser.parse(value,{}),cite)}catch{root.textContent=value}
   return root;
 }
-// One line of Markdown inside a table cell or caption of a native visual: emphasis, formulas and citations, no blocks.
-function renderInline(text,cite){
-  const root=mdNode("span","md-line"),value=String(text);
-  try{appendTokens(root,markdownParser.parseInline(value,{}),cite)}catch{root.textContent=value}
-  return root;
+// A table cell of a native visual. Its strings are data, so they stay exactly as written (2*3*4, __init__.py, C:\_tmp)
+// apart from three unmistakable marks standing on their own: a $formula$, **bold** and a source label.
+function renderCell(text,cite){
+  const root=mdNode("span","md-line"),value=String(text);let end=0;
+  for(const m of value.matchAll(/(?<![\w$*\\])(?:\$([^\s$][^$\n]{0,400})\$|\*\*([^\s*][^*\n]{0,400})\*\*)(?![\w$*])/g)){
+    if(m[1]!==undefined&&(isMoney(value,m.index)||/\s$/.test(m[1])||!(/[\\^_={}]/.test(m[1])||/^[A-Za-z]$/.test(m[1]))))continue;
+    citeText(root,value.slice(end,m.index),cite);
+    if(m[1]!==undefined)root.append(mathNode(m[1],false));else{const b=mdNode("strong");citeText(b,m[2],cite);root.append(b)}
+    end=m.index+m[0].length;
+  }
+  citeText(root,value.slice(end),cite);return root;
 }
 // What an arriving reply may show now. Markup whose end has not arrived would flash as raw symbols and then jump into
 // place, so it is held back (a formula, a link, the first lines of a table) or closed early (bold, inline code).
+// Nothing is held past a blank line or HOLD characters, so a symbol that never closes cannot hide what follows it.
 // Display only: the turn keeps every character, and a finished reply never passes through here.
+const HOLD=1000;
+function openMarkup(s){
+  let open=null,bold=false;
+  for(let i=0;i<s.length;){
+    if(s[i]==="\n"&&s[i+1]==="\n"){open=null;bold=false;i+=2;continue}
+    const two=s.slice(i,i+2);
+    if(s[i]==="`"&&(!open||open.mark[0]==="`")){
+      let n=1;while(s[i+n]==="`")n++;
+      if(!open)open={at:i,mark:"`".repeat(n)};else if(open.mark.length===n)open=null;
+      i+=n;continue;
+    }
+    if(open){
+      if(two===open.close||s[i]===open.close){i+=open.close.length;open=null}
+      else i+=s[i]==="\\"&&open.mark[0]!=="`"?2:1;
+      continue;
+    }
+    if(two==="\\["||two==="\\("){open={at:i,mark:two,close:two==="\\["?"\\]":"\\)"};i+=2;continue}
+    if(s[i]==="\\"){i+=2;continue}
+    if(two==="$$"){open={at:i,mark:two,close:two};i+=2;continue}
+    if(s[i]==="$"){if(!isMoney(s,i)&&!/\s/.test(s[i+1]||""))open={at:i,mark:"$",close:"$"};i++;continue}
+    if(two==="**"){if(!(/\s|^$/.test(s[i-1]||"")&&/\s/.test(s[i+2]||"")))bold=!bold;i+=2;continue}
+    i++;
+  }
+  return {open,bold};
+}
 function settleMarkdown(text){
   const start=text.lastIndexOf("\n")+1,last=text.slice(start);let fence=null,after=0,at=0;
   for(const line of text.slice(0,start).split("\n")){
@@ -120,16 +153,16 @@ function settleMarkdown(text){
   if(fence)return /^\s*(?:`+|~+)$/.test(last)?text.slice(0,start):text;
   if(/^\s*(?:`{2,}|~{2,})[^`\n]*$/.test(last)||/^\s*(?:[-*+>]|#{1,6}|\d{1,3}[.)]?|[-=]+|\|)\s*$/.test(last))text=text.slice(0,start);
   let head=text.slice(0,after),tail=text.slice(after);
-  if((tail.match(/\$\$/g)||[]).length%2)tail=tail.slice(0,tail.lastIndexOf("$$"));
-  if(tail.lastIndexOf("\\[")>tail.lastIndexOf("\\]"))tail=tail.slice(0,tail.lastIndexOf("\\["));
+  const {open,bold}=openMarkup(tail);
+  if(open){
+    if(open.mark[0]==="`"){const at=open.at+open.mark.length;return head+(at>=tail.length?tail.slice(0,open.at):tail+open.mark)}
+    const held=tail.slice(open.at),prose=open.mark==="$"&&/^\$\w+\s+[a-z]{2,}\s/.test(held);   // "$HOME to the": a name, not a formula
+    if(!prose&&held.length<=HOLD)tail=tail.slice(0,open.at);
+  }
   const cut=tail.lastIndexOf("\n\n")+1;head+=tail.slice(0,cut);let part=tail.slice(cut);
   const rows=part.trim().split("\n");
-  if(rows[0].startsWith("|")&&(rows.length<2||rows.length===2&&!part.endsWith("\n")||!/^[|\s:-]+$/.test(rows[1])))return head;
-  if((part.match(/`/g)||[]).length%2)return head+(part.endsWith("`")?part.slice(0,-1):part+"`");
-  part=part.replace(/!?\[[^\]\n]{0,60}$|!?\[[^\]\n]*\]\([^)\s]*$/,"");
-  if(part.lastIndexOf("\\(")>part.lastIndexOf("\\)"))part=part.slice(0,part.lastIndexOf("\\("));
-  let math=-1;for(const m of part.matchAll(/(?<![\\$])\$(?!\$)/g))math=math>=0?-1:isMoney(part,m.index)?-1:m.index;
-  if(math>=0&&!/\s/.test(part[math+1]||"")&&part.length-math<400)part=part.slice(0,math);
-  if((part.match(/\*\*/g)||[]).length%2){const open=part.trimEnd();part=open.endsWith("**")?open.slice(0,-2):open.replace(/\*$/,"")+"**"}
+  if(/^\|(?:\s|.*\|$)/.test(rows[0])&&(rows.length<2||rows.length===2&&!part.endsWith("\n")&&/^[|\s:-]*$/.test(rows[1]))&&part.length<=HOLD)return head;
+  part=part.replace(/!?\[[^\]\n]{0,60}$|!?\[[^\]\n]{0,300}\]\([^)\s]{0,2000}$/,(m,i)=>part[i-1]==="\\"||(part.slice(0,i).match(/`/g)||[]).length%2?m:"");
+  if(bold){const kept=part.trimEnd();part=kept.endsWith("**")?kept.slice(0,-2):kept.replace(/\*$/,"")+"**"}
   return head+part;
 }
