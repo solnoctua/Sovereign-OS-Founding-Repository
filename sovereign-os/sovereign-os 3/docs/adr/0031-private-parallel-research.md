@@ -22,7 +22,7 @@ queries, and only an instruction kept private details out of them. It also searc
    tasks of at most 480 characters. Searchers run at the same time, four at once. The lead then receives the same
    request again with the findings after it, and answers or asks for one more round of up to three tasks.
 3. **Same destination.** Every call goes to the approved provider and model through the one dispatch in `providers.py`.
-   There is no other provider, no fallback and no fetch by Sovereign.
+   There is no other provider and no fallback. Live lookups by Sovereign itself were added by ADR-0033.
 4. **Every task is checked before it leaves** (`research.Guard`). It is held back when it repeats, from memory, files or
    quoted conversations:
    - eight words in a row, or five to seven of which at least three are not everyday words (for scripts without spaces, eight

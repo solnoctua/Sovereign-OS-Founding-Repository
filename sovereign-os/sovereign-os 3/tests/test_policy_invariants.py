@@ -41,19 +41,28 @@ NETWORK_HELPERS = {"chatgpt.py": "chatgpt", "subscription.py": "subscription", "
 #   gate.py          ADR-0021: not a helper but a separate command that nothing imports. It asks 127.0.0.1 for one
 #                    status code and proof without a token, and holds no content (checked below).
 LOCAL_PROBE = {"gate.py": "gate"}
+#   live.py          ADR-0033: sends typed lookups (codes, dates, one place name) to the services it names. It is given
+#                    neither messages nor context, and cannot import what holds them (checked below).
+LIVE_DATA = "live.py"
 VENDOR_RUNTIME = re.compile(r"^\s*(?:import|from)\s+(claude_agent_sdk|jwt)\b", re.M)
 
 
 def test_only_the_provider_adapter_imports_network_clients():
     offenders = {}
     for path in SRC.rglob("*.py"):
-        if path.name == "providers.py" or path.name in NETWORK_HELPERS or path.name in LOCAL_PROBE:
+        if path.name == "providers.py" or path.name in NETWORK_HELPERS or path.name in LOCAL_PROBE or path.name == LIVE_DATA:
             continue
         text = path.read_text(encoding="utf-8")
         found = NETWORK_IMPORTS.findall(text) + VENDOR_RUNTIME.findall(text)
         if found:
             offenders[path.name] = found
     assert not offenders, f"personal content may leave the process only through providers.py: {offenders}"
+
+
+def test_live_lookups_hold_no_context_and_are_reached_only_by_research_and_the_adapters():
+    text = (SRC / LIVE_DATA).read_text(encoding="utf-8")
+    assert set(re.findall(r"^\s*from \. import (\w+)", text, re.M)) == {"local", "web"} and not re.search(r"^\s*(?:from|import) (?:\.\w|sovereign)", text, re.M)
+    assert {p.name for p in SRC.rglob("*.py") if re.search(r"^\s*from \.+ ?import .*\blive\b", p.read_text(encoding="utf-8"), re.M)} == {"providers.py", "research.py", "subscription.py"}
 
 
 def test_network_helpers_are_reached_only_through_the_provider_adapter():

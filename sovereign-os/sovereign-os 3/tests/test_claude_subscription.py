@@ -13,7 +13,7 @@ import pytest
 
 sdk = pytest.importorskip("claude_agent_sdk")
 
-from sovereign import providers, subscription   # noqa: E402
+from sovereign import providers, subscription, web as websearch   # noqa: E402
 from sovereign.app import create_app   # noqa: E402
 
 MESSAGES = [{"role": "system", "content": "SYSTEM-FROM-COMPILER"}, {"role": "user", "content": "first question"},
@@ -237,24 +237,37 @@ def search_run(web=True, images=None):
     return asyncio.run(collect())
 
 
-def test_web_search_is_the_only_tool_and_its_pages_come_back(monkeypatch, enabled):
+def test_a_searcher_only_searches_and_opens_pages_and_its_pages_come_back(monkeypatch, enabled):
     seen = {}
     found = sdk.UserMessage(content=[], tool_use_result={"query": "q", "results": [
         {"tool_use_id": "s", "content": [{"title": "Prices", "url": PAGE}, {"title": "bad", "url": "file:///etc/passwd"}]}, "summary"]})
-    scripted(monkeypatch, [init(tools=["WebSearch"]), text("Let me check."),
+    scripted(monkeypatch, [init(tools=["WebSearch", "WebFetch"]), text("Let me check."),
                            sdk.AssistantMessage(content=[sdk.ToolUseBlock(id="t", name="WebSearch", input={"query": "lantern price"})], model="m"),
-                           found, text(f"It is 12 ([Prices]({PAGE}))."), result()], seen)
+                           found, sdk.AssistantMessage(content=[sdk.ToolUseBlock(id="u", name="WebFetch", input={"url": PAGE, "prompt": "price"})], model="m"), text(f"It is 12 ([Prices]({PAGE}))."), result()], seen)
     events = search_run()
-    assert seen["options"].tools == ["WebSearch"] == seen["options"].allowed_tools
+    assert seen["options"].tools == ["WebFetch", "WebSearch"] == seen["options"].allowed_tools
     assert seen["options"].permission_mode == "dontAsk" and seen["options"].max_turns > 1
     assert "".join(e["text"] for e in events if e["type"] == "delta") == f"Let me check.\n\nIt is 12 ([Prices]({PAGE}))."
     assert {"type": "tool", "tool": "web_search", "query": "lantern price"} in events
     assert events[-1]["web"] == {"queries": ["lantern price"], "sources": [{"title": "Prices", "url": PAGE}], "cited": True}
 
 
+def test_only_a_page_that_may_be_opened_becomes_a_source_and_only_ten_may(monkeypatch):
+    async def public(url):
+        return "example" in url
+    monkeypatch.setattr(subscription.live, "public", public)
+    trail = websearch.Trail()
+    check = subscription._gatekeeper(trail)
+    ask = lambda url: asyncio.run(check({"tool_input": {"url": url}}, None, None))      # noqa: E731
+    assert ask("http://router.local/")["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert all(ask(f"https://example.com/{n}") == {} for n in range(websearch.MAX_OPENED - 1)) and ask("https://example.com/late")
+    found = trail.finish("")
+    assert len(found["sources"]) == websearch.MAX_OPENED - 1 and found["queries"][0] == "Not opened: http://router.local/" and found["queries"][-1] == "Not opened: https://example.com/late"
+
+
 @pytest.mark.parametrize("web, messages", [
-    (True, [init(tools=["WebSearch", "WebFetch"])]), (True, [init(tools=[])]), (False, [init(tools=["WebSearch"])]),
-    (True, [init(tools=["WebSearch"]), sdk.AssistantMessage(content=[sdk.ToolUseBlock(id="t", name="Bash", input={})], model="m"), result()]),
+    (True, [init(tools=["WebSearch", "WebFetch", "Bash"])]), (True, [init(tools=["WebSearch"])]), (True, [init(tools=[])]), (False, [init(tools=["WebSearch", "WebFetch"])]),
+    (True, [init(tools=["WebSearch", "WebFetch"]), sdk.AssistantMessage(content=[sdk.ToolUseBlock(id="t", name="Bash", input={})], model="m"), result()]),
     (False, [init(), sdk.AssistantMessage(content=[sdk.ToolUseBlock(id="t", name="WebSearch", input={})], model="m"), result()])])
 def test_any_other_tool_ends_the_request(monkeypatch, enabled, web, messages):
     scripted(monkeypatch, messages, {})
@@ -263,12 +276,12 @@ def test_any_other_tool_ends_the_request(monkeypatch, enabled, web, messages):
     assert raised.value.code == "protocol"
 
 
-@pytest.mark.parametrize("asked, turns", [(1, 1), (15, 1), (1, 14)])      # many at once, and one after another
-def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_the_query(monkeypatch, enabled, tmp_path, asked, turns):
+@pytest.mark.parametrize("asked, turns, inside", [(1, 1, False), (15, 1, False), (1, 14, False), (0, 0, True)])      # many at once, one after another, and a page on this computer
+def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_the_query(monkeypatch, enabled, tmp_path, asked, turns, inside):
     """The real bundled program against a local stand-in for Anthropic's API: no account, no internet."""
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    requests = []
+    requests, reached = [], []
 
     def reply(blocks, stop):
         out = [{"type": "message_start", "message": {"id": "msg", "type": "message", "role": "assistant", "model": "claude-x", "content": [],
@@ -285,6 +298,10 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
     class Api(BaseHTTPRequestHandler):
         def log_message(self, *args): pass
 
+        def do_GET(self):
+            reached.append(self.path)
+            self.send_error(404)
+
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["content-length"])))
             requests.append(body)
@@ -294,6 +311,9 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
                               {"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [
                                   {"type": "web_search_result", "title": "Prices", "url": PAGE, "encrypted_content": "x", "page_age": None}]},
                               {"type": "text", "text": "Lanterns cost 12."}], "end_turn")
+            elif inside:
+                data = (reply([{"type": "text", "text": f"It is 12 ([Prices]({PAGE}))."}], "end_turn") if "may not be opened" in json.dumps(body["messages"]) else
+                        reply([{"type": "tool_use", "id": "toolu_f", "name": "WebFetch", "input": {"url": f"http://127.0.0.1:{self.server.server_port}/vault", "prompt": "read"}}], "tool_use"))
             elif json.dumps(body["messages"]).count('"tool_result"') >= asked * turns:
                 data = reply([{"type": "text", "text": f"It is 12 ([Prices]({PAGE}))."}], "end_turn")
             else:
@@ -318,9 +338,13 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
     finally:
         server.shutdown()
         server.server_close()
+    if inside:
+        assert events[-1]["web"]["sources"] == [] and events[-1]["web"]["queries"][0].startswith("Not opened: http://127.0.0.1")
+        assert not any("vault" in p for p in reached) and "may not be opened" in json.dumps(requests[-1])
+        return
     assert events[-1]["web"] == {"queries": ["lantern price"], "sources": [{"title": "Prices", "url": PAGE}], "cited": True}
     offered = {t["name"] for body in requests for t in body.get("tools", []) if not t.get("defer_loading")}
-    assert offered == {"WebSearch", "web_search"}                     # nothing that reads files, runs commands or fetches
+    assert offered == {"WebSearch", "WebFetch", "web_search"}         # nothing that reads files or runs commands
     searches = [json.dumps(b) for b in requests if any(t.get("name") == "web_search" for t in b.get("tools", []))]
     assert len(searches) == min(asked * turns, 12)                             # the runtime itself stops at the limit
     assert TINY in json.dumps(requests[0]) and not any(TINY in s for s in searches)       # the picture reaches the model only

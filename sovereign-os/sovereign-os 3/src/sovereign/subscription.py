@@ -6,8 +6,8 @@ credential and never calls the Anthropic API with it from its own HTTP client.
 
 The runtime is reduced to a text model: Sovereign's compiled system prompt replaces the runtime's own, there are no
 tools, no MCP servers, no settings or memory files, no saved session and a single turn. When the approved request
-turned web search on, the runtime's WebSearch is its only tool (ADR-0025): Anthropic runs it, and it cannot open files,
-run commands or fetch an address. The runtime gets an allowlisted environment, so an API key, another address, a proxy
+turned web search on, a searcher has the runtime's WebSearch, which Anthropic runs, and its WebFetch, which opens a public
+page from this computer (ADR-0033). It cannot open files, run commands or reach this computer or its network. The runtime gets an allowlisted environment, so an API key, another address, a proxy
 or telemetry set for this process does not reach it.
 
 A cloud route: everything in the approved payload leaves the device for Anthropic, under the subscription's terms.
@@ -21,11 +21,13 @@ from pathlib import Path
 import shutil
 import tempfile
 
+from . import live
 from . import usage as usage_board
 from . import web as websearch
 
 TRANSPORT = "claude_agent_sdk"
-SEARCH_TOOL = "WebSearch"
+SEARCH_TOOL, FETCH_TOOL = "WebSearch", "WebFetch"
+TOOLS = [FETCH_TOOL, SEARCH_TOOL]             # of a searcher only: it holds nothing but its task
 ENDPOINT = "claude-agent-sdk: Claude Code runtime on this computer, signed in with your Claude subscription"
 # Everything the runtime may see of this process's environment: where the person's home and sign-in are, and how to
 # write text. Nothing else reaches it, so no setting made for another purpose can choose where the approved text goes
@@ -113,8 +115,8 @@ def payload(profile: dict, messages: list[dict]) -> dict:
             prompt += [{"type": "text", "text": f"[{image['label']}] page {image['page']}:"},
                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image["data"]}}]
     return {"runtime": TRANSPORT, "model": profile["model"], "system_prompt": messages[0]["content"], "prompt": prompt,
-            "tools": [SEARCH_TOOL] if web else [], "mcp_servers": {}, "setting_sources": [], "session_persistence": False,
-            "max_turns": websearch.MAX_SEARCHES + 10 if web else 1,        # spare turns, so a refused extra search leaves room to answer
+            "tools": list(TOOLS) if web else [], "mcp_servers": {}, "setting_sources": [], "session_persistence": False,
+            "max_turns": websearch.MAX_SEARCHES + websearch.MAX_OPENED + 10 if web else 1,        # spare turns, so a refused extra search leaves room to answer
             **({"effort": effort} if effort else {})}
 
 
@@ -135,12 +137,31 @@ def _pages(message, trail) -> None:
                 trail.page(page.get("url"), page.get("title"))
 
 
+def _gatekeeper(trail):
+    """Asked by the runtime before it opens a page. Only a public web address may be opened, and only so many. Only a page
+    that may be opened becomes a source."""
+    opened = 0
+
+    async def check(data, tool_use_id, context) -> dict:
+        nonlocal opened
+        url = (data.get("tool_input") or {}).get("url") if isinstance(data, dict) else None
+        opened += 1
+        why = ("No more pages may be opened for this task. Answer with what you have." if opened > websearch.MAX_OPENED else
+               None if await live.public(url) else "This address may not be opened. Use another page.")
+        if why is None:
+            trail.opened(url)
+        elif isinstance(url, str):
+            trail.query(f"Not opened: {url}")
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}} if why else {}
+    return check
+
+
 async def execute(profile: dict, body: dict, error, delta):
     """Yield the provider events of one reply. `error(code)` builds the caller's ProviderError and `delta(text)` its
     delta event, so this module has no import cycle with providers."""
     try:
         import claude_agent_sdk as sdk
-        from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ResultMessage, SystemMessage, TextBlock
+        from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, HookMatcher, ResultMessage, SystemMessage, TextBlock
         from claude_agent_sdk import UserMessage
         from claude_agent_sdk import CLINotFoundError, ClaudeSDKError
         from claude_agent_sdk.types import StreamEvent
@@ -150,15 +171,16 @@ async def execute(profile: dict, body: dict, error, delta):
         raise error("configuration")                             # `providers.available` shows the reason
     limit_event = getattr(sdk, "RateLimitEvent", None)            # absent from older SDK releases
     workdir = tempfile.mkdtemp(prefix="sovereign-claude-")       # empty: nothing for the runtime to read
+    trail = websearch.Trail() if body["tools"] else None
     options = ClaudeAgentOptions(
         system_prompt=body["system_prompt"], model=body["model"], tools=list(body["tools"]), allowed_tools=list(body["tools"]),
         permission_mode="dontAsk", mcp_servers={},
         strict_mcp_config=True, setting_sources=[], max_turns=body["max_turns"], include_partial_messages=True, cwd=workdir,
         extra_args={"no-session-persistence": None},
         env={**runtime_environment(), "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": str(websearch.MAX_SEARCHES)},
+        **({"hooks": {"PreToolUse": [HookMatcher(matcher=FETCH_TOOL, hooks=[_gatekeeper(trail)])]}} if FETCH_TOOL in body["tools"] else {}),
         **({"effort": body["effort"]} if body.get("effort") else {}))
     prompt = body["prompt"] if isinstance(body["prompt"], str) else _one_message(body["prompt"])
-    trail = websearch.Trail() if body["tools"] else None
     reply, gap = [], False          # `gap`: text written before a search is a separate paragraph from what follows it
     chars, streamed, model, usage, reason, finished, credential, failed = 0, False, None, None, None, False, None, None
     try:
@@ -171,7 +193,7 @@ async def execute(profile: dict, body: dict, error, delta):
                         # Fail closed before the request is made: the runtime itself must report that it holds no
                         # tool but the approved one and no MCP server. What it signed in with is reported back, never
                         # trusted.
-                        if (message.data.get("tools") or []) != body["tools"] or message.data.get("mcp_servers"):
+                        if sorted(message.data.get("tools") or []) != sorted(body["tools"]) or message.data.get("mcp_servers"):
                             raise error("protocol")
                         source = message.data.get("apiKeySource")
                         credential = source if isinstance(source, str) and len(source) <= 40 else None
@@ -194,12 +216,12 @@ async def execute(profile: dict, body: dict, error, delta):
                         continue
                     model = message.model or model
                     calls = [block for block in message.content if type(block).__name__ == "ToolUseBlock"]
-                    if any(trail is None or block.name != SEARCH_TOOL for block in calls):
+                    if any(trail is None or block.name not in body["tools"] for block in calls):
                         failed = "protocol"                       # no other tool exists on this route
                         continue
                     for block in calls:
                         gap = True
-                        query = trail.query((block.input or {}).get("query"))
+                        query = trail.query((block.input or {}).get("query")) if block.name == SEARCH_TOOL else None      # pages: _gatekeeper
                         yield {"type": "tool", "tool": "web_search", **({"query": query} if query else {})}
                     if not streamed:                              # a runtime that sent no partial events
                         for block in message.content:

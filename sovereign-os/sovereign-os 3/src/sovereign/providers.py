@@ -20,6 +20,7 @@ from . import grok
 from . import local
 from . import subscription
 from . import web as websearch
+from . import live as livedata
 from . import research as researching
 import re
 from typing import AsyncIterator
@@ -372,7 +373,7 @@ def resolve_profile(provider: str, model: str | None = None, stream: bool = Fals
             "credential_sha256": credential_fingerprint(provider),
             "history": provider != "kimi" or selected is None,
             "options": registry.options(provider, selected, options, metadata), "visuals": visuals, "web": web, **({"today": date.today().isoformat()} if web or research else {}),
-            **({"research": {"version": researching.VERSION, "text_sha256": researching.TEXT_SHA256, "rounds": list(researching.ROUNDS), "parallel": researching.PARALLEL,
+            **({"research": {"version": researching.VERSION, "text_sha256": researching.TEXT_SHA256, "rounds": list(researching.ROUNDS), "parallel": researching.PARALLEL, "live": livedata.describe(),
                              "searcher": resolve_profile(provider, selected, True, options, False, True)}} if research else {}), "registry_version": registry.VERSION,
             "configuration_sha256": hashlib.sha256(configuration.encode()).hexdigest()}
 
@@ -441,7 +442,7 @@ def payload(profile: dict, messages: list[dict]) -> dict:
         messages[0]={**messages[0],"content":messages[0]["content"]+f"\n\nToday is {profile['today']}. "+websearch.PROMPT}
     if profile.get("research"):
         messages=[dict(m) for m in messages]
-        messages[0]={**messages[0],"content":messages[0]["content"]+f"\n\nToday is {profile['today']}. "+researching.LEAD}
+        messages[0]={**messages[0],"content":messages[0]["content"]+f"\n\nToday is {profile['today']}. "+researching.lead(bool(profile["research"].get("live")))}
     if profile["transport"] in RUNTIMES:
         body = subscription.payload(profile, messages)
         if not isinstance(body["prompt"], str) and profile["transport"] == grok.TRANSPORT:
