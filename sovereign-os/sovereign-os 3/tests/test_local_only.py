@@ -175,6 +175,13 @@ def test_the_process_cannot_open_a_connection_that_leaves_this_computer(value, t
     assert done.stdout.strip() == "{'enabled': True, 'network_guard': True}"
 
 
+def test_system_programs_are_known_by_their_folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(local.os.path, "realpath", lambda path, **k: "/usr/lib/multi-call/coreutils")   # as on some Linux
+    assert local._system_program("/bin/echo")
+    for outside in ("/usr/bin/../local/bin/tool", str(tmp_path / "tool"), "./usr/bin/tool", "", None):
+        assert not local._system_program(outside)
+
+
 def test_off_by_default(monkeypatch):
     for value in (None, "", "0"):
         monkeypatch.delenv(local.FLAG, raising=False) if value is None else monkeypatch.setenv(local.FLAG, value)

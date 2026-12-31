@@ -55,7 +55,9 @@ def _loopback(host) -> bool:
 def _system_program(program) -> bool:
     program = os.fsdecode(program) if isinstance(program, (str, bytes, os.PathLike)) else ""
     found = program if os.path.isabs(program) else shutil.which(program) or ""
-    return os.path.realpath(found).startswith(_SYSTEM)
+    # The path as named, not where a link leads: only the system can put a link in these folders, and Linux
+    # distributions link their basic tools elsewhere.
+    return os.path.normpath(found).startswith(_SYSTEM)
 
 
 def guard(event: str, args: tuple) -> None:
