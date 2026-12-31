@@ -15,7 +15,9 @@ DOCUMENTED = {
  ("gpt-6.1-terra", ["none","low","medium","high","xhigh","max"],1,5),
  ("gpt-6-luna", ["none","low","medium","high","xhigh","max"],.1,.5)]},
  "kimi": {m:{"reasoning_efforts":["low","high","max"],"source":"https://platform.kimi.ai/docs/guide/use-reasoning-effort","as_of":"2026-12-01"}
-          for m in ["kimi-k3","kimi-k3.1-pro","kimi-k3.1-pro-highspeed"]}
+          for m in ["kimi-k3","kimi-k3.1-pro","kimi-k3.1-pro-highspeed"]},
+ "grok-subscription": {m:{"reasoning_efforts":efforts,"source":"https://docs.grok.com/developers/model-capabilities/text/reasoning","as_of":"2026-12-31"}
+          for m, efforts in [("grok-4.7",["low","medium","high","xhigh"]),("grok-4.6",["low","medium","high","xhigh"]),("grok-4.5",["low","medium","high"])]}
 }
 
 def number(v):

@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id);
 const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers:[],editId:null,
   chats:[],activeId:null,query:"",forgotten:new Set(),
   conversation:{max_message_chars:16000,max_request_messages:64,max_question_chars:16000,retrieval_question_chars:2000}};
-const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference","claude-subscription":"Claude · your subscription","chatgpt-subscription":"ChatGPT · your subscription"};
+const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference","claude-subscription":"Claude · your subscription","chatgpt-subscription":"ChatGPT · your subscription","grok-subscription":"Grok · your subscription"};
 const providerName=id=>PROVIDER_NAME[id]||id;
 const s=n=>n===1?"":"s";
 function setStatus(message, bad=false){const p=$("capture-status");p.textContent=message;p.style.color=bad?"#e6a9a2":"#9ebda7"}
@@ -56,7 +56,7 @@ const compact=n=>n>=1e6?`${(n/1e6).toFixed(1)}M`:n>=1e3?`${(n/1e3).toFixed(1)}k`
 const clock=iso=>{const d=new Date(iso);return Number.isNaN(d.getTime())?"":d.toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"})};
 function usageAccount(a){
   const box=el("div","usage-account");box.dataset.account=a.id;box.append(el("strong","",providerName(a.id)));
-  const vendor=a.id.startsWith("chatgpt")?"OpenAI":"Claude";
+  const vendor=a.id.startsWith("chatgpt")?"OpenAI":a.id.startsWith("grok")?"Grok":"Claude";
   for(const r of a.reported){
     const parts=[USAGE_WINDOW[r.window]||r.window];
     if(typeof r.utilization==="number")parts.push(`${Math.round(r.utilization*100)}% used`);
@@ -68,6 +68,7 @@ function usageAccount(a){
   if(a.limit_reached_at)box.append(el("span","usage-limit",`${vendor} refused a request for a usage limit at ${clock(a.limit_reached_at)}. No reset time was given.`));
   if(!a.reported.length&&a.billing==="subscription")box.append(el("span","",a.vendor_figure==="runtime"
     ?"Claude has not reported a plan limit since Sovereign started. It reports when the state changes."
+    :a.vendor_figure==="not_read"?"Sovereign does not read your Grok plan's figure. Grok's usage page has it."
     :"OpenAI does not tell apps how much of your plan is left. Its usage page has the real figure."));
   const c=a.counted,five=c.five_hours,week=c.seven_days,month=c.thirty_days;
   const tokens=week.input_tokens+week.output_tokens;

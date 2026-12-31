@@ -22,8 +22,10 @@ REPORTED_WINDOWS = {"five_hour", "seven_day", "seven_day_opus", "seven_day_sonne
 REPORTED_STATUS = {"allowed", "allowed_warning", "rejected"}
 # Where each vendor shows the account's own usage. ChatGPT's is the page OpenAI's plan-usage guidelines link to.
 MANAGE = {"claude-subscription": "https://claude.ai/settings/usage",
-          "chatgpt-subscription": "https://chatgpt.com/settings/usage"}
-VENDOR_FIGURE = {"claude-subscription": "runtime", "chatgpt-subscription": "not_offered"}
+          "chatgpt-subscription": "https://chatgpt.com/settings/usage",
+          "grok-subscription": "https://grok.com/dashboard/usage"}
+VENDOR_FIGURE = {"claude-subscription": "runtime", "chatgpt-subscription": "not_offered",
+                 "grok-subscription": "not_read"}
 
 _lock = threading.Lock()
 _reported: dict[str, dict[str, dict]] = {}

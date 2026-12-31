@@ -34,7 +34,8 @@ EXPECTED_TRIGGER_COUNT = 46
 # only through providers.py (checked below), so `providers.generate` stays the single place content can leave from.
 #   chatgpt.py       ADR-0018: OAuth sign-in, token refresh and the account's model list. It is never given a message.
 #   subscription.py  ADR-0017: hands one approved request to Anthropic's runtime (claude_agent_sdk), called by providers.
-NETWORK_HELPERS = {"chatgpt.py": "chatgpt", "subscription.py": "subscription"}
+#   grok.py          ADR-0030: hands one approved request to xAI's program (`grok`, a subprocess), called by providers.
+NETWORK_HELPERS = {"chatgpt.py": "chatgpt", "subscription.py": "subscription", "grok.py": "grok"}
 VENDOR_RUNTIME = re.compile(r"^\s*(?:import|from)\s+(claude_agent_sdk|jwt)\b", re.M)
 
 
