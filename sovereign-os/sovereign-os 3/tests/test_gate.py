@@ -334,7 +334,7 @@ def test_backup_age_presence_and_place(world, tmp_path):
 def test_only_read_only_commands_with_absolute_paths(world):
     mac = Mac(isexcluded="[Included]    /x\n")
     gate.Gate(str(world.home / "Documents/v.db"), str(world.disk), **{**world.probes, "runner": mac}).results()
-    gate.Gate(None, str(world.disk), **{**world.probes, "runner": mac}).results()
+    gate.Gate(plain(world, "mdutil"), str(world.disk), **{**world.probes, "runner": mac}).results()
     assert {tuple(call[:2]) for call in mac.calls} == {
         ("/usr/bin/fdesetup", "status"), ("/usr/bin/tmutil", "isexcluded"), ("/usr/bin/tmutil", "destinationinfo"),
         ("/usr/bin/mdfind", "-onlyin"), ("/usr/bin/mdutil", "-s"), ("/usr/sbin/sysctl", "vm.swapusage"),

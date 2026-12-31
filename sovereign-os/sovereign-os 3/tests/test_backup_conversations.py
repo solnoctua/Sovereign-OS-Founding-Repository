@@ -195,7 +195,7 @@ def test_a_backup_that_hides_an_inherited_reference_does_not_escape_forget(fresh
     used, _ = suffix_scenario(vault)
     backup = vault.export()
     quoting = next(t for c in backup["conversations"] for t in c["turns"] if t["id"] == "b2")
-    assert quoting["refs"] == [["record", used["id"]]]
+    assert ["record", used["id"]] in quoting["refs"]
     quoting["refs"] = []
     target = fresh()
     target.restore_trusted(backup)
@@ -415,3 +415,14 @@ def test_over_the_limit_memory_can_still_be_exported_and_nothing_is_escaped(tmp_
     assert refused.status_code == 413 and "conversations=false" in refused.json()["detail"]
     memory = client.get("/api/export?conversations=false")
     assert memory.status_code == 200 and memory.json()["schema"] == "sovereign.v0.records.3"
+
+
+def test_every_vault_table_is_backed_up_or_named_as_derived(fresh):
+    """A new table that holds what the person would lose must be added to the backup, restore and Forget. Only a table
+    that can be rebuilt from backed-up rows may be listed as derived, with the reason in its ADR."""
+    backed_up = {"records", "tombstones", "claims", "claim_sources", "claim_events", "claim_tombstones",
+                 "claim_evidence_sets", "conversations", "conversation_turns", "conversation_turn_refs"}
+    derived: set[str] = set()
+    with fresh().connection() as db:
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+    assert tables == backed_up | derived

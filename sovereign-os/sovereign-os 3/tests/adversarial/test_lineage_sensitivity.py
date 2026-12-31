@@ -108,7 +108,7 @@ def cl(cid, sources, supersedes=None, status="approved", text=None):
                              "note": None, "at": T}}
 
 
-def restore(vault, records, claims=(), schema=store.EXPORT_SCHEMA):
+def restore(vault, records, claims=(), schema=store.MEMORY_EXPORT_SCHEMA):
     out = vault.restore_trusted({"schema": schema, "records": list(records), "tombstones": [], "claims": list(claims),
                                  "claim_tombstones": []})
     assert (out["imported"], out["records_skipped"]) == (len(records), 0), out
@@ -420,7 +420,7 @@ def test_row8_malformed_lineage_ends_and_fails_closed(vault, sensitive_member):
 def test_row9_an_untrusted_file_keeps_its_lineage_and_a_conflict_never_aborts(vault, tmp_path):
     secret, plain = rec("s", "sensitive", status="superseded"), rec("p")
     lone = rec("lone", supersedes="not-in-file")
-    file = {"schema": store.EXPORT_SCHEMA, "records": [secret, rec("s2", supersedes="s"), lone, plain], "tombstones": [],
+    file = {"schema": store.MEMORY_EXPORT_SCHEMA, "records": [secret, rec("s2", supersedes="s"), lone, plain], "tombstones": [],
             "claims": [cl("old", [plain], status="superseded"), cl("new", [plain], "old"), cl("first", [plain]),
                        cl("on-live", [plain], "first"), cl("one", [plain], "shared"), cl("two", [plain], "shared")],
             "claim_tombstones": []}
@@ -580,7 +580,7 @@ def test_a7_evidence_set_integrity_is_bound_below_the_cutoff(client, vault, call
     claims = [cl(f"k{n:02}", [source], text=("Unrelated words" if linked else "Kestrel ledger memory") + f" {n}") for n in range(60)]
     low = cl("z-low", [source], text="Unrelated words" if linked else "Kestrel")
     restore(vault, [source], [{k: v for k, v in low.items() if k != "evidence_set"}], "sovereign.v0.records.2")
-    vault.restore_trusted({"schema": store.EXPORT_SCHEMA, "records": [], "tombstones": [], "claims": claims, "claim_tombstones": []})
+    vault.restore_trusted({"schema": store.MEMORY_EXPORT_SCHEMA, "records": [], "tombstones": [], "claims": claims, "claim_tombstones": []})
     plan = preview(client)
     assert "z-low" not in ids(plan) | ids(plan, "excluded")
     with raw(vault) as db:
@@ -662,7 +662,7 @@ def test_e3b_api_corrections_of_an_anomalous_record_are_stored_sensitive(client,
 
 
 def test_e7_import_refuses_the_shape_and_a_forged_legacy_flag_does_not_hide_it(client, vault):
-    payload = {"schema": store.EXPORT_SCHEMA, "records": [{**r, "legacy": False} for r in e1()], "tombstones": [], "claims": [],
+    payload = {"schema": store.MEMORY_EXPORT_SCHEMA, "records": [{**r, "legacy": False} for r in e1()], "tombstones": [], "claims": [],
                "claim_tombstones": []}
     assert client.post("/api/import", json=payload).status_code == 422 and not vault.export()["records"]
     a = note(client)

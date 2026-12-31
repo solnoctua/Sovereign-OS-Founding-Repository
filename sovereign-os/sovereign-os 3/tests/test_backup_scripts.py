@@ -124,7 +124,7 @@ def drill(env, url, *args):
 
 
 COUNTS = {"records": 1, "tombstones": 1, "claims": 1, "claim_tombstones": 0, "conversations": 2, "conversation_turns": 2,
-          "conversation_turn_refs": 1}
+          "conversation_turn_refs": 2}   # the second reply was written after the first
 
 
 def test_backup_verify_restore_with_conversations(tmp_path, env, instance, authorized):
