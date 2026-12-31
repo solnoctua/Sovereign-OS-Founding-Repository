@@ -24,7 +24,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in ac2a05d. Stop's answer is read; a saved reply is shown. Retry checks the vault first and Remove deletes there too. Browser tests cover both."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Stop's answer is read; a saved reply is shown. Retry checks the vault first and Remove deletes there too. Browser tests cover both.",
+          "commit": "ac2a05d"
+        }
       ],
       "independent_disposition": "pending"
     },
@@ -43,7 +48,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in ac2a05d. Deleting a conversation or message first stops what is being written for it. A restore lifts the mark."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Deleting a conversation or message first stops what is being written for it. A restore lifts the mark.",
+          "commit": "ac2a05d"
+        }
       ],
       "independent_disposition": "pending"
     },
@@ -62,7 +72,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in ac2a05d. Every retry of a sent streamed message settles the earlier attempt and uses a new id."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Every retry of a sent streamed message settles the earlier attempt and uses a new id.",
+          "commit": "ac2a05d"
+        }
       ],
       "independent_disposition": "pending"
     },
@@ -80,7 +95,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in ac2a05d. The launch agent gets absolute paths."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The launch agent gets absolute paths.",
+          "commit": "ac2a05d"
+        }
       ],
       "independent_disposition": "pending"
     },
@@ -98,7 +118,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in ac2a05d. The forwarding target is recorded, so off removes it after a port change; anything else is left and named."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The forwarding target is recorded, so off removes it after a port change; anything else is left and named.",
+          "commit": "ac2a05d"
+        }
       ],
       "independent_disposition": "pending"
     },
@@ -117,7 +142,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in a73526b. A sent regeneration is looked up before it is dropped, also by Edit and by sending a new message."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "A sent regeneration is looked up before it is dropped, also by Edit and by sending a new message.",
+          "commit": "a73526b"
+        }
       ],
       "independent_disposition": "pending"
     },
@@ -135,7 +165,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in a73526b. A failed deletion lifts the mark; a deleted conversation gives its own message."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "A failed deletion lifts the mark; a deleted conversation gives its own message.",
+          "commit": "a73526b"
+        }
       ],
       "independent_disposition": "pending"
     },
@@ -153,7 +188,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in a73526b. The warning is part of the message itself."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The warning is part of the message itself.",
+          "commit": "a73526b"
+        }
       ],
       "independent_disposition": "pending"
     },
@@ -170,7 +210,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in a73526b. Nothing is asked of Tailscale when nothing is served."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Nothing is asked of Tailscale when nothing is served.",
+          "commit": "a73526b"
+        }
       ],
       "independent_disposition": "pending"
     },
@@ -188,7 +233,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in a73526b. The tab clears a typed title when the vault did."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The tab clears a typed title when the vault did.",
+          "commit": "a73526b"
+        }
       ],
       "independent_disposition": "pending"
     },
@@ -206,7 +256,12 @@
       "confidence": "confirmed",
       "status": "fixed",
       "builder_response": [
-        "Accepted, fixed in 918d9c6. A turn that is only being checked is skipped. The new test failed before the fix."
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "A turn that is only being checked is skipped. The new test failed before the fix.",
+          "commit": "918d9c6"
+        }
       ],
       "independent_disposition": "pending"
     }
