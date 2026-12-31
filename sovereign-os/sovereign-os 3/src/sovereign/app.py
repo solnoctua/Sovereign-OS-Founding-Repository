@@ -160,7 +160,8 @@ class ConversationPatch(BaseModel):
 
 def create_app(db_path: str | None = None) -> FastAPI:
     if local.active():      # before the vault opens or a route exists
-        local.activate({name: config["api_key"] for name, config in providers.PROVIDERS.items()})
+        local.activate({name: config["api_key"] for name, config in providers.PROVIDERS.items()},
+                       providers.RUNTIME_CREDENTIALS)
     app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
     vault = Vault(db_path or os.getenv("SOVEREIGN_DB_PATH", "./data/sovereign.db"))
@@ -286,7 +287,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def health():
         # A tiny local read verifies the configured disposable database is accessible.
         vault.search("", 1)
-        return {"status": "ok", "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
+        return {"status": "ok", "local_only": local.active(), "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
                 "security_gate": "NOT PASSED"}
 
     @app.get("/api/memories")

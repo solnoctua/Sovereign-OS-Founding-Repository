@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import json
 import os
+import threading
 import time
 from . import registry
 from . import chatgpt
@@ -67,6 +68,7 @@ LOCAL_READ_TIMEOUT_SECONDS = 600   # loading the weights and reading a long prom
 MAX_LOCAL_STREAM_BYTES = 32 * 1024 * 1024
 MAX_LOCAL_EVENTS = 100_000         # one line per token, reasoning included; the byte bound applies as well
 LOCAL_REFRESH_SECONDS = 15
+RUNTIME_CREDENTIALS = tuple(subscription.BLANKED)     # what the Claude runtime would read besides its own flag
 SUBSCRIPTIONS = frozenset({"claude-subscription", "chatgpt-subscription"})
 FLAG_ENABLED = frozenset({"ollama"}) | SUBSCRIPTIONS              # enabled with "1"; there is no API key to hold
 CATALOG_URLS={"openai":"https://api.openai.com/v1/models", "anthropic":"https://api.anthropic.com/v1/models", "kimi":"https://api.moonshot.ai/v1/models", "openrouter":"https://openrouter.ai/api/v1/models", "ollama":OLLAMA+"/api/tags"}
@@ -127,6 +129,8 @@ async def _discover_local():
                     name, able = raw.get("name"), raw.get("capabilities")
                     if not isinstance(name, str) or not registry.MODEL_ID.fullmatch(name):
                         continue
+                    if name.lower().endswith(":local"):      # Ollama reads this ending as a source, not a tag
+                        continue
                     if re.search(r"[-:]cloud(?:$|:)", name) or raw.get("remote_host") or raw.get("remote_model"):
                         continue
                     if isinstance(able, list) and "completion" not in able:      # for example an embedding model
@@ -136,7 +140,7 @@ async def _discover_local():
                     if isinstance(able, list) and "thinking" in able:
                         try:
                             meta["thinking"] = (await _small_json(client, "POST", "/api/show", {"model": name})).get("thinking")
-                        except ValueError:
+                        except (ValueError, httpx.HTTPError):
                             pass                                                  # unknown controls: offer none
                     found[name] = registry.model("ollama", name, meta, "provider_catalog")
                 cloud_off = await _cloud_disabled(client) if local.active() else None
@@ -151,19 +155,23 @@ async def _discover_local():
     return {"provider": "ollama", "count": len(found), "fetched_at": CATALOGS["ollama"]["fetched_at"], "verified_generation": False}
 
 
-_local_attempt = 0.0
+_local_attempt = -1e9
+_local_lock = threading.Lock()
 
 
 def refresh_local() -> None:
     """Keep the installed-model list current without a button: it only asks this computer. Failure is shown, not raised."""
     global _local_attempt
-    if os.getenv(PROVIDERS["ollama"]["api_key"]) != "1" or time.monotonic() - _local_attempt < LOCAL_REFRESH_SECONDS:
+    if os.getenv(PROVIDERS["ollama"]["api_key"]) != "1":
         return
-    _local_attempt = time.monotonic()
-    try:
-        asyncio.run(_discover_local())
-    except ValueError:
-        pass
+    with _local_lock:           # a second caller waits for the answer instead of reporting an empty list
+        if time.monotonic() - _local_attempt < LOCAL_REFRESH_SECONDS:
+            return
+        try:
+            asyncio.run(_discover_local())
+        except ValueError:
+            pass
+        _local_attempt = time.monotonic()
 
 
 def credential_fingerprint(provider):
@@ -271,6 +279,8 @@ def _configuration(provider: str):
         raise ValueError("Invalid model configuration")
     if provider=="ollama" and any(re.search(r"[-:]cloud(?:$|:)",m) for m in models):
         raise ValueError("Cloud Ollama models are excluded from local inference")
+    if provider=="ollama" and any(m.lower().endswith(":local") for m in models):
+        raise ValueError("Name a local model without the :local ending; Sovereign adds it")
     return config, default or None, models
 
 
@@ -292,7 +302,7 @@ def resolve_profile(provider: str, model: str | None = None, stream: bool = Fals
     if provider == "ollama":
         context_tokens = _local_context(metadata)
         bounds = {"max_output_tokens": min(MAX_OUTPUT_TOKENS, context_tokens // 2), "timeout_seconds": LOCAL_TIMEOUT_SECONDS,
-                  "context_tokens": context_tokens, "local_only": local.active()}
+                  "context_tokens": context_tokens, "local_only": local.active(), "model_digest": (metadata or {}).get("digest")}
     return {"version": VERSION, "provider": provider, "model": selected, "transport": config["transport"],
             "endpoint": config["endpoint"], "stream": stream, **bounds,
             "max_output_chars": MAX_OUTPUT_CHARS,
@@ -359,7 +369,7 @@ def payload(profile: dict, messages: list[dict]) -> dict:
         # `:local` makes Ollama itself refuse a model that runs elsewhere, even one renamed to look local. Without
         # truncate and shift it would drop the start of a long prompt and answer as if nothing were missing.
         effort = settings.get("reasoning_effort")
-        return {"model": profile["model"].removesuffix(":local") + ":local", "messages": messages, "stream": profile["stream"],
+        return {"model": f"{profile['model']}:local", "messages": messages, "stream": profile["stream"],
                 "truncate": False, "shift": False,
                 "options": {"num_ctx": profile["context_tokens"], "num_predict": profile["max_output_tokens"]},
                 **({"think": {"none": False, "on": True}.get(effort, effort)} if effort else {})}
@@ -624,6 +634,15 @@ async def _execute_local(profile: dict, body: dict):
                                          follow_redirects=False, trust_env=False) as client:
                 if local.active() and not await _cloud_disabled(client):
                     raise ProviderError("local_cloud_on")
+                # The approval names exact weights. The list may be older than a model replaced under the same name.
+                if profile["model_digest"]:
+                    rows = (await _small_json(client, "GET", "/api/tags")).get("models")
+                    now = {r.get("name"): r.get("digest") for r in rows if isinstance(r, dict)} if isinstance(rows, list) else {}
+                    if profile["model"] not in now:
+                        raise ProviderError("local_model_missing")
+                    if now[profile["model"]] != profile["model_digest"]:
+                        await _discover_local()          # so that the next preview shows the new weights
+                        raise ProviderError("configuration_changed")
                 async with client.stream("POST", profile["endpoint"], json=body) as response:
                     if response.status_code != 200:
                         raise ProviderError(await _local_refusal(response))

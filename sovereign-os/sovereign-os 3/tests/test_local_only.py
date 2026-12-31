@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+import time
 
 import httpx
 import pytest
@@ -39,7 +41,7 @@ class Ollama:
                 {"name": "small:1b", "digest": self.digest, "capabilities": ["completion", "thinking"], "details": {"context_length": 8192}},
                 {"name": "embedder:1b", "digest": DIGEST, "capabilities": ["embedding"], "details": {}},
                 {"name": "renamed:8b", "remote_model": "gpt-oss:20b", "remote_host": "https://ollama.com:443", "digest": DIGEST},
-                {"name": "big:120b-cloud", "digest": DIGEST}]})
+                {"name": "big:120b-cloud", "digest": DIGEST}, {"name": "tagged:local", "digest": DIGEST}]})
         if path == "/api/show":
             return httpx.Response(200, json={"thinking": {"values": [False, "low", "high"], "default": "high"}})
         assert path == "/api/chat"
@@ -140,7 +142,11 @@ refused(lambda: local.guard("socket.connect", (None, ("2001:db8::1", 443, 0, 0))
 refused(lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("192.0.2.1", 53)))
 refused(lambda: socket.getaddrinfo("example.invalid", 443))
 refused(lambda: socket.gethostbyname("example.invalid"))
+refused(lambda: socket.getnameinfo(("192.0.2.1", 443), 0))
 refused(lambda: subprocess.Popen([sys.argv[1]]))
+refused(lambda: os.posix_spawn(sys.argv[1], [sys.argv[1]], {}))
+refused(lambda: os.system("true"))
+assert "ANTHROPIC_AUTH_TOKEN" not in os.environ
 async def http():
     async with httpx.AsyncClient(trust_env=False) as client: await client.get("https://192.0.2.1/")
 try: asyncio.run(http())
@@ -163,7 +169,7 @@ def test_the_process_cannot_open_a_connection_that_leaves_this_computer(value, t
     vendor.write_text("#!/bin/sh\n")
     vendor.chmod(0o755)
     env = {**os.environ, "PYTHONPATH": str(PROJECT / "src"), "SOVEREIGN_LOCAL_ONLY": value, "OPENAI_API_KEY": "synthetic-key",
-           "SOVEREIGN_CLAUDE_SUBSCRIPTION": "1"}
+           "SOVEREIGN_CLAUDE_SUBSCRIPTION": "1", "ANTHROPIC_AUTH_TOKEN": "synthetic-token"}
     done = subprocess.run([sys.executable, "-c", CHILD, str(vendor)], env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.strip() == "{'enabled': True, 'network_guard': True}"
@@ -229,8 +235,10 @@ def test_replacing_the_weights_needs_a_new_approval(ollama, tmp_path):
     body = {"question": "Synthetic?", "provider": "ollama", "model": "small:1b", "stream": True}
     token = client.post("/api/context/compile", json=body).json()["context_token"]
     ollama.digest = "a" * 64
-    asyncio.run(providers.discover("ollama"))
-    assert client.post("/api/ask", json={**body, "approve_cloud_disclosure": True, "context_token": token}).status_code == 409
+    send = lambda: client.post("/api/ask", json={**body, "approve_cloud_disclosure": True, "context_token": token})   # noqa: E731
+    assert last(send())["code"] == "configuration_changed"          # noticed at dispatch, with the page still open
+    assert "/api/chat" not in [p for p, _ in ollama.asked]
+    assert send().status_code == 409                                 # and the next preview shows the new weights
 
 
 @pytest.mark.parametrize("answer,code", [
@@ -294,6 +302,38 @@ def test_the_canary_notices_anything_that_is_not_loopback():
     assert [(c["pid"], c["local"]) for c in script.violations(seen)] == [(11, "*:11434"), (11, "192.168.1.5:50001")]
     assert [script.suggestion(gb)[1] for gb in (8, 16, 24, 36, 64)] == [
         "qwen3.5:4b", "qwen3.5:9b", "gpt-oss:20b", "gemma4:26b", "qwen4:35b-a3b"]
+
+
+def test_the_canary_never_passes_without_an_observation(monkeypatch):
+    script = load("local_model")
+    monkeypatch.setattr(script, "processes", lambda: {10: "ollama"})
+    for nothing in ("", "p10\nn127.0.0.1:5000\n"):         # lsof failed, or could not see the listener
+        monkeypatch.setattr(script, "run", lambda *a: nothing)
+        with pytest.raises(script.Failed):
+            script.connections()
+
+
+def test_a_second_page_waits_for_the_model_list(ollama, monkeypatch):
+    calls = []
+
+    async def slow():
+        calls.append(1)
+        await asyncio.sleep(0.3)
+    monkeypatch.setattr(providers, "_discover_local", slow)
+    first = threading.Thread(target=providers.refresh_local)
+    first.start()
+    time.sleep(0.05)
+    started = time.monotonic()
+    providers.refresh_local()
+    assert calls == [1] and time.monotonic() - started > 0.15
+    first.join()
+
+
+def test_local_only_refuses_an_event_loop_the_guard_cannot_see(monkeypatch):
+    monkeypatch.setitem(sys.modules, "uvloop", object())
+    with pytest.raises(RuntimeError):
+        local.activate({})
+    assert not local._active
 
 
 def test_the_launcher_never_drops_the_request_for_local_only(monkeypatch):

@@ -30,7 +30,7 @@ Sizes are from ollama.com on 2026-12-31. The choices follow published guides and
 
 ## Network test
 
-The Security Gate asks for this for each runtime and version before a local model sees private data. It takes about ten minutes, sends two synthetic prompts, and changes nothing:
+The Security Gate asks for this for each runtime and version before a local model sees private data. It takes about ten minutes, sends two synthetic prompts, and changes nothing. Close Ollama's window first, and give each report a new file name:
 
 ```sh
 python3 scripts/local_model.py canary --out ~/sovereign-canary.json

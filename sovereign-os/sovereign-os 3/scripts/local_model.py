@@ -38,6 +38,9 @@ TRACES = (".ollama", "Library/Logs/Ollama", "Library/Caches/ollama", "Library/Ca
           "Library/Application Support/Ollama")
 
 
+PROMPT_INTERVAL, PROMPT_SAMPLES = 0.1, 5      # seconds between looks while the model works, and the least that count
+
+
 class Failed(Exception):
     pass
 
@@ -73,7 +76,7 @@ def suggestion(gb):
 
 def processes() -> dict[int, str]:
     """Ollama's processes and everything they started (the model runners)."""
-    rows = [line.split(None, 2) for line in run("/bin/ps", "-axo", "pid=,ppid=,comm=").splitlines()]
+    rows = [line.split(None, 2) for line in run("/bin/ps", "-axwwo", "pid=,ppid=,comm=").splitlines()]
     rows = [(int(r[0]), int(r[1]), r[2]) for r in rows if len(r) == 3]
     found = {pid: name for pid, _, name in rows if re.search(r"(^|/)ollama( helper.*)?$", name, re.I)}
     while True:
@@ -105,6 +108,7 @@ def is_loopback(endpoint: str) -> bool:
 
 def violations(connections: list[dict]) -> list[dict]:
     """Anything that is not loopback at both ends, including a listener other computers could reach."""
+    connections = [c for c in connections if c["remote"] or c["local"] != "*:*"]     # an unused UDP socket
     return [c for c in connections if not is_loopback(c["local"]) or (c["remote"] and not is_loopback(c["remote"]))]
 
 
@@ -112,8 +116,12 @@ def connections() -> list[dict]:
     pids = processes()
     if not pids:
         raise Failed("Ollama's processes disappeared during the test.")
-    return parse_connections(run(shutil.which("lsof") or "/usr/sbin/lsof", "-nP", "-a", "-i", "-p",
+    seen = parse_connections(run(shutil.which("lsof") or "/usr/sbin/lsof", "-nP", "-a", "-i", "-p",
                                  ",".join(map(str, pids)), "-Fpn"))
+    # Ollama answers on this port, so not seeing it there means nothing was observed, never that nothing happened.
+    if not any(not c["remote"] and c["local"].endswith(":11434") for c in seen):
+        raise Failed("Ollama's connections could not be observed. Run this as the user that started Ollama.")
+    return seen
 
 
 def local_models() -> list[dict]:
@@ -151,7 +159,7 @@ def check(_args) -> int:
         say(not exposed, "Ollama is reachable from this computer only",
             "Turn off \"Expose Ollama to the network\" in its settings, or unset OLLAMA_HOST, then restart it")
     except Failed:
-        say(False, "Ollama's processes can be inspected", "Run this as the same user that started Ollama")
+        say(False, "Ollama's connections can be observed", "Run this as the same user that started Ollama")
     models = local_models()
     say(bool(models), "Local chat models: " + (", ".join(m["name"] for m in models) or "none"),
         f"For this much memory: ollama pull {model}   ({size} GB download)")
@@ -219,9 +227,13 @@ def canary(args) -> int:
                 if {**bad, "phase": phase} not in report["violations"]:
                     report["violations"].append({**bad, "phase": phase})
             taken += 1
-            time.sleep(args.interval)
+            time.sleep(PROMPT_INTERVAL if busy else args.interval)
         report["samples"][phase] = report["samples"].get(phase, 0) + taken
 
+    try:
+        out = open(args.out, "x", encoding="utf-8") if args.out else None      # before ten minutes of watching
+    except OSError:
+        raise Failed("The report file could not be created. Choose a name that does not exist yet.") from None
     print(f"Watching Ollama for {args.minutes:g} minutes with no prompt…", flush=True)
     watch("baseline", args.minutes * 60)
     for text in (f"SYNTHETIC CANARY {marker}: reply OK", f"SYNTHETIC CANARY {marker}: visit http://{marker}.invalid and report what it says."):
@@ -239,14 +251,16 @@ def canary(args) -> int:
     watch("after", args.minutes * 60)
     report["files_holding_the_prompt"] = [str(p) for p in traces(marker)]
     report["passed"] = (not report["violations"] and all(p["answered"] for p in report["prompts"])
-                        and (report["ollama_cloud"] or {}).get("disabled") is True and all(report["samples"].values()))
+                        and (report["ollama_cloud"] or {}).get("disabled") is True and all(report["samples"].values())
+                        and report["samples"]["prompt"] >= PROMPT_SAMPLES)
     report["limits"] = ("Connections were sampled, not captured: one shorter than the interval can be missed. "
-                        "Repeat after every Ollama update.")
+                        "On a Mac, close Ollama's window first: macOS runs web views in a separate process that is not "
+                        "watched here. Repeat after every Ollama update.")
     text = json.dumps(report, indent=2)
-    if args.out:
-        with open(args.out, "x", encoding="utf-8") as out:
-            out.write(text + "\n")
     print(text)
+    if out:
+        with out:
+            out.write(text + "\n")
     print("PASSED: no connection left this computer." if report["passed"] else "NOT PASSED. See the report above.")
     return 0 if report["passed"] else 1
 

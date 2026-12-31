@@ -1,12 +1,13 @@
 """Local-only operation (ADR-0028, PROPOSED): with SOVEREIGN_LOCAL_ONLY set, nothing leaves this computer.
 
-Three independent layers, so that one mistake elsewhere is not enough to reach a cloud provider:
+Three layers, so that one mistake elsewhere is not enough to reach a cloud provider:
 
 1. `providers.py` refuses every route outside ROUTES before a profile, a catalog or a request exists for it.
 2. `activate` removes the cloud credentials from this process and turns the subscription routes off.
-3. An interpreter audit hook refuses any connection to an address that is not loopback, any lookup of another host
-   name, and any child program that is not part of the operating system. Python offers no way to remove it, so the
-   mode lasts until the process ends.
+3. An interpreter audit hook refuses any connection to an address that is not loopback, any lookup of another host,
+   and any child program that is not part of the operating system. Python offers no way to remove it, so the mode
+   lasts until the process ends. It is a backstop, not a sandbox: it cannot see inside a child program, and system
+   programs that use the network (a shell, curl) would be let through. Nothing in the application starts one.
 
 What this does not cover: the model runtime (Ollama) is a separate program. `providers.py` asks it for a local copy of
 the model only and refuses it while its own cloud features are on; `scripts/local_model.py canary` observes it.
@@ -23,8 +24,9 @@ ROUTES = frozenset({"ollama"})
 REFUSED = "Local-only mode is on: cloud providers are turned off. Restart without SOVEREIGN_LOCAL_ONLY to use them."
 _OFF = frozenset({"", "0"})     # any other value turns the mode on: a typing mistake must not leave it off
 _SYSTEM = ("/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/", "/System/")
-_LOOKUPS = frozenset({"socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr"})
+_LOOKUPS = frozenset({"socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo"})
 _SENDS = frozenset({"socket.connect", "socket.sendto", "socket.sendmsg"})
+_CHILDREN = frozenset({"subprocess.Popen", "os.posix_spawn", "os.exec"})
 _active = False
 
 
@@ -63,18 +65,26 @@ def guard(event: str, args: tuple) -> None:
         if isinstance(address, tuple) and not _loopback(address[0] or "0.0.0.0"):
             raise NetworkRefused()
     elif event in _LOOKUPS:
-        if not _loopback(args[0]):
+        host = args[0][0] if isinstance(args[0], tuple) else args[0]     # getnameinfo passes a whole address
+        if not _loopback(host):
             raise NetworkRefused()
-    elif event == "subprocess.Popen":
+    elif event == "os.system":
+        raise NetworkRefused()
+    elif event in _CHILDREN:
         if not _system_program(args[0]):
             raise NetworkRefused()
 
 
-def activate(credentials: dict[str, str]) -> None:
-    """Turn the mode on for the rest of this process. `credentials`: provider id -> its environment variable."""
+def activate(credentials: dict[str, str], others: tuple[str, ...] = ()) -> None:
+    """Turn the mode on for the rest of this process. `credentials`: provider id -> its environment variable;
+    `others`: further credential variables a vendor's runtime would read."""
     global _active
     if _active:
         return
+    if "uvloop" in sys.modules:     # it opens sockets outside Python, where the hook cannot see them
+        raise RuntimeError("Local-only mode cannot run with uvloop. Start with python -m sovereign, or uninstall uvloop.")
+    for name in others:
+        os.environ.pop(name, None)
     for provider, name in credentials.items():
         if provider in ROUTES:
             os.environ[name] = "1"
@@ -85,5 +95,4 @@ def activate(credentials: dict[str, str]) -> None:
 
 
 def describe() -> dict:
-    # uvloop opens sockets outside Python, where the hook cannot see them. It is not a dependency; say so if present.
-    return {"enabled": active(), "network_guard": _active and "uvloop" not in sys.modules}
+    return {"enabled": active(), "network_guard": _active}

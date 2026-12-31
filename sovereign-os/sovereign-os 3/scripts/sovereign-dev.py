@@ -200,7 +200,7 @@ def answer(record: dict, path: str) -> dict:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
         with opener.open(f"http://127.0.0.1:{record['port']}{path}", timeout=0.5) as response:
-            data = json.loads(response.read(4 * 1024 * 1024))
+            data = json.loads(response.read(4096))
             return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -254,8 +254,8 @@ def start(args, state: Path, prepared: tuple | None = None):
         if not ready(previous):
             raise LaunchError("Managed process is running but not ready; use status, then stop or restart.")
         if os.environ.get("SOVEREIGN_LOCAL_ONLY", "").strip() not in ("", "0") and \
-                not (answer(previous, "/api/status").get("local_only") or {}).get("enabled"):
-            raise LaunchError("Already running with cloud providers available. Use restart for local-only mode.")
+                answer(previous, "/api/health").get("local_only") is not True:
+            raise LaunchError("Already running, and not confirmed to be in local-only mode. Use restart to start it that way.")
         print(f"Already running: http://127.0.0.1:{previous['port']}/")
         return
     if previous and process_identity(previous["pid"]):

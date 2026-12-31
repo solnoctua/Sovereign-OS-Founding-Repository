@@ -17,10 +17,10 @@ With default settings Ollama itself also contacts ollama.com when it starts, bef
 ## Decision
 
 1. `SOVEREIGN_LOCAL_ONLY=1` at launch turns the mode on for the life of the process. Any value except empty and `0` turns it on, so a typing mistake cannot leave it off. There is no switch in the interface.
-2. Three layers, each sufficient alone (`local.py`): cloud routes are refused when a plan is prepared, when a catalog is read and again at dispatch; cloud credentials are removed from the process; and a Python audit hook, which cannot be removed, refuses connections and lookups that are not loopback and child programs that are not part of the operating system.
+2. Three layers (`local.py`): cloud routes are refused when a plan is prepared, when a catalog is read and again at dispatch; cloud credentials are removed from the process; and a Python audit hook, which cannot be removed, refuses connections and lookups that are not loopback and child programs that are not part of the operating system. The hook is a backstop, not a sandbox.
 3. Every Ollama request, in any mode, names the model as `<name>:local`. Ollama then refuses a model that runs elsewhere, whatever it is called. A reply that names a remote host is rejected.
 4. In local-only mode Sovereign asks Ollama, before each message, whether its own cloud features are off, and refuses to send if they are on or unknown.
-5. The route uses Ollama's own `/api/chat` with an explicit context size and with silent shortening turned off. A prompt that does not fit fails with a fixed message. The context size (`SOVEREIGN_LOCAL_CONTEXT`, 32,768 by default, never above the model's limit) and the model's digest are part of the approved plan, so replacing the weights needs a new approval.
+5. The route uses Ollama's own `/api/chat` with an explicit context size and with silent shortening turned off. A prompt that does not fit fails with a fixed message. The context size (`SOVEREIGN_LOCAL_CONTEXT`, 32,768 by default, never above the model's limit) and the model's digest are part of the approved plan, and the digest is checked again just before sending, so replacing the weights needs a new approval.
 6. The list of installed models refreshes itself from this computer. No other catalog does.
 7. `scripts/local_model.py` sets up Ollama, checks it, and runs the network test in THRESHOLD3-READINESS §6.
 
@@ -36,7 +36,8 @@ Unchanged on purpose: a local model still counts as a disclosure target. The pre
 
 - **Ollama is a separate program.** Sovereign can require its settings but cannot contain it. The Mac app also downloads its own updates. The network test samples connections, so a very short one can be missed; run it again after each update.
 - Another program of the same user could listen on port 11434 in Ollama's place (R11).
-- The audit hook covers Python. `uvloop` would bypass it; it is not a dependency, and `/api/status` reports the guard as incomplete if it is loaded.
+- The audit hook covers Python in this process. A system program that uses the network, such as a shell or curl, would not be stopped; nothing in the application starts one. `uvloop` would bypass the hook, so the mode refuses to start with it.
+- The network test does not watch the separate process macOS uses for an app's web views. Close Ollama's window during the test.
 - `python -m sovereign.chatgpt login` is a separate command and is not covered.
 - Local models are weaker than frontier models. No quality comparison has been run.
 
@@ -46,7 +47,7 @@ No stored data changes. Unset the variable and restart to leave the mode. Plans 
 
 ## Validation
 
-`tests/test_local_only.py`, one browser test (all suites on 2026-12-31: 1,372 passed), and a run on 2026-12-31 against real Ollama 0.40.26 on Linux, inside a network namespace with loopback only, using SmolLM2 360M and invented data:
+`tests/test_local_only.py`, one browser test (all suites on 2026-12-31: 1,379 passed), and a run on 2026-12-31 against real Ollama 0.40.26 on Linux, inside a network namespace with loopback only, using SmolLM2 360M and invented data:
 
 - Sovereign answered from a saved note, streamed and not streamed. A system-call trace of Sovereign showed no attempt to reach another address.
 - With its cloud features off, a trace of Ollama showed none either. With default settings it tried to reach ollama.com at startup.
