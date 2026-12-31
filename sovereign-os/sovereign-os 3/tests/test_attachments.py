@@ -232,17 +232,105 @@ def test_forget_removes_the_files_and_sources_of_every_turn_it_clears(client, mo
     assert counts(client) == (0, 0)
 
 
-def test_backups_leave_files_out_and_a_schema_6_vault_gains_the_tables_only(client, monkeypatch, tmp_path):
+PAGE = {"page": 2, "data": base64.b64encode(b"\xff\xd8\xff" + b"PICTURE").decode()}
+
+
+def test_a_backup_carries_files_their_pages_and_web_pages_and_restores_them(client, monkeypatch, tmp_path):
+    vault = client.app.state.vault
+    ask(client, monkeypatch, files=[attached("plan.txt", "FILE-TEXT", note="n", number=3)])
+    vault.record_turn("c2", "t2", kind="cloud", message="m", reply="r", provider="openai", model=None, reported_model=None, usage=None,
+                      items=[], files=[{**attached("scan.pdf", "Page", number=2), "note": "", "pages": [PAGE]}],
+                      web={"queries": ["what is it"], "sources": [{"title": "T", "url": "https://example.org/a"}]})
+    backup = client.get("/api/export").json()
+    other = TestClient(create_app(str(tmp_path / "other.db")), base_url="http://127.0.0.1")
+    body = {"confirm_trusted_restore": True, "backup": backup}
+    assert other.post("/api/restore", json=body).json()["conversations_restored"] == 2
+    again = other.get("/api/export").json()
+    assert again["conversations"] == backup["conversations"]
+    for conversation in ("c1", "c2"):
+        assert other.get(f"/api/conversations/{conversation}").json() == client.get(f"/api/conversations/{conversation}").json()
+    # Without the pictures the text stays, and the file says what is missing.
+    plain = vault.export(pictures=False)
+    held = [t["files"][0] for c in plain["conversations"] for t in c["turns"]]
+    assert [f["pages"] for f in held] == [[], []] and {f["note"] for f in held} == {"n", store.PICTURES_LEFT_OUT}
+
+
+@pytest.mark.parametrize("change", [
+    lambda f, w: f.update(name=""), lambda f, w: f.update(kind="exe"), lambda f, w: f.update(text=""), lambda f, w: f.update(position=0),
+    lambda f, w: f.update(position=True), lambda f, w: f.update(extra=1), lambda f, w: f.pop("note"), lambda f, w: f.update(note="x" * 501),
+    lambda f, w: f["pages"][0].update(data="aGk="), lambda f, w: f["pages"].append(dict(f["pages"][0])), lambda f, w: f.update(pages=None),
+    lambda f, w: w.update(url="javascript:alert(1)"), lambda f, w: w.update(kind="query"), lambda f, w: w.update(title=None),
+    lambda f, w: w.update(position=0), lambda f, w: w.update(extra=1)])
+def test_a_backup_with_a_malformed_file_or_page_restores_nothing(client, change, tmp_path):
+    vault = client.app.state.vault
+    vault.record_turn("c", "t", kind="cloud", message="m", reply="r", provider="openai", model=None, reported_model=None, usage=None,
+                      items=[], files=[{**attached("scan.pdf", "Page"), "note": "", "pages": [PAGE]}],
+                      web={"queries": [], "sources": [{"title": "T", "url": "https://example.org/a"}]})
+    backup = vault.export()
+    turn = backup["conversations"][0]["turns"][0]
+    change(turn["files"][0], turn["web"][0])
+    other = store.Vault(str(tmp_path / "other.db"))
+    with pytest.raises(ValueError):
+        other.restore_trusted(backup)
+    assert other.list_conversations() == []
+
+
+def test_a_backup_too_large_with_page_pictures_is_made_without_them_and_says_so(client, monkeypatch):
+    vault = client.app.state.vault
+    big = {"page": 1, "data": base64.b64encode(b"\xff\xd8\xff" + b"x" * 60_000).decode()}
+    vault.record_turn("c", "t", kind="cloud", message="m", reply="r", provider="openai", model=None, reported_model=None, usage=None,
+                      items=[], files=[{**attached("scan.pdf", "Page"), "note": "", "pages": [big]}])
+    assert "X-Sovereign-Pictures-Left-Out" not in client.get("/api/export").headers
+    monkeypatch.setattr(store, "MAX_BACKUP_BYTES", 20_000)
+    out = client.get("/api/export")
+    assert out.status_code == 200 and out.headers["X-Sovereign-Pictures-Left-Out"] == "1" and "Page" in out.text
+    monkeypatch.setattr(store, "MAX_BACKUP_BYTES", 100)
+    assert client.get("/api/export").status_code == 413
+
+
+def test_forget_reaches_a_later_exchange_whose_file_or_search_repeats_what_is_forgotten(client):
+    vault = client.app.state.vault
+    note = vault.add("The boat is called Zephyrine.", "private")
+    def save(turn, items=(), **more):
+        assert vault.record_turn("c", turn, kind="cloud", message=f"Question {turn}", reply="Fine.", provider="openai", model=None,
+                                 reported_model=None, usage=None, items=list(items), **more)["stored"]
+    save("t1", [{"id": note["id"], "type": "source"}])
+    save("t2", files=[{**attached("log.txt", "Entry about Zephyrine today"), "note": ""}])
+    save("t3", web={"queries": ["zephyrine boat"], "sources": []})
+    save("t4", files=[{**attached("other.txt", "Unrelated words"), "note": ""}])
+    assert vault.forget_preview(note["id"])["exchange_ids"] == ["t1", "t2", "t3"]
+    assert vault.delete(note["id"])["exchanges_forgotten"] == 3
+    assert [t["id"] for t in vault.get_conversation("c")["turns"]] == ["t4"]
+
+
+def test_a_file_of_an_exchange_that_is_gone_is_not_sent_again(client, monkeypatch):
+    file = attached("plan.txt", "FILE-TEXT", number=1)
+    ask(client, monkeypatch, files=[file])
+    turn = client.get("/api/conversations/c1").json()["turns"][0]
+    again = {"files": [{**file, "earlier": True}], "conversation_id": "c1"}
+    # The exchange itself no longer fits the history, so only its file travels: it is still checked.
+    _, plan = compile_(client, **again)
+    assert plan.status_code == 200 and not plan.json()["disclosure"]["blocked"]
+    altered = compile_(client, **{**again, "files": [{**file, "text": "OTHER", "earlier": True}]})[1].json()
+    assert altered["disclosure"]["blocked"]["code"] == "unsaved_history"
+    client.delete(f"/api/conversations/c1/turns/{turn['id']}")
+    assert compile_(client, **again)[1].json()["disclosure"]["blocked"]["code"] == "unsaved_history"
+
+
+def test_a_schema_6_vault_gains_the_tables_only(client, monkeypatch):
     ask(client, monkeypatch, files=[attached("plan.txt", "FILE-TEXT")])
-    assert "FILE-TEXT" not in json.dumps(client.app.state.vault.export())
     path = client.app.state.vault.path
+    added = "name LIKE 'conversation_turn_file%' OR name LIKE 'conversation_turn_web%' OR name LIKE 'conversation_turn_vectors%' OR name = 'ix_records_lineage'"
     with sqlite3.connect(path) as db:
-        db.executescript("DROP TABLE conversation_turn_file_pages; DROP TABLE conversation_turn_files; DROP TABLE conversation_turn_web; PRAGMA user_version = 6;")
+        for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'conversation_turn_vectors%'").fetchall():
+            db.execute(f"DROP TRIGGER {name}")
+        db.executescript("""DROP TABLE conversation_turn_file_pages; DROP TABLE conversation_turn_files; DROP TABLE conversation_turn_web;
+                            DROP TABLE conversation_turn_vectors; DROP INDEX ix_records_lineage; PRAGMA user_version = 6;""")
         before = db.execute("SELECT name, sql FROM sqlite_master ORDER BY name").fetchall()
     assert len(store.Vault(path).get_conversation("c1")["turns"]) == 1
     with sqlite3.connect(path) as db:
-        after = db.execute("SELECT name, sql FROM sqlite_master WHERE name NOT IN ('conversation_turn_files', 'conversation_turn_file_pages', 'conversation_turn_web') ORDER BY name").fetchall()
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 7 and after == before
+        after = db.execute(f"SELECT name, sql FROM sqlite_master WHERE NOT ({added}) ORDER BY name").fetchall()
+        assert db.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION and after == before
         db.execute("DROP TABLE conversation_turn_web")
     with pytest.raises(RuntimeError, match="attachment tables"):
         store.Vault(path)

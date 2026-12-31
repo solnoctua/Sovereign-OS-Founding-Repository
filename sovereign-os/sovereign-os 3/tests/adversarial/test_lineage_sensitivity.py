@@ -321,7 +321,7 @@ def test_rows2_3_and_11_a_stored_downgrade_stays_restricted_through_the_chain(cl
         check(vault, {"record:b": LINEAGE})
         cloud_excludes(client, calls, "b")
         raw_record(db, rec("c", supersedes="b"))
-        assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0] == 44 + 2   # + ADR-0014's
+        assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0] == 44 + 2 + 3   # + ADR-0014's and ADR-0022's
     check(vault, {"record:b": LINEAGE, "record:c": LINEAGE})
     cloud_excludes(client, calls, "c")
     assert "c" in ids(preview(client, "local")) and "c" in ids(preview(client, "local", pins=["c"]))

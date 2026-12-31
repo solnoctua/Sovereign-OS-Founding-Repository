@@ -469,6 +469,20 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
 
     # `:path` because ADR-0002 accepted record ids of any text, including "/"; such a legacy record
     # must still be previewable, correctable and above all forgettable.
+    # Each also takes the id in the query: a browser rewrites a path segment of `.` or `..`, which an imported record
+    # can have as its id, so through the path alone such a record could never be corrected or forgotten (Issue #23).
+    @app.post("/api/memories/correct")
+    def correct_by_id(note: CorrectionIn, id: str = Query()):
+        return correct(id, note)
+
+    @app.get("/api/memories/forget-preview")
+    def forget_preview_by_id(id: str = Query(), everything: bool = False):
+        return forget_preview(id, everything)
+
+    @app.delete("/api/memories")
+    def remove_by_id(id: str = Query(), expected_impact: str | None = None, everything: bool = False):
+        return remove(id, expected_impact, everything)
+
     @app.post("/api/memories/{record_id:path}/correct")
     def correct(record_id: str, note: CorrectionIn):
         try:
@@ -515,6 +529,13 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     # SB-2a (ADR-0005 §8.1): provenance computed on read for local navigation. Read-only; never feeds the
     # Context Compiler. Items are addressed by kind and id, since a record and a claim may share an id. A
     # forgotten, unknown or ineligible item is the same 404, so the endpoint reveals no tombstone.
+    # The page names the item in the query: a browser rewrites a path that ends in `.` or `..`, which are possible ids
+    # of imported records, so the path form could not reach them (Issue #23).
+    @app.get("/api/provenance/{kind}")
+    def provenance_by_id(kind: Literal[provenance.KINDS], id: str = Query(),
+                         hops: int = Query(default=1, ge=1, le=provenance.MAX_HOPS)):
+        return provenance_of(kind, id, hops)
+
     @app.get("/api/provenance/{kind}/{item_id:path}")
     def provenance_of(kind: Literal[provenance.KINDS], item_id: str,
                       hops: int = Query(default=1, ge=1, le=provenance.MAX_HOPS)):
@@ -586,7 +607,12 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         from fastapi.responses import Response
         try:
             # UTF-8, not \u escapes: those triple the size of non-Latin text against the shared limit.
-            body = json.dumps(vault.export(conversations), indent=2, ensure_ascii=False).encode("utf-8")
+            def written(pictures: bool) -> bytes:
+                return json.dumps(vault.export(conversations, pictures), indent=2, ensure_ascii=False).encode("utf-8")
+            body, left_out = written(True), 0
+            if len(body) > store.MAX_BACKUP_BYTES and conversations and (left_out := vault.page_pictures()):
+                # Conversations and the text of every file matter more than pictures of pages: try once without those.
+                body = written(False)
         except store.VaultStateInvalid as exc:
             # Never hand out a backup that a restore would reject or silently shorten (ADR-0006).
             raise HTTPException(status_code=409, detail=str(exc))
@@ -597,7 +623,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                                    "or encrypted_backup.sh backup --without-conversations."
                                    if conversations else ""))
         return Response(body, media_type="application/json",
-            headers={"Content-Disposition": "attachment; filename=sovereign-export.json", "Cache-Control": "no-store"})
+            headers={"Content-Disposition": "attachment; filename=sovereign-export.json", "Cache-Control": "no-store",
+                     **({"X-Sovereign-Pictures-Left-Out": str(left_out)} if left_out else {})})
 
     @app.post("/api/import")
     def import_data(payload: dict):

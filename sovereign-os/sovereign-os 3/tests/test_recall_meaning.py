@@ -135,8 +135,8 @@ def test_forget_deletes_the_vectors_of_every_exchange_it_reaches(client, models,
     hold(client, models, BREAD, "anthropic", "bread")
     index(client)
     assert vectors(path) == ["bread-0", "first-0", "second-0"]
-    impact = client.get(f"/api/memories/{record}/forget-preview").json()["impact_token"]
-    assert client.delete(f"/api/memories/{record}", params={"expected_impact": impact}).status_code == 200
+    impact = client.get(f"/api/memories/{record}/forget-preview?everything=true").json()["impact_token"]
+    assert client.delete(f"/api/memories/{record}", params={"expected_impact": impact, "everything": True}).status_code == 200
     assert vectors(path) == ["bread-0"]
 
 
@@ -188,6 +188,7 @@ def test_vectors_are_refused_once_their_text_is_gone_or_different(client, models
     vault, blob = client.app.state.vault, bytes(embedding.DIMENSIONS * 4)
     client.delete("/api/conversations/gpu")                # forgotten while its vector was being made
     assert vault.save_vectors("gpu-0", embedding.INDEX_VERSION, *EARLIER[0], blob) is False
+    client.app.state.replies.restored()                    # a deleted conversation's id is otherwise refused (ADR-0032)
     hold(client, models, BREAD, "anthropic", "gpu")        # the same id now names other text
     assert vault.save_vectors("gpu-0", embedding.INDEX_VERSION, *EARLIER[0], blob) is False
     with pytest.raises(sqlite3.IntegrityError):
@@ -210,7 +211,7 @@ def test_vectors_of_another_model_are_never_compared_and_are_made_again(client, 
     db.commit()
     db.close()
     vault = client.app.state.vault
-    turns = vault.recall_turns(None, 10, embedding.INDEX_VERSION)
+    turns = vault.recall_turns(None, 10, index_version=embedding.INDEX_VERSION)
     assert turns[0]["vectors"] is None and client.app.state.recall_index.measure(REWORDED, turns) is None
     assert [r["via"] for r in preview(client, REWORDED, "openai", "new")["recall"]["included"]] == ["meaning"]
     assert vault.unembedded_turns(embedding.INDEX_VERSION, 10) == []

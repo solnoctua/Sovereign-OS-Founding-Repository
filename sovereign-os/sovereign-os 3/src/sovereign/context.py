@@ -911,8 +911,8 @@ def compile_context(vault, question: str, provider: str, pinned: list[str],
                                      index_version=recall_index.version if recall_index is not None else None)
         if recall_index is not None and earlier:
             meaning = recall_index.measure(retrieval_text(question, policy), earlier)
-    state = (vault.history_state(conversation, conversation_id, policy.max_lineage_depth)
-             if conversation and provider != "local" else None)
+    state = (vault.history_state(conversation or [], conversation_id, policy.max_lineage_depth, files)
+             if (conversation or any(f["earlier"] for f in files or [])) and provider != "local" else None)
     bundle = build_bundle(question, provider, pinned, facts, policy, conversation, earlier=earlier, history_state=state, files=files,
                           meaning=meaning)
     # For the local review only, and read only for what is quoted: the items each quoted exchange holds.

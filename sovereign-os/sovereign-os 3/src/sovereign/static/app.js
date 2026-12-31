@@ -695,7 +695,7 @@ async function joinRunning(){
     const turn={id:r.turn_id,message:r.message,provider:r.provider,model:r.model,options:{},visuals:true,stream:true,pins:[],files:r.files||[],web:!!r.web,reply:"",status:"sending",sent:true,
       controller:new AbortController(),...(r.replaces?{replaces:r.replaces}:{})};
     chat.turns.push(turn);const seq=begin(turn);
-    rejoin(chat,turn,seq,performance.now()).catch(e=>{if(current(chat,turn,seq)){turn.status=turn.reply?"interrupted":"error";turn.error=e.message}})
+    rejoin(chat,turn,seq,performance.now()).catch(e=>{if(!current(chat,turn,seq))return;if(turn.stale)return settleStale(chat,turn);{turn.status=turn.reply?"interrupted":"error";turn.error=e.message}})
       .finally(()=>{if(current(chat,turn,seq))turn.controller=null;draw(chat)});
   }
 }
@@ -1440,16 +1440,23 @@ function conversationImpact(plan){
 // The plan the person confirms. Related exchanges that do not seem to repeat what is forgotten stay by default; the
 // comparison is by words and can miss a rewording, so the person can have them deleted too. Both plans are read before
 // anything is asked, and each has its own token: what changes while the person decides is refused, never added.
+// `url(action,query)` addresses one memory record or claim. A browser rewrites a path segment of `.` or `..`, which can be
+// the id of an imported record, so those ids travel in the query (Issue #23).
+const itemUrl=(base,id)=>(action="",query={})=>{
+  const dots=/^\.{0,2}$/.test(id),q=new URLSearchParams({...(dots?{id}:{}),...query}).toString();
+  return `${base}${dots?"":"/"+encodeURIComponent(id)}${action}${q?"?"+q:""}`;
+};
+const memoryUrl=id=>itemUrl("/api/memories",id);
 async function forgetPlan(url,question){
-  const plan=await api(`${url}/forget-preview`);
+  const plan=await api(url("/forget-preview"));
   if(!plan.exchanges_kept)return confirm(question(plan))?plan:null;
-  const all=await api(`${url}/forget-preview?everything=true`),same=k=>JSON.stringify(all[k])===JSON.stringify(plan[k]);
+  const all=await api(url("/forget-preview",{everything:true})),same=k=>JSON.stringify(all[k])===JSON.stringify(plan[k]);
   if(!same("records")||!same("claims")||all.exchanges_forgotten!==plan.exchanges_forgotten+plan.exchanges_kept)
     throw new Error("Your memory changed while this was being prepared. Nothing was deleted; try again.");
   if(!confirm(question(plan)))return null;
   return confirm(`Also delete the ${plan.exchanges_kept} related exchange(s) that do not seem to repeat it?\n\nVELA compares words, so it can miss a rewording or a translation.\n\nOK deletes them too. Cancel keeps them and deletes only the rest.`)?{...all,everything:true}:plan;
 }
-const forgetUrl=(url,plan)=>`${url}?expected_impact=${plan.impact_token}${plan.everything?"&everything=true":""}`;
+const forgetUrl=(url,plan)=>url("",{expected_impact:plan.impact_token,...(plan.everything?{everything:true}:{})});
 const exchangeKeys=plan=>plan.exchange_ids.map(i=>"exchange:"+i);
 // A reading of the library asked for before a Forget, a deletion or a restore can hold what is gone since (audit R6):
 // it is thrown away and asked for again, as a conversation is.
@@ -1504,13 +1511,13 @@ function drawClaims(){
     const evidence=el("div","claim-sources");
     for(const src of c.sources)evidence.append(el("div","",`Evidence ${src.id.slice(0,8)} [${src.state}]: ${src.content??"(not in this vault)"}`));
     const history=c.history.map(e=>`${e.to_status} by ${e.actor} ${displayDate(e.at)}${e.note?` (“${e.note}”)`:""}`).join(" → ");
-    evidence.append(el("div","",`History: ${history}`+(c.supersedes_id?` · replaces ${c.supersedes_id.slice(0,8)}`:"")+(c.superseded_by?` · replaced by ${c.superseded_by.slice(0,8)}`:"")));
+    evidence.append(el("div","",`History${c.history_complete?"":` (latest ${c.history.length} decisions; all are kept in your vault and backups)`}: ${history}`+(c.supersedes_id?` · replaces ${c.supersedes_id.slice(0,8)}`:"")+(c.superseded_by?` · replaced by ${c.superseded_by.slice(0,8)}`:"")));
     wrapper.append(evidence);
     const foot=el("div","record-foot");const actions=el("div","record-actions");
     for(const action of CLAIM_ACTIONS[c.status]){const btn=el("button","",action[0].toUpperCase()+action.slice(1));btn.addEventListener("click",()=>claimAction(c,action));actions.append(btn)}
     if(c.integrity==="unconfirmed"&&CLAIM_ACTIONS[c.status].length){const btn=el("button","","Revalidate");btn.addEventListener("click",()=>openRevalidation(c));actions.append(btn)}
     const del=el("button","","Delete");del.addEventListener("click",async()=>{try{
-      const url=`/api/claims/${encodeURIComponent(c.id)}`;
+      const url=itemUrl("/api/claims",c.id);
       const plan=await forgetPlan(url,plan=>`Delete this claim and its history? Its evidence is not affected.\n\n${conversationImpact(plan)}`);if(!plan)return;
       const planned=["claim:"+c.id,...exchangeKeys(plan)];
       await vaultChange(forgetUrl(url,plan),{method:"DELETE"},()=>purgeForgotten(planned,"unknown"));purgeForgotten(planned,"claim");await refreshClaims()}catch(e){alert(e.unknown?`The deletion's outcome is unknown (${e.message}): conversations in this tab that used this claim were cleared.`:e.message)}});
@@ -1554,7 +1561,7 @@ function drawRecords(){
     const remove=el("button","","Forget");remove.addEventListener("click",async()=>{
       try{
         // The server computes exactly what Forget will remove (same plan it executes); never estimate it here.
-        const url=`/api/memories/${encodeURIComponent(record.id)}`;
+        const url=memoryUrl(record.id);
         const plan=await forgetPlan(url,plan=>{
         const older=plan.records_forgotten-1;
         const shown=plan.claims.slice(0,5).map(c=>`  • [${c.status}] ${c.text}`).join("\n");
@@ -1637,7 +1644,7 @@ function renderProvenance(graph){
 }
 async function openProvenance(kind,id){
  state.provFocus={kind,id};const dialog=$("prov-dialog");
- try{const graph=await api(`/api/provenance/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?hops=${$("prov-hops").value}`);renderProvenance(graph)}
+ try{const graph=await api(`/api/provenance/${encodeURIComponent(kind)}?id=${encodeURIComponent(id)}&hops=${$("prov-hops").value}`);renderProvenance(graph)}
  catch(e){$("prov-body").replaceChildren(el("p","empty",e.status===404?"This item is no longer in your vault.":`Could not load provenance: ${e.message}`))}
  if(!dialog.open)dialog.showModal();
 }
@@ -1754,14 +1761,14 @@ async function init(){
  $("add-claim").addEventListener("click",async()=>{const text=$("claim-text").value.trim();const source_ids=selectedRecords().map(x=>x.id);if(!text||!source_ids.length){alert("Select at least one source record and write the claim.");return}try{await api("/api/claims",{method:"POST",body:JSON.stringify({text,source_ids})});$("claim-text").value="";await refreshClaims()}catch(e){alert(e.message)}});
  $("refresh").addEventListener("click",()=>refresh().catch(e=>alert(e.message)));
  $("search").addEventListener("keydown",e=>{if(e.key==="Enter")refresh().catch(err=>alert(err.message))});
- $("edit-form").addEventListener("submit",async e=>{e.preventDefault();if(recordTooLong($("edit-text").value)){alert(recordTooLong($("edit-text").value));return}try{await api(`/api/memories/${encodeURIComponent(state.editId)}/correct`,{method:"POST",body:JSON.stringify({content:$("edit-text").value})});state.selected.delete(state.editId);$("edit-dialog").close();$("search").value="";await refresh();setStatus("Correction saved as new active revision.")}catch(err){alert(err.message)}});
+ $("edit-form").addEventListener("submit",async e=>{e.preventDefault();if(recordTooLong($("edit-text").value)){alert(recordTooLong($("edit-text").value));return}try{await api(memoryUrl(state.editId)("/correct"),{method:"POST",body:JSON.stringify({content:$("edit-text").value})});state.selected.delete(state.editId);$("edit-dialog").close();$("search").value="";await refresh();setStatus("Correction saved as new active revision.")}catch(err){alert(err.message)}});
  $("cancel-edit").addEventListener("click",()=>$("edit-dialog").close());
  $("prov-close").addEventListener("click",()=>$("prov-dialog").close());
  $("prov-hops").addEventListener("change",()=>{if(state.provFocus)openProvenance(state.provFocus.kind,state.provFocus.id)});
  $("reval-cancel").addEventListener("click",()=>$("reval-dialog").close());
  $("reval-confirm").addEventListener("click",confirmRevalidation);
  $("reval-reconstruct").addEventListener("click",()=>{const c=state.reval;$("reval-dialog").close();claimAction(c,"correct")});
- $("export").addEventListener("click",()=>SovereignAccess.download("/api/export","sovereign-export.json").catch(e=>setStatus(`Nothing was exported: ${e.message}`,true)));
+ $("export").addEventListener("click",()=>SovereignAccess.download("/api/export","sovereign-export.json").then(r=>{const n=Number(r.headers.get("X-Sovereign-Pictures-Left-Out"));if(n)setStatus(`Exported. The backup would have been too large with the pictures of ${n} file page${s(n)}, so those were left out. The text of every file is in it.`)}).catch(e=>setStatus(`Nothing was exported: ${e.message}`,true)));
  const loadFile=async(trusted)=>{const file=$("import-file").files[0];if(!file){alert("Choose an export file first.");return}
   let payload,r;
   try{payload=JSON.parse(await file.text())}catch(e){setStatus(e.message,true);return}

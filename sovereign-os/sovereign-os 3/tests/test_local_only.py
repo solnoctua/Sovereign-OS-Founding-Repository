@@ -130,6 +130,7 @@ import httpx
 os.environ["SOVEREIGN_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "v.db")
 from sovereign import local, providers
 from sovereign.app import create_app
+create_app()
 assert "OPENAI_API_KEY" not in os.environ and "SOVEREIGN_CLAUDE_SUBSCRIPTION" not in os.environ
 assert os.environ["SOVEREIGN_OLLAMA_ENABLED"] == "1"
 def refused(action):
@@ -160,6 +161,15 @@ refused(connect(socket.AF_INET, ("192.0.2.1", 443)))
 server = socket.create_server(("127.0.0.1", 0))
 socket.create_connection(("localhost", server.getsockname()[1])).close()
 subprocess.run(["/bin/echo"], check=True, stdout=subprocess.DEVNULL)
+# Sovereign's own file reader still runs (it opens no connection), and nothing else of this Python does.
+from sovereign import attachments
+assert attachments.extract("note.csv", b"a,b\\n1,2")["text"]
+import base64, io, zipfile
+held = io.BytesIO()
+with zipfile.ZipFile(held, "w") as z: z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>READ-HERE</w:t></w:r></w:p></w:body></w:document>')
+assert "READ-HERE" in attachments.extract("a.docx", held.getvalue())["text"]
+refused(lambda: subprocess.run([sys.executable, "-c", "pass"]))
+refused(lambda: subprocess.run([sys.executable, "-I", attachments.__file__, "read", "extra"]))
 print(local.describe())
 """
 

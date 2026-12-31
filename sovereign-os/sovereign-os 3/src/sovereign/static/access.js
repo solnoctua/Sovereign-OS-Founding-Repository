@@ -203,6 +203,7 @@ const SovereignAccess=(()=>{
     if(!response.ok){let data=null;try{data=await response.json()}catch{}throw new Error(typeof data?.detail==="string"?data.detail:`HTTP ${response.status}`)}
     const url=URL.createObjectURL(await response.blob()),link=make("a");
     link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    return response;
   }
   window.addEventListener("hashchange",takeCode);   // the link pasted into this tab's address bar unlocks it in place
   takeCode();

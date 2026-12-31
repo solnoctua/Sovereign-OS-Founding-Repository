@@ -553,7 +553,8 @@ def test_every_vault_table_is_backed_up_or_named_as_derived(fresh):
     """A new table that holds what the person would lose must be added to the backup, restore and Forget. Only a table
     that can be rebuilt from backed-up rows may be listed as derived, with the reason in its ADR."""
     backed_up = {"records", "tombstones", "claims", "claim_sources", "claim_events", "claim_tombstones",
-                 "claim_evidence_sets", "conversations", "conversation_turns", "conversation_turn_refs"}
+                 "claim_evidence_sets", "conversations", "conversation_turns", "conversation_turn_refs",
+                 "conversation_turn_files", "conversation_turn_file_pages", "conversation_turn_web"}
     derived = {"conversation_turn_vectors"}        # ADR-0022: made again from the exchange it belongs to
     with fresh().connection() as db:
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}

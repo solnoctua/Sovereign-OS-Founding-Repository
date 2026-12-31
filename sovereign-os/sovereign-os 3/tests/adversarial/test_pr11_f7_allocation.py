@@ -79,7 +79,11 @@ def assert_content_free(exc):
 
 
 def import_big_record(vault, ident="imported-ts"):
-    vault.import_untrusted(payload([{"id": ident, "content": "Imported synthetic note " + MARK, "source": "import",
+    """Such a record can only come from an own backup now: an ordinary import refuses it (Issue #17)."""
+    with pytest.raises(ValueError, match="longer than any real one"):
+        vault.import_untrusted(payload([{"id": ident, "content": "x", "source": "import", "sensitivity": "private", "status": "active",
+                                         "created_at": "2" * (store.MAX_TIME + 1)}]))
+    vault.restore_trusted(payload([{"id": ident, "content": "Imported synthetic note " + MARK, "source": "import",
                                      "sensitivity": "private", "status": "active", "created_at": big_time()}]))
     return ident
 
