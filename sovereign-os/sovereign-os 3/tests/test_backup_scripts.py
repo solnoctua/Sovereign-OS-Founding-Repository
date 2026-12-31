@@ -124,7 +124,7 @@ def drill(env, url, *args):
 
 
 COUNTS = {"records": 1, "tombstones": 1, "claims": 1, "claim_tombstones": 0, "conversations": 2, "conversation_turns": 2,
-          "conversation_turn_refs": 2}   # the second reply was written after the first
+          "conversation_turn_refs": 1}
 
 
 def test_backup_verify_restore_with_conversations(tmp_path, env, instance, authorized):
@@ -242,3 +242,14 @@ def test_an_interrupted_drill_cleans_up(tmp_path, env, instance, authorized, mon
     out, _ = process.communicate(timeout=60)
     assert process.returncode == 1 and "FAIL: interrupted." in out
     assert list((tmp_path / "tmp").iterdir()) == []
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1:8765@127.0.0.2:18099", "http://127.0.0.1:8765@example.test/", "http://127.0.0.1:1/x",
+                                 "http://127.0.0.1:1?x", "http://127.0.0.1:1#@h", "http://127.0.0.1:", "http://127.0.0.1", "http://localhost:80a",
+                                 "http://127.0.0.1:1 http://h", "http://127.0.0.1:1\nhttp://h", "http://127.0.0.1.example.test:1",
+                                 "https://127.0.0.1:1", "http://127.0.0.1:123456"])
+def test_only_a_loopback_address_and_port_is_accepted(tmp_path, env, url):
+    done = script(env, "restore", "--image", tmp_path / "none.sparseimage", "--url", url, "--confirm-trusted-restore")
+    assert done.returncode == 1 and "loopback only" in done.stderr
+    ok = script(env, "restore", "--image", tmp_path / "none.sparseimage", "--url", "http://localhost:8765/", "--confirm-trusted-restore")
+    assert "image not found" in ok.stderr

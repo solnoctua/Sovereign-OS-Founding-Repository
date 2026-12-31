@@ -190,15 +190,19 @@ def test_an_item_tombstoned_in_the_backup_withholds_the_turns_that_used_it(fresh
     assert target.restore_trusted(backup)["conversation_turns_withheld"] == 1 and turns_of(target, "c3") == []
 
 
-def test_a_backup_that_hides_an_inherited_reference_does_not_escape_forget(fresh):
+@pytest.mark.parametrize("written_out", [False, True])
+def test_an_inherited_reference_is_derived_again_and_does_not_escape_forget(fresh, written_out):
+    """A backup leaves out a reference held only through a quotation; one that has it restores the same."""
     vault = fresh()
     used, _ = suffix_scenario(vault)
     backup = vault.export()
     quoting = next(t for c in backup["conversations"] for t in c["turns"] if t["id"] == "b2")
-    assert ["record", used["id"]] in quoting["refs"]
-    quoting["refs"] = []
+    assert quoting["refs"] == []
+    if written_out:
+        quoting["refs"] = [["record", used["id"]]]
     target = fresh()
     target.restore_trusted(backup)
+    assert rows(target) == rows(vault)
     target.delete(used["id"])
     assert turns_of(target, "c2") == ["b1"]
 
@@ -227,6 +231,61 @@ def test_a_turn_whose_item_was_not_restored_is_withheld_and_the_vault_still_expo
     result = target.restore_trusted(vault.export())
     assert result["records_skipped"] == 2 and result["conversation_turns_withheld"] == 1 and turns_of(target, "c1") == []
     fresh().restore_trusted(target.export())
+
+
+def test_exchanges_that_name_each_other_keep_their_references(fresh):
+    vault = fresh()
+    record = vault.add("Shared.")
+    turn(vault, "c1", "t1")
+    turn(vault, "c2", "t2")
+    with sqlite3.connect(vault.path) as db:      # no normal use makes a cycle, but a file can
+        for one, other in (("t1", "t2"), ("t2", "t1")):
+            db.execute("UPDATE conversation_turns SET items=? WHERE id=?", (json.dumps([{"id": other, "type": "recall"}]), one))
+            db.execute("INSERT INTO conversation_turn_refs VALUES (?, 'record', ?)", (one, record["id"]))
+    target = fresh()
+    target.restore_trusted(vault.export())
+    assert rows(target) == rows(vault)
+
+
+@pytest.mark.parametrize("kind", ["record", "claim", "unconfirmed"])
+def test_a_restored_exchange_never_binds_to_another_item_with_the_same_id(fresh, kind):
+    vault = fresh()
+    record = vault.add("Lantern budget.", "sensitive" if kind == "record" else "private")
+    claim = vault.add_claim("Lantern has a budget.", [record["id"]])
+    turn(vault, "c1", "t0")
+    turn(vault, "c1", "t1", **({"records": [record["id"]]} if kind == "record" else {"claims": [claim["id"]]}))
+    backup = json.loads(json.dumps(vault.export()))
+    planted = copy.deepcopy({**backup, "conversations": []})
+    if kind == "record":
+        planted |= {"claims": []}
+        planted["records"][0] |= {"content": "Harmless.", "sensitivity": "private"}
+    elif kind == "claim":
+        planted["claims"][0]["text"] = "Harmless."
+    else:
+        backup["claims"][0]["evidence_set"] = None
+    target = fresh()
+    target.restore_trusted(planted)
+    result = target.restore_trusted(backup)
+    assert (result["conversation_turns_restored"], result["conversation_turns_withheld"]) == (1, 1)
+    assert turns_of(target, "c1") == ["t0"]
+    same = fresh()                                # the same item, already here, is still the same item
+    same.restore_trusted({**backup, "conversations": []})
+    assert same.restore_trusted(backup)["conversation_turns_restored"] == 2
+
+
+def test_deriving_references_follows_each_quotation_once():
+    """F-7: a chain in which each exchange quotes the next took one full pass per exchange."""
+    class Counted(dict):
+        reads = 0
+
+        def get(self, *args):
+            self.reads += 1
+            return super().get(*args)
+    n = 3000
+    refs = {k: set() for k in range(n)} | {n: {("record", "R")}}
+    quoted_by = Counted({k + 1: [k] for k in range(n)})
+    store._spread(dict(refs), refs, quoted_by)
+    assert all(refs.values()) and quoted_by.reads <= 2 * n + 1
 
 
 # --- A target that already has conversations -----------------------------------------------------------------
@@ -376,7 +435,7 @@ def test_a_failure_while_conversations_are_written_rolls_everything_back(fresh, 
     turn(target, "mine", "m1")
     before = rows(target)
 
-    def fail(db, conversations):
+    def fail(db, *_):
         db.execute("INSERT INTO conversations(id, created_at, updated_at) VALUES ('half', 'x', 'x')")
         raise sqlite3.OperationalError("disk full")
     monkeypatch.setattr(store, "_merge_conversations", fail)

@@ -516,7 +516,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
                                      reported_model=reported_model if isinstance(reported_model, str) else None,
                                      usage=usage if isinstance(usage, dict) else None, items=items,
                                      replaces=question.replaces,
-                                     recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None)
+                                     recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None,
+                                     rests_on=bundle.rests_on)
         except (sqlite3.Error, ValueError, TypeError):
             return {"stored": False, "reason": "storage_error"}
 
