@@ -129,7 +129,7 @@ canonical_write = false
 personal_data = "content (the person's messages and model replies; never memory or authority)"
 credentials = "none"
 egress = "none"
-persistent_state = "same vault file: tables conversations, conversation_turns, conversation_turn_refs (schema 6; in backup format 4; a trusted restore keeps those already here except what its tombstones reach, ADR-0020 PROPOSED), conversation_turn_files, conversation_turn_file_pages, conversation_turn_web (schema 7; not in backups yet)"
+persistent_state = "same vault file: tables conversations, conversation_turns, conversation_turn_refs (schema 6; in backup format 4; a trusted restore keeps those already here except what its tombstones reach, ADR-0020 PROPOSED), conversation_turn_files, conversation_turn_file_pages, conversation_turn_web (schema 7; in backup format 4)"
 upstream = "native: src/sovereign/store.py, src/sovereign/app.py"
 code = ["src/sovereign/store.py"]
 version_or_commit = "schema 6 (ADR-0014, PROPOSED; local branch, not merged)"
@@ -238,7 +238,7 @@ personal_data = "content (display)"
 credentials = "none"
 egress = "none"
 persistent_state = "none (computed on read)"
-upstream = "native: src/sovereign/provenance.py; GET /api/provenance/{kind}/{id}"
+upstream = "native: src/sovereign/provenance.py; GET /api/provenance/{kind}?id= (and /{kind}/{id})"
 code = ["src/sovereign/provenance.py"]
 version_or_commit = "PR #21, the replacement for #11"
 license = "project"

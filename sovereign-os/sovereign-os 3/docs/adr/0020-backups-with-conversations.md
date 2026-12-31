@@ -15,6 +15,9 @@
 1. **Format 4 is format 3 plus `conversations`** (`sovereign.v0.records.4`). Each conversation holds its turns in order,
    and each turn its vault references, every column as stored. Export then restore into an empty vault gives back every
    row of every table. Formats 1 to 3 restore as before. No schema change (schema stays 6).
+   A turn that attached files or used web pages also has `files` (name, kind, text, note and page pictures) and `web`
+   (ADR-0025), only when it has any, so a format 4 file made before them still restores. Vectors (ADR-0022) are never in a
+   backup; they are made again.
 2. **Tombstones dominate.** A turn that uses an item the target does not hold after the merge (forgotten in the backup,
    forgotten here, not restored, or here under the same id with another identity) stays out, and so does everything that
    rests on it: later turns of that conversation, turns that quote any of these, and so on (ADR-0015, decision 6). Those
@@ -56,7 +59,9 @@
    (ADR-0015, decision 6). The vault files were 71 and 462 MiB. Heavy use reaches the limit after about a year, sooner
    with text that is not Latin. 384 MiB also stays under the longest string a browser can hold (about 512 MiB in
    Chrome), which the Restore button needs.
-   Over the limit, `/api/export?conversations=false` (and `encrypted_backup.sh backup --without-conversations`) still
+   Page pictures of scans can be up to 60 MB a file. If they are what takes a backup over the limit, it is made without them:
+   the text of every file stays, each such file's note says its pictures were left out, and the export says how many pages.
+   Over the limit even so, `/api/export?conversations=false` (and `encrypted_backup.sh backup --without-conversations`) still
    exports everything else as format 3; the refusal says so. Conversations are then not backed up, so a vault that
    approaches the limit needs a segmented backup, not a higher number.
 8. **Backup script.** `encrypted_backup.sh` accepts formats 3 and 4, records conversation counts and a content digest in

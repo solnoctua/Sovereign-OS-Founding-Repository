@@ -114,14 +114,18 @@ local stand-in for its API.
 - Claude API search is billed separately ($10 per 1,000 searches when read), beyond the token price shown.
 - The parser process has no keys and is limited in time and size, but it runs as the same user, with file and network
   access. It is not a sandbox.
+- Forget compares the words of a later exchange's files (name and text), searches and page titles as it does its message and
+  reply (ADR-0015, decision 6). It cannot read a word that is only in a page picture.
+- A file from an earlier message is sent again only while its exchange is still saved in that conversation, also when that
+  exchange no longer fits the history. Otherwise the request is refused, like changed history (ADR-0007 §20).
 - Extracted text is stored unencrypted in the vault, like the conversation. A copy at the provider cannot be recalled.
 
 ## Migration and reversibility
 
 The migration from 6 to 7 is additive and runs in one transaction. Software at schema 6 refuses a schema 7 vault, so
 going back means restoring a copy made before the upgrade. To remove the feature: drop the three tables, `web.py`,
-`attachments.py`, `pypdfium2` and `Pillow`; conversations and memory are unaffected. Conversation backups are owned by a separate
-change, which must include all three tables.
+`attachments.py`, `pypdfium2` and `Pillow`; conversations and memory are unaffected. Backups contain all three
+tables (ADR-0020, decision 1).
 
 ## Validation
 

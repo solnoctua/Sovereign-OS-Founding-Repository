@@ -132,7 +132,7 @@ Two adversarial audits shaped this revision:
 - **No forging through import.** Ordinary import ignores the `legacy` flag. A file whose rows fail the current rules is refused whole ("only a trusted restore of your own backup accepts it"); conforming rows enter as `legacy = 0`.
 
 ### Claim listing
-- **Complete and paged.** `GET /api/claims?limit=&cursor=&status=` returns claims newest first, ordered by `(created_at DESC, id DESC)` (a total, deterministic order), plus an opaque keyset `next_cursor`; `limit` is 1–200 (default 100). Following `next_cursor` until it is null reaches every claim.
+- **Complete and paged.** `GET /api/claims?limit=&cursor=&status=` returns claims newest first, ordered by `(created_at DESC, id DESC)` (a total, deterministic order), plus an opaque keyset `next_cursor`; `limit` is 1–200 (default 100). Following `next_cursor` until it is null reaches every claim. Since Issue #14 each listed claim carries its latest 50 decisions with `history_complete`; the vault and every backup keep the whole history.
 - **Concurrency semantics.** Paging never repeats a claim and never skips one that exists throughout. Claims added meanwhile take their own place in the order (normally before page one) and appear on refresh; deleted ones simply disappear.
 - **UI.** "Load older claims" fetches the next page, and refreshes keep already-loaded pages, so decisions remain possible on claims older than the first page.
 - **Every listed item is actionable.** Record and claim routes accept any stored ID, including "/" (ADR-0002 record IDs and trusted-restore claim IDs are arbitrary text), and the UI URL-encodes IDs.

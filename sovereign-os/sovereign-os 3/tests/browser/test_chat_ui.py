@@ -242,6 +242,30 @@ def test_local_and_cloud_turns_carry_only_approved_conversation(page, server):
     page.click("#prov-close")
 
 
+def test_a_record_named_dot_dot_can_be_opened_corrected_and_forgotten(page, server):
+    """A browser rewrites a path segment of `.` or `..`, so these ids travel in the query (Issue #23)."""
+    row = lambda ident: {"id": ident, "content": f"Imported <{ident}>", "source": "import", "sensitivity": "private", "status": "active",   # noqa: E731
+                         "created_at": "2026-01-01T00:00:00+00:00", "supersedes_id": None}
+    vault = server["app"].state.vault
+    vault.import_untrusted({"schema": "sovereign.v0.records.3", "records": [row(i) for i in (".", "..", "a/b", "a%2Fb")],
+                            "tombstones": [], "claims": [], "claim_tombstones": []})
+    page.click("button[data-view=memory]")
+    page.click("#refresh")
+    for ident in (".", "..", "a/b", "a%2Fb"):
+        item = page.locator(".record", has_text=f"Imported <{ident}>")
+        item.get_by_role("button", name="Provenance").click()
+        expect(page.locator("#prov-body")).to_contain_text(f"Imported <{ident}>")
+        page.click("#prov-close")
+    page.locator(".record", has_text="Imported <..>").get_by_role("button", name="Correct").click()
+    page.fill("#edit-text", "Corrected dots")
+    page.click("#edit-form button[type=submit]")
+    expect(page.locator(".record", has_text="Corrected dots")).to_be_visible()
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.locator(".record", has_text="Imported <.>").get_by_role("button", name="Forget").click()
+    expect(page.locator(".record", has_text="Imported <.>")).to_have_count(0)
+    assert vault.get(".") is None and vault.get("a/b") is not None
+
+
 def test_carryover_is_shown_and_a_changed_vault_requires_a_new_review(page, server):
     calls = server["calls"]
     say(page, "How does Lantern store readings?", "kimi")

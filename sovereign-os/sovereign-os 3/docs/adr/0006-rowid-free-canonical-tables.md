@@ -153,6 +153,14 @@ These change accepted text. The founder ratified them on 2026-10-31 (above). ADR
 3. **Backup contract (ADR-0003 export and restore):** the export format becomes version 3 with a per-claim `evidence_set`; a trusted restore refuses a version-3 claim whose links do not match its commitment; versions 1 and 2 restore claims as `unconfirmed`; ordinary import gives its proposals new creation commitments and ignores any in the file; import and restore reject embedded NUL in the values decision 6 lists.
 4. **Lifecycle (ADR-0003 transitions):** unchanged. Revalidation is not a status transition; it writes the commitment and is recorded with its note and time in the commitment itself.
 
+**Additions of 2026-12-31 (PROPOSED, with schema 8).** Two bounds, no rule of authority or lineage changes:
+- *Restore time (Issue #16).* An index `ix_records_lineage (supersedes_id, legacy)` serves the lineage triggers, and a restore
+  asks once per predecessor whether it had a successor here before. Restoring many legacy records of one predecessor is now
+  linear. The triggers' text and what they accept are unchanged.
+- *Oversized times (Issue #17).* An ordinary import refuses a file with a time over 64 characters and stores nothing. A
+  trusted restore still accepts what an own backup holds: refusing it would leave a vault that already has such a value
+  without a restorable backup. A storage-level bound, and what to do with such old values, stay for the founder to decide.
+
 ## Consequences
 
 The Security Gate remains **NOT PASSED**. Tests establish only the following, on synthetic vaults and SQLite 3.45.1:
