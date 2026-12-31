@@ -2,7 +2,8 @@
 
 No provider state, credentials, request bodies or raw provider errors are persisted. HTTPX
 is used against the providers' documented HTTP interfaces; redirects, retries, proxy
-inheritance, tools, hosted conversations and fallback are deliberately disabled.
+inheritance, hosted conversations and fallback are deliberately disabled. The one tool is the provider's own web
+search, only in a request whose approved profile says so (ADR-0025).
 """
 from __future__ import annotations
 
@@ -11,9 +12,12 @@ import hashlib
 import json
 import os
 import time
+from datetime import date
 from . import registry
 from . import chatgpt
 from . import subscription
+from . import web as websearch
+from . import research as researching
 import re
 from typing import AsyncIterator
 
@@ -36,6 +40,7 @@ READ_TIMEOUT_SECONDS = 120   # silence between two chunks (a model may think bef
 MAX_STREAM_BYTES = 4 * 1024 * 1024
 MAX_EVENT_BYTES = 256 * 1024
 MAX_EVENTS = 8192
+WEB_FACTOR = 8                # a web-search reply carries the result pages back in its stream
 PROVIDERS = {
     "openai": {"name": "OpenAI", "api_key": "OPENAI_API_KEY", "model": "OPENAI_MODEL",
                "models": "OPENAI_MODELS", "transport": "responses", "endpoint": "https://api.openai.com/v1/responses"},
@@ -123,9 +128,9 @@ MESSAGES = {
     "configuration": "Provider configuration is missing or invalid. Review the local setup guide.",
     "configuration_changed": "Provider configuration changed. Preview and approve the request again.",
     "authentication": "Provider rejected the credential. Check the configured key, or sign in again for a subscription route.",
-    "rate_limit": "Provider rate or account limit reached. Review the provider console before retrying.",
+    "rate_limit": "The provider's rate or account limit is reached. Nothing was sent to another provider.",
     "unavailable": "Provider is unavailable. Retry deliberately; no other provider was called.",
-    "invalid_request": "Provider rejected this model or request. Review configuration and account access.",
+    "invalid_request": "Provider rejected this model or request. Review configuration and account access, or try again with web search off.",
     "timeout": "Generation timed out. Any partial reply is incomplete and excluded from history.",
     "incomplete": "Generation ended before a complete reply. Any partial reply is excluded from history.",
     "refusal": "The provider declined to complete this reply. Partial text was discarded and excluded from history.",
@@ -134,13 +139,53 @@ MESSAGES = {
 }
 
 
+# OpenAI's documented reasons on the ChatGPT plan route (errors-and-recovery, read 2026-12-31).
+PLAN_REASONS = {
+    "subscription_sharing_usage_limit_exceeded": "Your ChatGPT plan's usage limit for apps like this one is reached for now. Web searches use more of it. See chatgpt.com/settings/usage. Nothing was sent to another provider.",
+    "subscription_sharing_usage_unavailable": "OpenAI could not check your ChatGPT plan's usage just now. Try again in a few minutes.",
+    "subscription_sharing_user_not_eligible": "OpenAI does not allow plan usage from apps for this ChatGPT account or workspace.",
+    "subscription_sharing_unsupported_capability": "OpenAI does not accept part of this request on a ChatGPT plan. Try another model, or turn web search off.",
+    "subscription_sharing_user_unavailable": "OpenAI could not read your ChatGPT account just now. Try again in a few minutes.",
+}
+
+
 class ProviderError(Exception):
-    def __init__(self, code: str):
+    """`reason` is the provider's own machine-readable code, already reduced to a short identifier; its free text is
+    never relayed."""
+    def __init__(self, code: str, reason: str | None = None, retry: int | None = None):
         self.code = code if code in MESSAGES else "unavailable"
-        super().__init__(MESSAGES[self.code])
+        said = " ".join(filter(None, (f"The provider's reason: {reason}." if reason and reason not in PLAN_REASONS else "",
+                                      f"It asks to wait {retry} seconds." if retry else "")))
+        super().__init__(" ".join(filter(None, (PLAN_REASONS.get(reason) or MESSAGES[self.code], said))))
 
     def event(self):
         return {"type": "error", "code": self.code, "message": str(self), "complete": False}
+
+
+def _reason(value) -> str | None:
+    """The short code of a provider's error object, or None. Never its message, which can quote the request."""
+    error = value.get("error") if isinstance(value, dict) else None
+    for code in (error.get("code"), error.get("type")) if isinstance(error, dict) else ():
+        if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{2,79}", code):
+            return code
+    return None
+
+
+async def _refused(response) -> ProviderError:
+    status = response.status_code
+    code = ("authentication" if status in {401, 403} else "rate_limit" if status == 429
+            else "invalid_request" if 400 <= status < 500 else "unavailable")
+    body = bytearray()
+    try:
+        async for chunk in response.aiter_bytes():
+            body.extend(chunk[:65_536 - len(body)])
+            if len(body) >= 65_536:
+                break
+        reason = _reason(json.loads(body))
+    except (ValueError, httpx.HTTPError):
+        reason = None
+    wait = response.headers.get("retry-after", "")
+    return ProviderError(code, reason, int(wait) if re.fullmatch(r"[1-9][0-9]{0,5}", wait) else None)
 
 
 def _configuration(provider: str):
@@ -149,6 +194,8 @@ def _configuration(provider: str):
     config = PROVIDERS[provider]
     default = os.getenv(config["model"], "").strip()
     models = list(dict.fromkeys([s.strip() for s in os.getenv(config["models"], "").split(",") if s.strip()]))
+    if provider == "openrouter" and any(m.endswith(":online") for m in (default, *models)):
+        raise ValueError("OpenRouter models ending in :online search the web and are excluded.")
     if not default and not models:
         if provider == "chatgpt-subscription":      # the account's own list, read only when the route is on
             models = chatgpt.models() if os.getenv(config["api_key"]) == "1" else []
@@ -167,12 +214,17 @@ def _configuration(provider: str):
     return config, default or None, models
 
 
-def resolve_profile(provider: str, model: str | None = None, stream: bool = False, options: dict | None = None, visuals: bool = False) -> dict | None:
-    """Local configuration and cached discovery only; never performs discovery or generation."""
+def resolve_profile(provider: str, model: str | None = None, stream: bool = False, options: dict | None = None, visuals: bool = False, web: bool = False, research: bool = False) -> dict | None:
+    """Local configuration and cached discovery only; never performs discovery or generation. `web` gives this one call
+    the search tool. `research` (ADR-0031) gives it none, and lets it ask for separate calls that have it."""
+    if web and research:
+        raise ValueError("One call cannot both hold private context and search.")
     if provider == "local":
-        if model is not None or stream or options or visuals:
+        if model is not None or stream or options or visuals or web or research:
             raise ValueError("Local evidence has no model or streaming generation.")
         return None
+    if (web or research) and provider not in websearch.PROVIDERS:
+        raise ValueError("Web search is not available on this connection. Turn it off, or choose Claude or ChatGPT.")
     config, default, models = _configuration(provider)
     selected = model if model is not None else default
     if model is not None and model not in models:
@@ -180,11 +232,13 @@ def resolve_profile(provider: str, model: str | None = None, stream: bool = Fals
     metadata=cached(provider).get("models",{}).get(selected) or (registry.model(provider,selected) if selected else None)
     configuration = json.dumps({"default": default, "models": models,"selected_metadata":metadata}, sort_keys=True, separators=(",", ":"))
     return {"version": VERSION, "provider": provider, "model": selected, "transport": config["transport"],
-            "endpoint": config["endpoint"], "stream": stream, "max_output_tokens": MAX_OUTPUT_TOKENS,
-            "max_output_chars": MAX_OUTPUT_CHARS, "timeout_seconds": TIMEOUT_SECONDS,
+            "endpoint": config["endpoint"], "stream": stream, "max_output_tokens": max(MAX_OUTPUT_TOKENS, websearch.OUTPUT_TOKENS) if (web or research) and not os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS") else MAX_OUTPUT_TOKENS,
+            "max_output_chars": MAX_OUTPUT_CHARS, "timeout_seconds": websearch.TIMEOUT_SECONDS if web else TIMEOUT_SECONDS,
             "credential_sha256": credential_fingerprint(provider),
             "history": provider != "kimi" or selected is None,
-            "options": registry.options(provider, selected, options, metadata), "visuals": visuals, "registry_version": registry.VERSION,
+            "options": registry.options(provider, selected, options, metadata), "visuals": visuals, "web": web, **({"today": date.today().isoformat()} if web or research else {}),
+            **({"research": {"version": researching.VERSION, "text_sha256": researching.TEXT_SHA256, "rounds": list(researching.ROUNDS), "parallel": researching.PARALLEL,
+                             "searcher": resolve_profile(provider, selected, True, options, False, True)}} if research else {}), "registry_version": registry.VERSION,
             "configuration_sha256": hashlib.sha256(configuration.encode()).hexdigest()}
 
 
@@ -210,10 +264,25 @@ def available() -> list[dict]:
                         "configured": ready, "verified": False, "default_model": default,
                         "status": "invalid_configuration" if error else "configured_unverified" if ready else "awaiting_credentials",
                         "error": error or CATALOG_ERRORS.get(provider), "local_inference":provider=="ollama",
+                        "web_search": provider in websearch.PROVIDERS,
                         "billing": "subscription" if provider in SUBSCRIPTIONS else "local" if provider == "ollama" else "api",
                         "discovery": {"fetched_at":cached(provider).get("fetched_at"),"generation_verified":False},
                         "models": [{**cached(provider).get("models",{}).get(m,registry.model(provider,m)), "ready":ready} for m in models]})
     return options
+
+
+def _blocks(message: dict, style: str) -> dict:
+    """One message on the wire. Page pictures (ADR-0025) follow its text, each announced by its label and page."""
+    if not message.get("images"):
+        return {"role": message["role"], "content": message["content"]}
+    text = "text" if style == "anthropic" else "input_text"
+    content = [{"type": text, "text": message["content"]}]
+    for image in message["images"]:
+        content.append({"type": text, "text": f"[{image['label']}] page {image['page']}:"})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image["data"]}}
+                       if style == "anthropic" else
+                       {"type": "input_image", "image_url": f"data:image/jpeg;base64,{image['data']}", "detail": "high"})
+    return {"role": message["role"], "content": content}
 
 
 def payload(profile: dict, messages: list[dict]) -> dict:
@@ -222,6 +291,12 @@ def payload(profile: dict, messages: list[dict]) -> dict:
         from .visuals import PROMPT
         messages=[dict(m) for m in messages]
         messages[0]={**messages[0],"content":messages[0]["content"]+"\n\n"+PROMPT}
+    if profile.get("web"):
+        messages=[dict(m) for m in messages]
+        messages[0]={**messages[0],"content":messages[0]["content"]+f"\n\nToday is {profile['today']}. "+websearch.PROMPT}
+    if profile.get("research"):
+        messages=[dict(m) for m in messages]
+        messages[0]={**messages[0],"content":messages[0]["content"]+f"\n\nToday is {profile['today']}. "+researching.LEAD}
     if profile["transport"] == subscription.TRANSPORT:
         return subscription.payload(profile, messages)
     settings=profile.get("options",{})
@@ -233,16 +308,23 @@ def payload(profile: dict, messages: list[dict]) -> dict:
         if not messages or messages[0]["role"] != "system":
             raise ValueError("ChatGPT plan usage requires the compiler's system message.")
         return {"model": profile["model"], "instructions": messages[0]["content"],
-                "input": [{"role": m["role"], "content": m["content"]} for m in messages[1:]], "store": False,
-                "stream": True, **({"reasoning": {"effort": settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
+                "input": [_blocks(m, "openai") for m in messages[1:]], "store": False,
+                "stream": True, **({"tools": [{"type": "web_search"}]} if profile.get("web") else {}), **({"reasoning": {"effort": settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
     common = {"model": profile["model"], "stream": profile["stream"]}
     if profile["provider"] == "openai":
-        return {**common, "input": messages, "max_output_tokens": profile["max_output_tokens"], "store": False, **({"reasoning":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
+        if profile.get("web"):
+            common = {**common, "tools": [{"type": "web_search"}], "max_tool_calls": websearch.MAX_TOOL_CALLS}
+        return {**common, "input": [_blocks(m, "openai") for m in messages], "max_output_tokens": profile["max_output_tokens"], "store": False, **({"reasoning":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
     if profile["provider"] == "anthropic":
         if not messages or messages[0]["role"] != "system":
             raise ValueError("Claude requires the compiler's system message.")
-        return {**common, "system": messages[0]["content"], "messages": messages[1:],
+        if profile.get("web"):       # the basic version: searches only, no code execution on the provider's side
+            common = {**common, "tools": [{"type": "web_search_20250305", "name": "web_search",
+                                           "max_uses": websearch.API_SEARCHES}]}
+        return {**common, "system": messages[0]["content"], "messages": [_blocks(m, "anthropic") for m in messages[1:]],
                 "max_tokens": profile["max_output_tokens"], **({"output_config":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
+    if any(m.get("images") for m in messages):
+        raise ValueError("This connection does not accept pictures.")
     if not profile["history"] and any(m["role"] == "assistant" for m in messages):
         raise ValueError("Kimi K3 continuation requires a separately approved reasoning-state contract. Start a new conversation.")
     result = {**common, "messages": messages, "max_tokens" if profile["provider"]=="ollama" else "max_completion_tokens": profile["max_output_tokens"]}
@@ -275,26 +357,64 @@ def _delta(text):
     return {"type": "delta", "text": text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")}
 
 
-async def _sse(response) -> AsyncIterator[dict | str]:
+def _searching(query=None):
+    """Tell the interface a search is running. The query is the model's own text: display only."""
+    return {"type": "tool", "tool": "web_search", **({"query": query} if query else {})}
+
+
+def _openai_item(item: dict, trail) -> str | None:
+    """Record a Responses output item's searches and cited pages. Returns the latest query, if it is a search."""
+    latest = None
+    if item.get("type") == "web_search_call":
+        action = item.get("action") if isinstance(item.get("action"), dict) else {}
+        queries = action.get("queries") if isinstance(action.get("queries"), list) else [action.get("query")]
+        for query in queries:
+            latest = trail.query(query) or latest
+        if action.get("type") == "open_page":
+            latest = trail.opened(action.get("url")) or latest
+    for block in item.get("content") or []:
+        for note in (block.get("annotations") or []) if isinstance(block, dict) else []:
+            if isinstance(note, dict) and note.get("type") == "url_citation":
+                trail.page(note.get("url"), note.get("title"), cited=True)
+    return latest
+
+
+def _anthropic_results(block: dict, trail) -> None:
+    found = block.get("content")         # a list of pages, or one error object: a failed search has no page
+    for page in found if isinstance(found, list) else []:
+        if isinstance(page, dict) and page.get("type") == "web_search_result":
+            trail.page(page.get("url"), page.get("title"))
+
+
+def _anthropic_citations(notes, trail) -> str:
+    """Claude sends citations beside the text; put them in it, so they travel with the reply and stay visible."""
+    urls = dict.fromkeys(trail.page(n.get("url"), n.get("title"), cited=True) for n in notes
+                         if isinstance(n, dict) and n.get("type") == "web_search_result_location")
+    links = [trail.link(u) for u in urls if u]
+    return f" ({', '.join(links)})" if links else ""
+
+
+async def _sse(response, factor: int = 1) -> AsyncIterator[dict | str]:
     """Bound wire bytes, event bytes and event count before parsing provider SSE."""
+    max_stream, max_event, max_events = MAX_STREAM_BYTES * factor, MAX_EVENT_BYTES * factor, MAX_EVENTS * factor
     buffer = b""
     data = []
     size = total = events = 0
     async for chunk in response.aiter_bytes():
         total += len(chunk)
-        if total > MAX_STREAM_BYTES:
+        if total > max_stream:
             raise ProviderError("output_limit")
         buffer += chunk
         while b"\n" in buffer:
             line, buffer = buffer.split(b"\n", 1)
             line = line.rstrip(b"\r")
             size += len(line)
-            if size > MAX_EVENT_BYTES:
+            if size > max_event:
                 raise ProviderError("output_limit")
             if not line:
                 if data:
                     events += 1
-                    if events > MAX_EVENTS:
+                    if events > max_events:
                         raise ProviderError("output_limit")
                     raw = b"\n".join(data).decode("utf-8")
                     item = "[DONE]" if raw == "[DONE]" else json.loads(raw)
@@ -304,22 +424,30 @@ async def _sse(response) -> AsyncIterator[dict | str]:
                 data, size = [], 0
             elif line.startswith(b"data:"):
                 data.append(line[5:].lstrip(b" "))
-        if len(buffer) + size > MAX_EVENT_BYTES:
+        if len(buffer) + size > max_event:
             raise ProviderError("output_limit")
     if buffer or data:
         raise ProviderError("incomplete")
 
 
-def _complete_nonstream(data: dict, provider: str):
+def _complete_nonstream(data: dict, provider: str, trail=None):
     if provider == "openai":
         if data.get("status") != "completed":
             raise ProviderError("incomplete")
-        texts = []
+        texts, gap = [], False
         for item in data.get("output", []):
             if item.get("type") == "reasoning":
                 continue
+            if trail is not None:
+                _openai_item(item, trail)
+                if item.get("type") == "web_search_call":
+                    gap = True
+                    continue
             if item.get("type") != "message":
                 raise ProviderError("protocol")
+            if gap and texts:
+                texts.append("\n\n")
+            gap = False
             for block in item.get("content", []):
                 if block.get("type") == "output_text":
                     texts.append(block["text"])
@@ -333,10 +461,20 @@ def _complete_nonstream(data: dict, provider: str):
             raise ProviderError("refusal")
         if data.get("stop_reason") != "end_turn":
             raise ProviderError("incomplete")
-        texts = []
+        texts, gap = [], False
         for block in data.get("content", []):
             if block.get("type") == "text":
+                if gap and texts:
+                    texts.append("\n\n")
+                gap = False
                 texts.append(block["text"])
+                if trail is not None:
+                    texts.append(_anthropic_citations(block.get("citations") or [], trail))
+            elif trail is not None and block.get("type") == "server_tool_use" and block.get("name") == "web_search":
+                gap = True
+                trail.query((block.get("input") or {}).get("query"))
+            elif trail is not None and block.get("type") == "web_search_tool_result":
+                _anthropic_results(block, trail)
             elif block.get("type") not in {"thinking", "redacted_thinking"}:
                 raise ProviderError("protocol")
         return "".join(texts), _usage(data.get("usage"), provider), data["stop_reason"]
@@ -349,11 +487,14 @@ def _complete_nonstream(data: dict, provider: str):
     return message.get("content"), _usage(data.get("usage"), provider), "stop"
 
 
-async def _stream_events(response, provider: str):
+async def _stream_events(response, provider: str, trail=None):
+    """One reply as events. `trail` is given only when web search was approved; without it any tool is refused."""
+    gap = wrote = False     # text written before a search is a separate paragraph from what follows it
+    blocks = {}             # Claude's open content blocks: index -> partial query text or citations
     usage, reason = _usage(None, provider), None
     terminal = False
     reported_model = reported_provider = None
-    async for event in _sse(response):
+    async for event in _sse(response, WEB_FACTOR if trail is not None else 1):
         if terminal:
             raise ProviderError("protocol")
         if isinstance(event,dict):
@@ -393,32 +534,66 @@ async def _stream_events(response, provider: str):
         if kind in {"error", "response.failed"}:
             # A plan limit can arrive after streaming began (OpenAI plan-usage docs); it is a limit, not an outage.
             failure = event.get("error") or (event.get("response") or {}).get("error") or {}
-            code = failure.get("code") if isinstance(failure, dict) else None
-            raise ProviderError("rate_limit" if code == "subscription_sharing_usage_limit_exceeded" else "unavailable")
+            reason = _reason({"error": failure})
+            raise ProviderError("rate_limit" if reason in ("subscription_sharing_usage_limit_exceeded", "rate_limit_exceeded", "rate_limit_error")
+                                else "unavailable", reason)
         if provider == "openai":
             if kind in {"response.output_text.delta", "response.refusal.delta"}:
-                yield _delta(event["delta"])
+                yield _delta(("\n\n" if gap and wrote else "") + event["delta"])
+                gap, wrote = False, True
             elif kind == "response.completed":
                 if event.get("response", {}).get("status") != "completed":
                     raise ProviderError("incomplete")
                 usage = _usage(event["response"].get("usage"), provider)
+                if trail is not None:
+                    for item in event["response"].get("output") or []:
+                        _openai_item(item, trail)
                 reason, terminal = "completed", True
                 break
             elif kind in {"response.incomplete", "response.cancelled"}:
                 raise ProviderError("incomplete")
+            elif trail is not None and kind == "response.output_text.annotation.added":
+                _openai_item({"content": [{"annotations": [event.get("annotation")]}]}, trail)
+            elif trail is not None and kind == "response.output_item.done" and event.get("item", {}).get("type") == "web_search_call":
+                yield _searching(_openai_item(event["item"], trail))
             elif kind == "response.output_item.added" and event.get("item", {}).get("type") not in {"message", "reasoning"}:
-                raise ProviderError("protocol")
+                if trail is None or event.get("item", {}).get("type") != "web_search_call":
+                    raise ProviderError("protocol")
+                gap = True
+                yield _searching()
         else:
             if kind == "message_start":
                 usage = _usage(event.get("message", {}).get("usage"), provider)
             elif kind == "content_block_start" and event.get("content_block", {}).get("type") not in {"text", "thinking", "redacted_thinking"}:
-                raise ProviderError("protocol")
+                block = event.get("content_block", {})
+                if trail is not None and block.get("type") == "server_tool_use" and block.get("name") == "web_search":
+                    blocks[event.get("index")] = ""
+                    gap = True
+                    yield _searching()
+                elif trail is not None and block.get("type") == "web_search_tool_result":
+                    _anthropic_results(block, trail)
+                else:
+                    raise ProviderError("protocol")
+            elif kind == "content_block_delta" and isinstance(blocks.get(event.get("index")), str) and event.get("delta", {}).get("type") == "input_json_delta":
+                blocks[event["index"]] += event["delta"]["partial_json"]
+            elif trail is not None and kind == "content_block_delta" and event.get("delta", {}).get("type") == "citations_delta":
+                blocks.setdefault(event.get("index"), []).append(event["delta"].get("citation"))
+            elif kind == "content_block_stop" and event.get("index") in blocks:
+                held = blocks.pop(event["index"])
+                if isinstance(held, str):
+                    query = json.loads(held or "{}")
+                    yield _searching(trail.query(query.get("query") if isinstance(query, dict) else None))
+                elif _anthropic_citations(held, trail):
+                    yield _delta(_anthropic_citations(held, trail))
             elif kind == "content_block_delta" and event.get("delta", {}).get("type") == "text_delta":
-                yield _delta(event["delta"]["text"])
+                yield _delta(("\n\n" if gap and wrote else "") + event["delta"]["text"])
+                gap, wrote = False, True
             elif kind == "message_delta":
                 reason = event.get("delta", {}).get("stop_reason") or reason
                 if event.get("usage"):
                     usage["output_tokens"] = _integer(event["usage"].get("output_tokens"))
+                    if trail is not None:       # pages a search returned are read as input after the reply began
+                        usage["input_tokens"] = _integer(event["usage"].get("input_tokens")) or usage["input_tokens"]
             elif kind == "message_stop":
                 if reason == "refusal":
                     raise ProviderError("refusal")
@@ -431,13 +606,18 @@ async def _stream_events(response, provider: str):
     yield {"type": "done", "usage": usage, "finish_reason": reason, "complete": True, "reported_model":reported_model, "reported_upstream":reported_provider}
 
 
+def _undated(profile: dict) -> dict:
+    out = {k: v for k, v in profile.items() if k != "today"}
+    return {**out, "research": {**out["research"], "searcher": _undated(out["research"]["searcher"])}} if out.get("research") else out
+
+
 async def _execute(provider: str, messages: list[dict], profile: dict):
     # Compare immediately before egress, including allowlist/default changes. Never consult a new model silently.
     try:
-        current = resolve_profile(provider, profile.get("model"), profile.get("stream", False), profile.get("options"), profile.get("visuals",False))
+        current = resolve_profile(provider, profile.get("model"), profile.get("stream", False), profile.get("options"), profile.get("visuals",False), profile.get("web",False), bool(profile.get("research")))
     except ValueError:
         raise ProviderError("configuration_changed") from None
-    if current != profile:
+    if _undated(current) != _undated(profile):          # an approved reply that is still running at midnight goes on
         raise ProviderError("configuration_changed")
     if profile["transport"] == subscription.TRANSPORT:
         if os.getenv(PROVIDERS[provider]["api_key"]) != "1" or not profile["model"]:
@@ -445,7 +625,7 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
         try:
             async with asyncio.timeout(profile["timeout_seconds"]):
                 async for event in subscription.execute(profile, payload(profile, messages), ProviderError, _delta):
-                    yield event if event["type"] == "delta" else {
+                    yield event if event["type"] in ("delta", "tool") else {
                         **event, "provider": provider, "model": profile["model"], "request_id": None,
                         "configuration": profile.get("options", {}), "transport": profile["transport"]}
         except TimeoutError:
@@ -471,42 +651,44 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
         headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
     elif provider!="ollama":
         headers["Authorization"] = f"Bearer {key}"
-    chars = 0
+    chars, reply = 0, []
+    trail = websearch.Trail() if profile.get("web") else None
     try:
         async with asyncio.timeout(profile["timeout_seconds"]):
-            async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT_SECONDS, connect=10.0), follow_redirects=False, trust_env=False) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout((websearch.READ_TIMEOUT_SECONDS if profile["stream"] else profile["timeout_seconds"]) if trail else READ_TIMEOUT_SECONDS, connect=10.0), follow_redirects=False, trust_env=False) as client:
                 async with client.stream("POST", profile["endpoint"], headers=headers, json=body) as response:
                     if response.status_code != 200:
-                        code = ("authentication" if response.status_code in {401, 403} else "rate_limit" if response.status_code == 429
-                                else "invalid_request" if 400 <= response.status_code < 500 else "unavailable")
-                        raise ProviderError(code)
+                        raise await _refused(response)
                     request_id = _identifier(response.headers.get("x-request-id") or response.headers.get("request-id"))
                     if profile["stream"]:
-                        async for event in _stream_events(response, parser):
+                        async for event in _stream_events(response, parser, trail):
                             if event["type"] == "delta":
                                 chars += len(event["text"])
                                 if chars > profile["max_output_chars"]:
                                     raise ProviderError("output_limit")
+                                reply.append(event["text"])
+                                yield event
+                            elif event["type"] == "tool":
                                 yield event
                             else:
                                 if not chars:
                                     raise ProviderError("incomplete")
-                                yield {**event, "provider": provider, "model": profile["model"], "request_id": request_id, "configuration":profile.get("options",{}), "transport":profile["transport"]}
+                                yield {**event, **({"web": trail.finish("".join(reply))} if trail else {}), "provider": provider, "model": profile["model"], "request_id": request_id, "configuration":profile.get("options",{}), "transport":profile["transport"]}
                     else:
                         chunks = bytearray()
                         async for chunk in response.aiter_bytes():
-                            if len(chunks) + len(chunk) > MAX_STREAM_BYTES:
+                            if len(chunks) + len(chunk) > MAX_STREAM_BYTES * (WEB_FACTOR if trail else 1):
                                 raise ProviderError("output_limit")
                             chunks.extend(chunk)
                         data=json.loads(chunks)
-                        text, usage, reason = _complete_nonstream(data, provider)
+                        text, usage, reason = _complete_nonstream(data, provider, trail)
                         event = _delta(text)
                         if not event["text"]:
                             raise ProviderError("incomplete")
                         if len(event["text"]) > profile["max_output_chars"]:
                             raise ProviderError("output_limit")
                         yield event
-                        yield {"type": "done", "provider": provider, "model": profile["model"], "request_id": request_id,
+                        yield {"type": "done", **({"web": trail.finish(event["text"])} if trail else {}), "provider": provider, "model": profile["model"], "request_id": request_id,
                                "usage": usage, "finish_reason": reason, "complete": True,
                                "reported_model": data.get("model") if isinstance(data.get("model"),str) and registry.MODEL_ID.fullmatch(data["model"]) else None,
                                "reported_upstream": _identifier(data.get("provider")), "configuration":profile.get("options",{})}
@@ -550,5 +732,8 @@ def generate(provider: str, messages: list[dict], *, profile: dict, stream: bool
     """
     if profile.get("provider") != provider or profile.get("stream") is not stream:
         raise ProviderError("configuration_changed")
-    events = _execute(provider, messages, profile)
+    if profile.get("research"):         # several calls for one approved message, all to this provider and model (ADR-0031)
+        events = researching.run(lambda m, p: _execute(provider, m, p), messages, profile, ProviderError)
+    else:
+        events = _execute(provider, messages, profile)
     return events if stream else asyncio.run(_collect(events))

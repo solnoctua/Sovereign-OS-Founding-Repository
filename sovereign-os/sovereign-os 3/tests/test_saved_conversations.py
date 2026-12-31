@@ -161,20 +161,20 @@ def test_identifiers_are_validated_and_nothing_is_echoed(client):
     assert client.patch("/api/conversations/c1", json={"title": "T", "extra": 1}).status_code == 422
 
 
-def test_schema_5_vault_migrates_additively_to_6(tmp_path):
+def test_schema_5_vault_migrates_additively_to_7(tmp_path):
     path = tmp_path / "v5.db"
     vault = store.Vault(str(path))
     rec = vault.add("Lantern stores readings in SQLite.")
     with sqlite3.connect(path) as db:                                      # reconstruct a schema 5 vault
         for name in ("conversations_forget_record", "conversations_forget_claim"):
             db.execute(f"DROP TRIGGER {name}")
-        for name in ("conversation_turn_refs", "conversation_turns", "conversations"):
+        for name in ("conversation_turn_web", "conversation_turn_file_pages", "conversation_turn_files", "conversation_turn_refs", "conversation_turns", "conversations"):
             db.execute(f"DROP TABLE {name}")
         db.execute("PRAGMA user_version = 5")
     before = sqlite3.connect(path).execute("SELECT name, sql FROM sqlite_master WHERE tbl_name NOT LIKE 'conversation%' AND name NOT LIKE 'conversation%' ORDER BY name").fetchall()
     store.Vault(str(path))
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
         after = db.execute("SELECT name, sql FROM sqlite_master WHERE tbl_name NOT LIKE 'conversation%' AND name NOT LIKE 'conversation%' ORDER BY name").fetchall()
     assert after == before                                                 # nothing that existed changed
     assert store.Vault(str(path)).get(rec["id"])["content"] == "Lantern stores readings in SQLite."

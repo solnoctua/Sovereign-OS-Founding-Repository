@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from importlib.resources import files
+import base64
+import binascii
 import json
 import asyncio
 from datetime import datetime, timezone
@@ -16,11 +18,11 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 from starlette._utils import get_route_path     # the router's own function: the check and the router must agree
 from starlette.datastructures import Headers
 
-from . import access, builder_view, context, phone, private_files, provenance, providers, replies, store, usage
+from . import access, attachments, builder_view, context, phone, private_files, provenance, providers, replies, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
 
@@ -131,6 +133,54 @@ class HistoryMessage(BaseModel):
     provider: Literal["kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription"] | None = None
 
 
+class FileIn(BaseModel):
+    """A file as it arrives from the picker. Read into text on this computer; nothing is stored or sent."""
+    model_config = ConfigDict(extra="forbid")
+    name: Text = Field(min_length=1, max_length=1000)
+    data: str = Field(min_length=1, max_length=(attachments.MAX_FILE_BYTES + 2) // 3 * 4)     # base64
+
+
+class PagePicture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page: int = Field(ge=1, le=attachments.MAX_PAGES)
+    data: str = Field(min_length=8, max_length=attachments.MAX_PAGE_BYTES * 4 // 3 + 4)
+
+    @field_validator("data")
+    @classmethod
+    def jpeg(cls, value: str) -> str:
+        if attachments.picture(value) is None:
+            raise ValueError("A page picture is not a readable JPEG.")
+        return value
+
+
+class AttachedFile(BaseModel):
+    # The extracted text of an attached file (ADR-0025). Like earlier messages, the open tab holds it and sends it
+    # with each request; the server shows it in the preview, binds it into the token and saves it with its turn.
+    model_config = ConfigDict(extra="forbid")
+    name: Text = Field(min_length=1, max_length=attachments.MAX_NAME)
+    kind: Literal[attachments.KINDS]
+    text: Text = Field(min_length=1, max_length=attachments.MAX_FILE_CHARS)
+    note: Text = Field(default="", max_length=attachments.MAX_NOTE)
+    number: int | None = Field(default=None, ge=1, le=9999)      # its [F<number>] for the life of the conversation
+    pages: list[PagePicture] = Field(default=[], max_length=attachments.MAX_PAGES)
+    earlier: bool = False           # attached to an earlier message of this conversation
+
+
+def _bounded_files(files: list[AttachedFile]) -> list[AttachedFile]:
+    if sum(len(f.text) for f in files) > attachments.MAX_REQUEST_CHARS:
+        raise ValueError("The attached files hold too much text for one request. Remove one of them.")
+    if sum(len(f.pages) for f in files) > attachments.MAX_REQUEST_PAGES:
+        raise ValueError("The attached files hold too many pages for one request. Remove one of them.")
+    if any(len({p.page for p in f.pages}) != len(f.pages) for f in files):
+        raise ValueError("A file lists the same page twice.")
+    if all(f.number is None for f in files):
+        for n, f in enumerate(files, 1):
+            f.number = n
+    if len({f.number for f in files} - {None}) != len(files):
+        raise ValueError("Every attached file needs its own number.")
+    return files
+
+
 class ConversationIn(BaseModel):
     # The active conversation's earlier cloud exchanges (ADR-0008, PROPOSED). The browser tab holds them; the
     # server stores nothing, renders them only as the preview shows, and binds every one into the token.
@@ -176,6 +226,9 @@ class CompileIn(BaseModel):
     options: dict = Field(default_factory=dict)
     visuals: bool = False
     stream: bool = False
+    # ADR-0031: let separate searchers look things up for this message. ADR-0025: the files this conversation carries.
+    web: bool = False
+    files: Annotated[list[AttachedFile], AfterValidator(_bounded_files)] = Field(default_factory=list, max_length=attachments.MAX_FILES)
     # Pinned evidence: high-priority candidates that still pass every compiler policy.
     source_ids: list[Text] = Field(default_factory=list, max_length=8)
     # Present only for a conversation turn (ADR-0008). Absent, the request is ADR-0004's single question, unchanged.
@@ -368,6 +421,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                                  "max_question_chars": MAX_QUESTION_CHARS,
                                  "retrieval_question_chars": context.POLICY.retrieval_question_chars,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
+                "files": {"max_file_bytes": attachments.MAX_FILE_BYTES, "max_files": attachments.MAX_FILES,
+                          "max_request_chars": attachments.MAX_REQUEST_CHARS, "max_request_pages": attachments.MAX_REQUEST_PAGES},
                 "preferences": read_preferences(vault.path),
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption."}
 
@@ -563,9 +618,10 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     def compiled(body: CompileIn, previewed: bool = False):
         history = None if body.conversation is None else [m.model_dump() for m in body.conversation.history]
         try:
-            profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals)
+            profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals, research=body.web)
             bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history,
-                                             recall=body.recall, conversation_id=body.conversation_id)
+                                             recall=body.recall, conversation_id=body.conversation_id,
+                                             files=[f.model_dump() for f in body.files] or None)
             wire = providers.payload(profile, [dict(m) for m in bundle.messages]) if profile else None
             return context.bind_provider(bundle, profile, wire)
         except context.PinnedSourceForgotten as exc:
@@ -582,7 +638,17 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         # Read-only preview of exactly what a request would use and, for cloud, transmit (ADR-0004).
         return compiled(body).describe()
 
-    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage, revision) -> dict:
+    @app.post("/api/files/read")
+    def read_file(body: FileIn):
+        # Extract a file's text for the open tab. Nothing is stored, and no model or network is involved.
+        try:
+            return attachments.extract(body.name, base64.b64decode(body.data, validate=True))
+        except binascii.Error:
+            raise HTTPException(422, "The file did not arrive intact. Attach it again.") from None
+        except attachments.FileError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage, revision, web=None) -> dict:
         """Record a completed turn from the bundle the server compiled (ADR-0014). Never raises into the reply."""
         if not (question.conversation_id and question.turn_id):
             return {"stored": False, "reason": "not_requested"}
@@ -596,7 +662,9 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                                      replaces=question.replaces,
                                      revision=revision,
                                      recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None,
-                                     rests_on=bundle.rests_on)
+                                     rests_on=bundle.rests_on,
+                                     files=[f.model_dump() for f in question.files if not f.earlier],
+                                     web=web if isinstance(web, dict) else None)
         except (sqlite3.Error, ValueError, TypeError):
             return {"stored": False, "reason": "storage_error"}
 
@@ -710,6 +778,10 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         if bundle.recall and bundle.recall["included"]:
             disclosed["earlier_conversations"] = [{"turn_id": r["turn_id"], "conversation_id": r["conversation_id"]}
                                                   for r in bundle.recall["included"]]
+        if bundle.files:
+            disclosed["files"] = [{k: f[k] for k in ("label", "name", "chars", "sent_chars", "held_pages", "pages")} for f in bundle.files["files"]]
+        if question.web:
+            disclosed["web_search"] = True          # searchers may run; tasks and queries come back with the reply
         common = {"provider": question.provider, "model": bundle.provider_profile["model"], "sources": evidence,
                   "cloud_disclosure": True, "context": bundle.describe(),
                   "receipt": bundle.receipt(transmitted=True).describe(), "disclosed": disclosed}
@@ -748,7 +820,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                     completed["saved"] = save_turn(question, bundle, kind="cloud", reply="".join(reply),
                                                    provider=question.provider, model=bundle.provider_profile["model"],
                                                    reported_model=completed.get("reported_model"),
-                                                   usage=completed.get("usage"), revision=revision)
+                                                   usage=completed.get("usage"), revision=revision,
+                                                   web=completed.get("web"))
                     # Only publish completion after upstream iteration and resource cleanup succeeded.
                     yield json.dumps(completed) + "\n"
                 except asyncio.CancelledError:
@@ -766,7 +839,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                 # It will be saved, so it no longer needs the page (ADR-0032). The page is its first reader.
                 about = {"turn_id": question.turn_id, "conversation_id": question.conversation_id,
                          "message": question.question, "provider": question.provider,
-                         "model": bundle.provider_profile["model"], "replaces": question.replaces}
+                         "model": bundle.provider_profile["model"], "replaces": question.replaces, "web": question.web,
+                         "files": [f.model_dump() for f in question.files if not f.earlier]}
                 fence = {"conversation_id": question.conversation_id, "revision": revision, "rests_on": bundle.rests_on,
                          "items": [{"id": i.candidate.id, "type": i.candidate.type} for i in bundle.included],
                          "recalled": (bundle.recall or {}).get("included") or []}
@@ -780,7 +854,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         metadata = getattr(result, "metadata", {})
         saved = save_turn(question, bundle, kind="cloud", reply=answer, provider=question.provider,
                           model=bundle.provider_profile["model"], reported_model=metadata.get("reported_model"),
-                          usage=metadata.get("usage"), revision=revision)
+                          usage=metadata.get("usage"), revision=revision, web=metadata.get("web"))
         return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}, "saved": saved}
 
     return app

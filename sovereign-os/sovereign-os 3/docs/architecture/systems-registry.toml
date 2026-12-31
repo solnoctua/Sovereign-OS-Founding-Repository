@@ -19,10 +19,10 @@
 # out a pull request's merge commit, so a PR that leaves this registry stale fails on the merged result.
 
 schema_version = 1
-updated = 2026-12-05
+updated = 2026-12-31
 
 [code_facts]
-schema_user_version = 6                       # store.SCHEMA_VERSION (ADR-0006; 6 = saved conversations, ADR-0014)
+schema_user_version = 7                       # store.SCHEMA_VERSION (ADR-0006; 6 = saved conversations, ADR-0014; 7 = files and web sources of a turn, ADR-0025)
 known_gaps = []                            # only GAP_PROBES integrity checks; not a security-gap inventory
 
 [code_facts.limits]                           # "module.NAME" or "module.OBJECT.field" under src/sovereign
@@ -46,6 +46,14 @@ known_gaps = []                            # only GAP_PROBES integrity checks; n
 "store.MAX_MESSAGE" = 16000                   # saved message (ADR-0014), equal to context.CONVERSATION.max_message_chars
 "store.MAX_REPLY" = 400000
 "store.MAX_TITLE" = 120
+"attachments.MAX_FILE_BYTES" = 26214400       # one attached file (ADR-0025)
+"attachments.MAX_FILE_CHARS" = 1000000
+"attachments.POLICY.version" = "sovereign.files.v1"
+"attachments.POLICY.max_chars" = 200000       # file text one cloud request carries
+"attachments.POLICY.max_chars_ollama" = 40000
+"attachments.POLICY.max_pages" = 20           # page pictures one request carries, on routes that can see
+"attachments.POLICY.max_page_bytes" = 20000000
+"attachments.MAX_PAGES" = 40                  # pages of one PDF kept as pictures
 "context.POLICY.max_question_chars" = 16000    # ADR-0004 Amendment A1
 "context.POLICY.retrieval_question_chars" = 2000   # first and last 1,000 of a longer message (A1)
 "store.EXPORT_SCHEMA" = "sovereign.v0.records.4"   # backup format 4: format 3 plus saved conversations (ADR-0020, PROPOSED)
@@ -121,7 +129,7 @@ canonical_write = false
 personal_data = "content (the person's messages and model replies; never memory or authority)"
 credentials = "none"
 egress = "none"
-persistent_state = "same vault file: tables conversations, conversation_turns, conversation_turn_refs (schema 6; in backup format 4; a trusted restore keeps those already here except what its tombstones reach, ADR-0020 PROPOSED)"
+persistent_state = "same vault file: tables conversations, conversation_turns, conversation_turn_refs (schema 6; in backup format 4; a trusted restore keeps those already here except what its tombstones reach, ADR-0020 PROPOSED), conversation_turn_files, conversation_turn_file_pages, conversation_turn_web (schema 7; not in backups yet)"
 upstream = "native: src/sovereign/store.py, src/sovereign/app.py"
 code = ["src/sovereign/store.py"]
 version_or_commit = "schema 6 (ADR-0014, PROPOSED; local branch, not merged)"
@@ -147,6 +155,24 @@ license = "BSD-3-Clause (httpx); project adapter code"
 boundary = "No vault access; the only network call site for personal content (checked by tests/test_policy_invariants.py in WP-1). Runs in the kernel process: a correctness property, not isolation."
 exit_test = "swap provider; vault and policy unchanged (tests use a recording mock provider)"
 documentation = "docs/adr/0004-governed-retrieval-context-compiler.md; README.md"
+
+[[system]]
+id = "web-search-and-files"
+role = "Provider-run web search named in the approved request; attached files read into text locally and sent as labelled untrusted data"
+status = "implemented"
+trust_class = "restricted"
+canonical_write = false
+personal_data = "content (extracted file text and page pictures; model-written search queries)"
+credentials = "none (the parser process gets an empty environment)"
+egress = "none of its own; the provider that receives the approved request may search the web with queries the model writes"
+persistent_state = "conversation_turn_files, conversation_turn_file_pages and conversation_turn_web, written by the saved-conversations store"
+upstream = "native; pypdfium2 (BSD-3-Clause/Apache-2.0, bundles PDFium) and Pillow (MIT-CMU) for PDF text and page pictures"
+code = ["src/sovereign/web.py", "src/sovereign/research.py", "src/sovereign/attachments.py"]
+version_or_commit = "schema 7 (ADR-0025, PROPOSED; pypdfium2 5.16.1 and Pillow 12.3.0 in the runtime lock; needs macOS 13 or later)"
+license = "project; pypdfium2 BSD-3-Clause/Apache-2.0; Pillow MIT-CMU"
+boundary = "Search available by default on the Claude and ChatGPT routes (the model decides), switched off per conversation or message, refused on local, Ollama, Kimi and OpenRouter routes, bound in the approval token. Searchers see only their task (ADR-0031); a task that copies private text or figures is held back, but one that rewords a private detail is not recognised. The parser process is not a sandbox (same user, network not blocked)."
+exit_test = "delete web.py, research.py, attachments.py, pypdfium2 and Pillow and drop the three tables; conversations, memory and providers are unaffected"
+documentation = "docs/adr/0025-web-search-and-files.md"
 
 [[system]]
 id = "browser-ui"

@@ -2,7 +2,7 @@
 
 Milestone candidate change, based on `6334010`. Independent review and actual remote execution remain required before claiming this CI increment verified on GitHub. No required check names, permissions or branch settings change.
 
-The `full-test-suite` job installs the optional `browser` dependency (Playwright 1.65.2, the version used for the existing local verification), its Chromium build and system dependencies. It runs the six native visualization tests with Node 22 and then the complete Python suite, including all four existing browser modules, on disposable port 18765. All provider output remains mocked. No credential or paid request is required.
+The `full-test-suite` job installs the optional `browser` dependency (Playwright 1.65.2, the version used for the existing local verification), its Chromium build and system dependencies. It runs the six native visualization tests with Node 22 and then the complete Python suite, including all five browser modules, on disposable port 18765. All provider output remains mocked. No credential or paid request is required.
 
 `scripts/check_browser_evidence.py` reads the generated JUnit report and rejects a missing, empty, failed or skipped required browser module. Missing Playwright may still skip local browser collection; that is not successful browser evidence. A missing Chromium binary fails the browser fixture. The guard tests cover missing modules and collection/test skips. It is a completeness check, not an independent audit or a fixed-count guarantee for future suites.
 
