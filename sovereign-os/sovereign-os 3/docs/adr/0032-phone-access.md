@@ -30,7 +30,8 @@
    cancels it. It is saved under the same conditions as before. A page can follow it again from its first word
    (`GET /api/replies/{turn}`), unless something it rests on was forgotten meanwhile. What was only considered for it
    and forgotten since is left out of what a joining page gets. Stop, Forget and deletion in the page now tell the
-   server to stop it (`DELETE`), and deleting a conversation stops every reply being written for it. At most 8 run at
+   server to stop it (`DELETE`). A reply written from an exchange that a Forget has kept since is not saved or shown
+   either: it could repeat what was removed, and that text is gone, so nothing can compare them. The cost: such a reply is lost even when it repeats nothing. And deleting a conversation stops every reply being written for it. At most 8 run at
    once. Its text is in memory only while it runs.
 9. **Starting by itself.** `python -m sovereign service install` writes one launch agent for this account. It holds
    switches and paths, never a key. `--keep-awake` stops a plugged-in Mac from idling to sleep while Sovereign runs.

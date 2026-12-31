@@ -2288,7 +2288,10 @@ def test_after_a_forget_no_title_failed_reading_or_later_change_goes_unnoticed(p
 
 
 def test_a_late_answer_from_before_a_forget_never_brings_anything_back(page, server):
-    """Two Forgets while a conversation is read again, a typed title read before the second, and a reply on its way."""
+    """Two Forgets while a conversation is read again, a typed title read before the second, and a reply on its way.
+
+    That reply quotes s2, which the first Forget keeps although it follows what it removed. Nothing can compare a reply
+    that did not exist yet with the text removed, so it is neither shown nor saved (F-13, ADR-0032)."""
     vault, turn = server["app"].state.vault, dict(kind="cloud", provider="kimi", model="m", reported_model=None, usage=None)
     harbor = next(r["id"] for r in vault.export()["records"] if "Harbor" in r["content"])
 
@@ -2339,8 +2342,9 @@ def test_a_late_answer_from_before_a_forget_never_brings_anything_back(page, ser
         route.fulfill(response=response)
     gate.release()
     page.click("button[data-view=chat]")
-    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1")
+    expect(page.locator("#messages")).to_contain_text("1 message from here on was cleared")
     page.wait_for_timeout(600)
     held_now = held_state(page) + page.content()
+    assert "Reply 1" not in held_now and "Reply 1" not in json.dumps(vault.export())
     assert not [word for word in ("USED-ONE", "USED-TWO", "HARBOR title", "SECRETWORD") if word in held_now]
     assert "Kept." in held_now and page.errors == []

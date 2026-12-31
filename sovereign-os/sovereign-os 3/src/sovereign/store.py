@@ -1107,6 +1107,9 @@ class Vault:
         # Counts trusted restores in this process. A restore can change what a reply being written rests on without
         # clearing its conversation, so a reply requested before a restore is never saved after it.
         self._generation = 0
+        # In memory only, as ids: which Forget last kept an exchange that rests on what it removed (`_fallen`).
+        # `_marked` is raised inside the transaction, `_forgets` once it is committed: until then a request reads the old vault.
+        self._marked, self._forgets, self._kept_by = 0, 0, {}
         self._migrate()
 
     def _migrate(self) -> None:
@@ -1230,7 +1233,9 @@ class Vault:
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         try:
             yield db
+            marked = self._marked if write else 0                             # read while this holds the write lock
             db.execute("COMMIT")
+            self._forgets = max(self._forgets, marked)
         except BaseException:
             if db.in_transaction:
                 db.execute("ROLLBACK")
@@ -1508,6 +1513,10 @@ class Vault:
         gone, kept, titles = effect or self._exchanges_to_forget(db, items)
         if not gone and not kept:
             return 0
+        if kept:
+            # A reply being written from one of these may repeat the item, and only saved ones were compared (`_fallen`).
+            self._marked += 1
+            self._kept_by.update(dict.fromkeys(kept, self._marked))
         restricted = self._restricted(db, context.POLICY.max_lineage_depth) & kept if kept else set()
         conversations: dict[str, set[str]] = {}
         for turn_id in gone:
@@ -1886,8 +1895,14 @@ class Vault:
             return "forgotten"
         if any(not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", r["turn_id"]) for r in recalled):
             return "forgotten"
-        if revision is not None and self._revision(db, conversation_id) != revision:
-            return "forgotten"
+        if revision is not None:
+            cleared, _, forgets = revision.partition("@")
+            if self._revision(db, conversation_id) != cleared:
+                return "forgotten"
+            # Written from an exchange that a Forget has kept since: the text is gone, so nothing can tell whether the
+            # reply repeats it.
+            if any(self._kept_by.get(t, 0) > int(forgets) for t in [*rests_on, *(r["turn_id"] for r in recalled)]):
+                return "forgotten"
         if any(not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=? AND conversation_id=?", t, conversation_id)
                for t in rests_on):
             return "history_changed"
@@ -1921,9 +1936,11 @@ class Vault:
 
     def conversation_revision(self, conversation_id: str) -> str:
         """Changes whenever Forget clears any of this conversation, the conversation is deleted or created, or a
-        trusted restore runs. A reply is saved only if this is what it was when the reply was requested."""
+        trusted restore runs. A reply is saved only if this is what it was when the reply was requested, and no Forget
+        since (the number after the @) kept an exchange it was written from."""
+        forgets = self._forgets                                               # before the vault is read, never after
         with self.connection() as db:
-            return self._revision(db, conversation_id)
+            return f"{self._revision(db, conversation_id)}@{forgets}"
 
     def usage_rows(self, since: str) -> list[tuple]:
         """Route, token counts, time, model and conversation id of saved model turns since `since`. No message, reply,

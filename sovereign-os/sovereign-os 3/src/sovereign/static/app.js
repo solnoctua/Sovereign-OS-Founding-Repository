@@ -174,7 +174,8 @@ async function loadConversations(){
 }
 function savedTurns(chat,data){
   const turns=data.turns.map(storedTurn);
-  chat.turns=turns;for(const t of turns)numberFiles(chat,t);
+  // Numbered among themselves: what the tab holds besides stays where it is until the caller decides.
+  const held={turns,fileTop:chat.fileTop};for(const t of turns)numberFiles(held,t);chat.fileTop=held.fileTop;
   if(data.cleared)turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",vault:true,seq:0});
   return turns;
 }
@@ -201,13 +202,18 @@ async function openChat(chat){
 // a restore or a removal in another tab), the tab drops its copy and shows what is saved. `keep` is the person's
 // message that is not sent yet: it was never saved, so it stays. `lost` counts replies dropped that were never saved.
 // The conversation approval ends, because what it covered may be gone. If the vault cannot be read, nothing is kept.
+// A message that failed or was stopped stays too, without the part of a reply or the context it held. The person can go
+// on meanwhile: what they add stays, and what they remove does not come back.
 async function reloadChat(chat,keep=null,lost=0,reason="changed"){
   const seq=chat.reloadSeq=(chat.reloadSeq||0)+1;
   for(const t of chat.turns)if(t!==keep)retire(t);
+  const failed=chat.turns.filter(t=>t!==keep&&t.message&&["error","interrupted"].includes(t.status));
+  for(const t of failed)Object.assign(t,{status:"error",reply:"",context:null,plan:null,request:null,receipt:null,used:[],listed:[]});
   chat.grant=null;chat.stale=false;
   const notice=(count,reason)=>({id:uid(),status:"cleared",count,reason,seq:0});
   // Nothing of the old copy stays on screen while the vault is asked.
-  chat.turns=[notice(Math.max(1,lost),reason),...(keep?[keep]:[])];chat.first="";chat.customTitle=null;draw(chat);
+  const waiting=notice(Math.max(1,lost),reason);
+  chat.turns=[waiting,...failed,...(keep?[keep]:[])];chat.first="";chat.customTitle=null;draw(chat);
   let turns;
   try{
     const data=await readConversation(chat.id);
@@ -220,8 +226,12 @@ async function reloadChat(chat,keep=null,lost=0,reason="changed"){
     turns=[notice(Math.max(1,lost),e.status===404?"changed":"unknown")];
   }
   // A regeneration repeats a saved message. Where that message is no longer shown, its copy goes too.
-  if(keep?.replaces&&!turns.some(t=>t.id===keep.replaces)){retire(keep);keep=null}
-  chat.turns=keep?[...turns,keep]:turns;
+  // A message whose earlier attempt was saved after all is shown as that (ADR-0032).
+  const shown=new Set(turns.map(t=>t.id)),own=[];
+  for(const t of chat.turns)if(t!==waiting){if(shown.has(t.id)||t.replaces&&!shown.has(t.replaces))retire(t);else own.push(t)}
+  chat.turns=[...turns,...own];
+  // Compiled while the earlier messages were not here.
+  for(const t of own)if(t!==keep&&!t.settling&&t.provider!=="local"&&["review","blocked","preparing"].includes(t.status))prepare(chat,t,CHANGED_ELSEWHERE);
   draw(chat);return true;
 }
 function discardReply(chat,turn){
@@ -261,10 +271,10 @@ function vaultChangedElsewhere(){
       for(const t of gone)retire(t);
       if(gone.length)chat.turns=[{id:uid(),status:"cleared",count:gone.length,reason:"changed",seq:0},...(pending?[pending]:[])];
       chat.grant=null;
-      if(pending)prepare(chat,pending,MEMORY_CHANGED);else draw(chat);
+      if(pending&&!pending.settling)prepare(chat,pending,MEMORY_CHANGED);else draw(chat);
       continue;
     }
-    reloadChat(chat,pending).then(ok=>{if(ok&&pending&&chat.turns.includes(pending))prepare(chat,pending,CHANGED_ELSEWHERE)});
+    reloadChat(chat,pending).then(ok=>{if(ok&&pending&&!pending.settling&&chat.turns.includes(pending))prepare(chat,pending,CHANGED_ELSEWHERE)});
   }
   refreshUnopened();
   // The library and anything filled from it. A failed read leaves it empty, not stale.
@@ -676,7 +686,7 @@ async function rejoin(chat,turn,seq,started){
   }
 }
 async function savedTurn(chat,turn){
-  let data;try{data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`)}catch(e){if(e.status===404)return null;throw e}
+  let data;try{data=await readConversation(chat.id)}catch(e){if(e.status===404)return null;throw e}
   const found=data.turns.find(t=>t.id===turn.id);
   return found?storedTurn(found):null;
 }
@@ -687,7 +697,7 @@ async function joinRunning(){
     let chat=state.chats.find(c=>c.id===r.conversation_id);
     if(!chat){chat={id:r.conversation_id,turns:[],loaded:true,updated:Date.now(),provider:r.provider,model:r.model};state.chats.unshift(chat)}
     else if(!chat.loaded){
-      const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
+      const data=await readConversation(chat.id);
       chat.turns=savedTurns(chat,data);
       chat.loaded=true;
     }
@@ -950,7 +960,7 @@ function purgeForgotten(keys,reason="forget"){
       const pending=pendingTurn(chat),keep=pending&&pending.status!=="sending"&&!usesForgotten(pending)?pending:null;
       const saved=chat.saved&&reason!=="unknown";
       invalidateFrom(chat,index,reason);
-      if(saved)reloadChat(chat,keep,0,reason).then(ok=>{if(ok&&keep&&chat.turns.includes(keep))prepare(chat,keep,chat.loaded?MEMORY_CHANGED:UNREADABLE)});
+      if(saved)reloadChat(chat,keep,0,reason).then(ok=>{if(ok&&keep&&!keep.settling&&chat.turns.includes(keep))prepare(chat,keep,chat.loaded?MEMORY_CHANGED:UNREADABLE)});
       if(saved&&keep)reading.add(keep);
     }else if(chat.saved&&chat.loaded)readTitles(chat);
     for(const turn of chat.turns)scrub(turn);
@@ -1708,7 +1718,7 @@ async function init(){
  // Backups, imports and restores are done on the computer (ADR-0032).
  if(SovereignAccess.phone){document.documentElement.classList.add("on-phone");for(const row of document.querySelectorAll(".library-footer")){for(const id of ["export","import-file","import","restore"])row.querySelector("#"+id)?.setAttribute("hidden","")}
   // Memory and Builder have no header of their own, so without this a phone could not leave them.
-  for(const intro of document.querySelectorAll(".memory-intro,.builder-intro")){const menu=button("☰ Menu",e=>{e.stopPropagation();$("shell").classList.toggle("sidebar-open")},"secondary phone-menu");intro.prepend(menu)}}
+  for(const intro of document.querySelectorAll(".memory-intro,.builder-intro,.usage-intro")){const menu=button("☰ Menu",e=>{e.stopPropagation();$("shell").classList.toggle("sidebar-open")},"secondary phone-menu");intro.prepend(menu)}}
  document.title=VELA_IDENTITY.name;$("brand-name").textContent=VELA_IDENTITY.name;$("brand-tagline").textContent=VELA_IDENTITY.tagline;
  const status=await api("/api/status");state.providers=status.providers;
  if(status.files)state.files={...state.files,...status.files};

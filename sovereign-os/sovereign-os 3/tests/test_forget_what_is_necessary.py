@@ -1,6 +1,7 @@
 """Forget deletes what used the item and what repeats it, and keeps the rest (founder's direction of 2026-12-31, ADR-0015
 decision 6). Synthetic data only."""
 import json
+import re
 import sqlite3
 import time
 
@@ -65,6 +66,7 @@ def test_only_what_used_or_repeats_the_item_goes(vault, everything):
     assert restricted(vault) == set() and refs(vault, item) == 0           # what stays can still be continued and quoted
     with sqlite3.connect(vault.path) as db:
         dump = "\n".join(db.iterdump()).lower()
+    dump = re.sub(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "", dump)   # a random id can hold these digits too
     assert "amber" not in dump and "4417" not in dump
     restored = Vault(vault.path + ".restored")
     restored.restore_trusted(json.loads(json.dumps(vault.export())))
@@ -271,3 +273,40 @@ def test_many_conversations_are_handled_in_one_pass(vault):
     result = vault.delete(item["id"])
     assert (result["exchanges_forgotten"], result["conversations_affected"], result["exchanges_kept"]) == (400, 200, 3600)
     assert time.perf_counter() - started < 8                                # a save waits ten seconds for the lock
+
+
+def test_a_reply_being_written_from_what_a_forget_kept_is_not_saved_after_it(vault):
+    item = scenario(vault)
+    revision = vault.conversation_revision("e")
+    recalled = [{"turn_id": "quotes", "label": "C1"}]
+    fence = dict(items=[], recalled=recalled, rests_on=[], revision=revision)
+    assert vault.reply_stands(conversation_id="e", **fence)
+    vault.delete(item)
+    assert "quotes" in ids(vault, "d") and not vault.reply_stands(conversation_id="e", **fence)
+    saved = vault.record_turn("e", "late", kind="cloud", message="Say it", reply="Amber 4417.", provider="anthropic", model="m",
+                              reported_model=None, usage=None, **fence)
+    assert not saved["stored"] and ids(vault, "e") == ["apart"]
+
+
+def test_a_reply_that_rests_on_nothing_a_forget_reached_is_saved_after_it(vault):
+    item = scenario(vault)
+    revision = vault.conversation_revision("e")
+    vault.delete(item)
+    saved = vault.record_turn("e", "late", kind="cloud", message="And tunnels?", reply="They pass under.", provider="anthropic",
+                              model="m", reported_model=None, usage=None, items=[], recalled=[], rests_on=["apart"], revision=revision)
+    assert saved["stored"] and ids(vault, "e") == ["apart", "late"]
+    fence = dict(items=[], recalled=[{"turn_id": "quotes", "label": "C1"}], rests_on=[])
+    assert vault.reply_stands(conversation_id="e", revision=vault.conversation_revision("e"), **fence)   # asked after the Forget
+
+
+def test_a_reply_requested_while_a_forget_is_being_written_is_older_than_it(vault, monkeypatch):
+    item, seen, remove = scenario(vault), [], vault._remove_turns
+
+    def meanwhile(*args, **kwargs):
+        seen.append(vault.conversation_revision("e"))                          # its own connection: the vault as it was
+        return remove(*args, **kwargs)
+    monkeypatch.setattr(vault, "_remove_turns", meanwhile)
+    vault.delete(item)
+    fence = dict(items=[], recalled=[{"turn_id": "quotes", "label": "C1"}], rests_on=[])
+    assert seen and not vault.reply_stands(conversation_id="e", revision=seen[0], **fence)
+    assert vault.reply_stands(conversation_id="e", revision=vault.conversation_revision("e"), **fence)
