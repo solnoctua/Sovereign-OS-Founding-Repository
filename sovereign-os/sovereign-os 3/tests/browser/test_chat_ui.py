@@ -2394,6 +2394,7 @@ def test_a_conversation_that_opens_late_does_not_replace_the_new_one(page, serve
     page.wait_for_timeout(200)
     assert page.evaluate("activeChat().saved") is not True
     expect(page.locator("#messages")).not_to_contain_text("Harbor")
+    assert page.evaluate("state.chats.filter(c => c.saved).map(c => c.loaded)") == [True]    # what was read is kept
 
 
 def test_the_correction_editor_stays_open_when_another_record_is_forgotten(page, server):

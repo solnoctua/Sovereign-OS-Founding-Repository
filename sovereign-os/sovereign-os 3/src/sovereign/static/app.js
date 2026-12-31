@@ -195,9 +195,9 @@ async function openChat(chat){
   if(!chat.loaded&&!pendingTurn(chat)){
     try{
       const data=await readConversation(chat.id);
-      if(seq!==openSeq)return;
-      chat.turns=savedTurns(chat,data);chat.customTitle=data.custom_title;
-      chat.loaded=true;chat.unsure=false;
+      // Kept even when another conversation was asked for meanwhile, unless this one was read or continued since.
+      if(!chat.loaded&&!pendingTurn(chat)){chat.turns=savedTurns(chat,data);chat.customTitle=data.custom_title;chat.loaded=true;chat.unsure=false}
+      if(seq!==openSeq){drawChatList();return}
     }catch(e){if(seq!==openSeq)return;$("composer-note").textContent=`This conversation could not be opened: ${e.message}`;return}
   }
   state.draftWeb=true;state.activeId=chat.id;showView("chat");drawChatList();drawChat();closeSidebar();
