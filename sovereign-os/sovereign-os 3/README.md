@@ -17,6 +17,7 @@ The [Constitution v1.0](CONSTITUTION.md) was ratified on 31 December 2026. The [
 - [VELA design system, usability findings and open founder decisions](docs/design/VELA-DESIGN-SYSTEM.md) (branch `vela/wp01-identity-usability`; display identity only, codename unchanged).
 - [Generative UI/model registry integration](docs/engineering/GENERATIVE-UI-INTEGRATION.md), [study starters and exact prompts](docs/engineering/STUDY-STARTERS.md).
 - [Use it from your iPhone](docs/engineering/PHONE-SETUP.md) (ADR-0032, PROPOSED).
+- [Run with a local model only](docs/engineering/LOCAL-MODELS.md).
 - [Build and integration plan](docs/engineering/BUILD-AND-INTEGRATION-PLAN.md), [development governance](docs/DEVELOPMENT.md), [agent instructions](AGENTS.md).
 
 ## Implemented operational candidate

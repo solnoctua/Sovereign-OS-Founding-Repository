@@ -5,8 +5,10 @@ import threading
 
 import pytest
 
-from test_chat_ui import browser, server, page, open_page, say, approve, expect, forget, restore
+from test_chat_ui import SHOTS, browser, server, page, open_page, say, approve, expect, forget, restore
 from sovereign import providers
+
+REAL_AVAILABLE = providers.available   # the shared server fixture replaces it
 
 
 @pytest.fixture
@@ -270,3 +272,27 @@ def test_vela_motion_is_static_under_reduced_motion_and_keeps_its_label(browser,
         assert page.errors == []
     finally:
         page.context.close()
+
+
+def test_local_only_offers_no_cloud_route_and_says_where_the_message_goes(browser, server, monkeypatch):
+    """ADR-0028. The mode is set without its audit hook, which could never be removed from the test process."""
+    from sovereign import local, registry
+    monkeypatch.setattr(local, "_active", True)
+    monkeypatch.setenv("SOVEREIGN_OLLAMA_ENABLED", "1")
+    monkeypatch.setattr(providers, "refresh_local", lambda: None)
+    monkeypatch.setattr(providers, "available", REAL_AVAILABLE)
+    monkeypatch.setattr(providers, "CATALOGS", {"ollama": {
+        "credential": providers.credential_fingerprint("ollama"), "fetched_at": 1, "cloud_disabled": True,
+        "models": {"small:1b": registry.model("ollama", "small:1b", {"context_length": 8192}, "provider_catalog")}}})
+    page = open_page(browser, server)
+    expect(page.locator("#local-only")).to_be_visible()
+    assert page.locator("#provider option").evaluate_all("all=>all.map(o=>o.value)") == ["local", "ollama"]
+    expect(page.locator("#provider")).to_have_value("ollama")
+    expect(page.locator("#composer-note")).to_contain_text("runs on this computer")
+    say(page, "A synthetic question.")
+    expect(page.locator(".msg.review")).to_contain_text("Goes to the model on this computer")
+    expect(page.locator(".msg.review .review-title")).not_to_contain_text("leaves this device")
+    if SHOTS:
+        page.screenshot(path=f"{SHOTS}/local-only.png")
+    page.context.close()
+    assert page.errors == [], page.errors

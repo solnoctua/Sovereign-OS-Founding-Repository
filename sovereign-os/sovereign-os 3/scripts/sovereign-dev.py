@@ -33,6 +33,7 @@ PORT = 8765
 HEADER_FILE = "authorization.header"     # for encrypted_backup.sh --header-file (ADR-0019)
 sys.path.insert(0, str(PROJECT / "src"))
 from sovereign import access  # noqa: E402  (standard library only; this source tree, not an installed one)
+LOCAL_SETTINGS = ("SOVEREIGN_LOCAL_ONLY", "SOVEREIGN_LOCAL_CONTEXT", "SOVEREIGN_OLLAMA_ENABLED")
 
 
 class LaunchError(Exception):
@@ -117,6 +118,8 @@ def base_environment() -> dict:
     # ADR-0022: where the local recall model is; set to nothing, it is off. Never a credential, and read by setup too.
     if "SOVEREIGN_RECALL_MODEL" in os.environ:
         env["SOVEREIGN_RECALL_MODEL"] = os.environ["SOVEREIGN_RECALL_MODEL"]
+    # ADR-0028: dropping a request for local-only mode would start the application with cloud routes available.
+    env.update({key: os.environ[key] for key in LOCAL_SETTINGS if key in os.environ})
     return env
 
 
@@ -212,19 +215,24 @@ def is_managed(record: dict) -> bool:
 
 
 def ready(record: dict) -> bool:
+    data = answer(record, "/api/health")
+    return data.get("status") == "ok" and data.get("build_id") == record["build_id"]
+
+
+def answer(record: dict, path: str) -> dict:
     # No proxy inherited for loopback probes, no redirects, no provider request.
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
-        probe = urllib.request.Request(f"http://127.0.0.1:{record['port']}/api/health",
+        probe = urllib.request.Request(f"http://127.0.0.1:{record['port']}{path}",
                                        headers={"Authorization": "Bearer " + record.get("secret", "")})
         with opener.open(probe, timeout=0.5) as response:
             data = json.loads(response.read(4096))
-            return data.get("status") == "ok" and data.get("build_id") == record["build_id"]
-    except (OSError, ValueError, AttributeError):
-        return False
+            return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def python_path(args, state: Path) -> Path:
@@ -274,6 +282,9 @@ def start(args, state: Path, prepared: tuple | None = None):
             raise LaunchError("A different source build is running. Stop it before starting this build.")
         if not ready(previous):
             raise LaunchError("Managed process is running but not ready; use status, then stop or restart.")
+        if os.environ.get("SOVEREIGN_LOCAL_ONLY", "").strip() not in ("", "0") and \
+                answer(previous, "/api/health").get("local_only") is not True:
+            raise LaunchError("Already running, and not confirmed to be in local-only mode. Use restart to start it that way.")
         print(f"Already running: http://127.0.0.1:{previous['port']}/  Open it with the open command.")
         return
     if previous and process_identity(previous["pid"]):

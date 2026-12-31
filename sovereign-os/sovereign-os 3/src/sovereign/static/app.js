@@ -9,6 +9,7 @@ const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers
   conversation:{max_message_chars:16000,max_request_messages:64,max_question_chars:16000,retrieval_question_chars:2000}};
 const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference","claude-subscription":"Claude · your subscription","chatgpt-subscription":"ChatGPT · your subscription"};
 const providerName=id=>PROVIDER_NAME[id]||id;
+const onThisComputer=id=>!!state.providers.find(p=>p.id===id)?.local_inference;   // a model running here (ADR-0028)
 const s=n=>n===1?"":"s";
 function setStatus(message, bad=false){const p=$("capture-status");p.textContent=message;p.style.color=bad?"#e6a9a2":"#9ebda7"}
 async function api(url, options={}){
@@ -1094,7 +1095,7 @@ function searchedPart(message){
 function reviewCard(chat,turn){
   const plan=turn.plan,provider=providerName(turn.provider),ready=!!state.providers.find(p=>p.id===turn.provider)?.ready;
   const card=el("div","msg review");card.setAttribute("role","group");card.setAttribute("aria-label",`Review before sending to ${provider}`);
-  card.append(el("div","review-title",`Review what leaves this device → ${provider}${turn.model?" / "+turn.model:""}`));
+  card.append(el("div","review-title",`${onThisComputer(turn.provider)?"Review what the model on this computer reads":"Review what leaves this device"} → ${provider}${turn.model?" / "+turn.model:""}`));
   const profile=plan.target||plan.outbound?.profile||plan.profile;
   if(profile){const details=el("details","request-profile");details.append(el("summary","","Request configuration"),el("pre","",JSON.stringify(profile,null,2)));card.append(details)}
   if(turn.notice)card.append(el("p","notice",turn.notice));
@@ -1110,7 +1111,7 @@ function reviewCard(chat,turn){
     if(files.length)parts.push(`text from ${files.length} attached file${s(files.length)}${pictures?` with ${pictures} page${s(pictures)} as picture${s(pictures)}`:""}`);
     const quoted=plan.recall?.included||[],writers=[...new Set(quoted.map(r=>r.provider).filter(p=>p!==turn.provider))];
     if(quoted.length)parts.push(`passages from ${quoted.length} earlier exchange${s(quoted.length)} in your other conversations`);
-    card.append(el("p","review-summary",`Leaves this device: ${listJoin(parts)}.`));
+    card.append(el("p","review-summary",`${onThisComputer(turn.provider)?"Goes to the model on this computer":"Leaves this device"}: ${listJoin(parts)}.`));
     const exposed=[plan.included.length&&"your memory",quoted.length&&"your other conversations",files.length&&"your files",conv.sent_messages&&"earlier messages here"].filter(Boolean);
     if(turn.web)card.append(el("p","warn web-warning",`The web is searched if this message needs it. ${provider} writes short search tasks, and each goes to a separate ${provider} searcher that sees only its task, not ${exposed.length?listJoin(exposed).replace(/ and ([^,]*)$/," or $1"):"your memory, files or conversations"}. A task that copies a sentence, an amount, a long number or an address from private material is held back. VELA cannot recognise a private detail put into other words, a name or a short phrase${pictures?", or words copied from a picture":""}. Every task and query is listed with the reply.`));
     if(partial.length)card.append(el("p","micro",`Only part of ${partial.length===1?`"${partial[0].name}"`:`${partial.length} files`} fits: the opening and the passages closest to your message are sent, and the model is told so.`));
@@ -1153,7 +1154,7 @@ function reviewCard(chat,turn){
   else if(turn.recall===false)actions.append(button("Search earlier conversations",()=>{turn.recall=true;prepare(chat,turn)},"secondary"));
   if(turn.web)actions.append(button("Send without web search",()=>{turn.web=false;prepare(chat,turn)},"secondary"));
   card.append(actions);
-  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only${turn.web?"; if it needs the web, the search tasks, and then this payload again with what was found":""}. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, the files you attach here, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent.${turn.web?" It includes web search when a message needs it. Searchers see only the tasks written for them, but a task could still carry a private detail in other words, or a name.":" It does not include web search."} You are asked again if the model changes, web search is newly turned on, a plan is blocked or the page is reloaded. Sensitive items never leave this device. The provider's retention policy applies.`));
+  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only${turn.web?"; if it needs the web, the search tasks, and then this payload again with what was found":""}. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, the files you attach here, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent.${turn.web?" It includes web search when a message needs it. Searchers see only the tasks written for them, but a task could still carry a private detail in other words, or a name.":" It does not include web search."} You are asked again if the model changes, web search is newly turned on, a plan is blocked or the page is reloaded. ${onThisComputer(turn.provider)?"Sensitive items are not given to the model.":"Sensitive items never leave this device. The provider's retention policy applies."}`));
   return card;
 }
 // ADR-0015: passages of other saved conversations. Shown as discussion, never as memory or evidence.
@@ -1296,6 +1297,8 @@ function updateComposer(){
   $("composer-note").textContent=sending?(pending.reply?"A reply is arriving. You can scroll and read freely; Stop or Esc ends it.":`Waiting for ${providerName(pending.provider)}. You can scroll and read freely; Stop or Esc cancels.`):pending?"Approve or cancel the message above first.":
     id==="local"?"Local: searches your vault. No model is called and nothing leaves this device.":
     granted?`${providerName(id)}: messages in this conversation are sent without a review, unless one would send memory or an earlier conversation you have not reviewed here. Each reply lists what was sent.`:
+    p?.ready&&p.local_inference?`${providerName(id)}: runs on this computer. You review what the model reads before the first message.`:
+    p?.local_inference?`${p.error||"No local model is installed yet. Install one with: ollama pull"}`:
     p?.ready?`${providerName(id)}: before each message is sent you review exactly what leaves this device.`:
     `${providerName(id)} is not configured: set its API key and model, then restart VELA. You can still preview what would be sent.`;
   const over=updateLimit(),note=$("composer-note");note.classList.toggle("bad",over&&!pending);note.dataset.limit=over&&!pending?"1":"";
@@ -1649,9 +1652,11 @@ async function init(){
  if(status.files)state.files={...state.files,...status.files};
  if(status.conversation)state.conversation={...state.conversation,...status.conversation};
  applyPreferences(status.preferences);
+ $("local-only").hidden=!status.local_only?.enabled;
+ const offered=status.providers.filter(p=>p.status!=="off_local_only");   // local-only mode: a cloud route is not a choice
  const select=$("provider");select.replaceChildren();
- for(const p of status.providers){const opt=el("option","",providerName(p.id)+(p.cloud&&!p.ready?" (not configured)":""));opt.value=p.id;select.append(opt)}
- select.value=(status.providers.find(p=>p.cloud&&p.ready)||{id:"local"}).id;
+ for(const p of offered){const opt=el("option","",providerName(p.id)+(p.cloud&&!p.ready?" (not configured)":""));opt.value=p.id;select.append(opt)}
+ select.value=(offered.find(p=>p.cloud&&p.ready)||{id:"local"}).id;
  updateModels();
  select.addEventListener("change",()=>{updateModels();const chat=activeChat();if(chat){chat.provider=select.value;chat.model=$("model").value}updateComposer();drawChat()});
  $("model").addEventListener("change",()=>{const chat=activeChat();if(chat)chat.model=$("model").value;updateComposer()});
@@ -1745,7 +1750,7 @@ function updateEffort(preferred=$("effort").value){   // a redraw keeps the chos
 function showConnections(){
   const box=$("connections-body");box.replaceChildren();
   for(const p of state.providers){
-    const section=el("section","connection-row");section.append(el("h3","",providerName(p.id)),el("p","",p.cloud?(p.ready?"Configured — live connection not verified by this interface.":"Awaiting API key and model configuration."):"Local evidence retrieval. No generative model."));
+    const section=el("section","connection-row");section.append(el("h3","",providerName(p.id)),el("p","",p.cloud?(p.status==="off_local_only"?"Off.":p.ready?"Configured — live connection not verified by this interface.":p.local_inference?"Not ready.":"Awaiting API key and model configuration."):"Local evidence retrieval. No generative model."));
     if(p.error)section.append(el("p","notice",p.error));
     for(const m of p.models||[]){section.append(el("p","micro",`${m.id} · ${m.capabilities?.streaming?"streaming":"non-streaming"}${m.capabilities?.history===false?" · new conversations only (reasoning replay unsupported)":""}${p.completedModels?.[m.id]?` · successful response in this tab at ${p.completedModels[m.id]}`:" · no successful response observed in this tab"}`))}
     box.append(section);

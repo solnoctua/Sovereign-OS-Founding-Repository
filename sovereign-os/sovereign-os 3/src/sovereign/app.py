@@ -22,7 +22,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from starlette._utils import get_route_path     # the router's own function: the check and the router must agree
 from starlette.datastructures import Headers
 
-from . import access, attachments, builder_view, context, embedding, phone, private_files, provenance, providers, replies, store, usage
+from . import access, attachments, builder_view, context, embedding, local, phone, private_files, provenance, providers, replies, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
 
@@ -259,6 +259,9 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     """`secret` is the launcher's token for this run (ADR-0019). Without one the app makes its own, so it is never open:
     nobody can use it except code that holds this object. Without `db_path` the vault's place and permissions are
     checked before it is opened. Without `phones` no phone can connect (ADR-0032)."""
+    if local.active():      # before the vault opens or a route exists
+        local.activate({name: config["api_key"] for name, config in providers.PROVIDERS.items()},
+                       providers.RUNTIME_CREDENTIALS)
     app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
     guard = app.state.access = access.Access(secret, phones=phones)
     running = app.state.replies = replies.Replies()
@@ -414,8 +417,9 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
 
     @app.get("/api/status")
     def status():
+        providers.refresh_local()       # asks Ollama on this computer only, and only when that route is on
         # `conversation`: the bounds a client must respect when it sends earlier turns (ADR-0008); nothing is stored.
-        return {"mode": "prototype", "local": True, "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
+        return {"mode": "prototype", "local": True, "local_only": local.describe(), "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
                 "application_identity": context.identity.describe(),
                 "providers": providers.available(),
                 "conversation": {"policy_version": context.CONVERSATION.version,
@@ -449,7 +453,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     def health():
         # A tiny local read verifies the configured disposable database is accessible.
         vault.search("", 1)
-        return {"status": "ok", "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
+        return {"status": "ok", "local_only": local.active(), "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
                 "security_gate": "NOT PASSED"}
 
     @app.get("/api/memories")
