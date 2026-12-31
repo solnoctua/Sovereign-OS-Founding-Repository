@@ -589,6 +589,189 @@ def test_a_late_answer_to_an_older_list_request_cannot_bring_a_title_back(page, 
     page.unroute("**/api/conversations")
 
 
+# --- Second independent audit of PR 36 (R2 to R6) -----------------------------------------------------------------
+
+def other_tab(page, server):
+    other = page.context.new_page()
+    other.on("pageerror", lambda e: page.errors.append(str(e)))
+    other.goto(one_time_link(server))
+    expect(other.locator(".empty-state")).to_be_visible()
+    return other
+
+
+def told(tab, changes=1):
+    """Wait until this tab has been told that the vault changed."""
+    until(tab, f"vaultChanges >= {changes}")
+
+
+def until(tab, expression):
+    deadline = time.time() + 10
+    while not tab.evaluate(expression):
+        assert time.time() < deadline, expression
+        tab.wait_for_timeout(50)
+
+
+def test_approving_one_passage_of_an_earlier_exchange_does_not_cover_another_passage(page, server):
+    """R2: recall quotes a passage chosen for each question, so the approval is bound to the text that was shown."""
+    reply = ("cobalt glacier SENTINELFIRST " + "iceberg " * 90 + "\n\n" + "saffron comet SENTINELSECOND " + "planet " * 90)
+    assert server["app"].state.vault.record_turn("earlier", "earlier-1", kind="cloud", message="Tell me two unrelated things.",
+                                                 reply=reply, provider="kimi", model=None, reported_model=None, usage=None,
+                                                 items=[])["stored"]
+    page.reload()
+    say(page, "cobalt glacier", "openai")
+    card = page.locator(".msg.review")
+    expect(card).to_be_visible()
+    card.get_by_role("button", name="Approve for this conversation").click()
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from")
+    first = payload_text(server["calls"][0])
+    assert "SENTINELFIRST" in first and "SENTINELSECOND" not in first
+    say(page, "saffron comet", "openai")
+    expect(page.locator(".msg.review")).to_contain_text("you have not reviewed in this conversation yet")
+    assert len(server["calls"]) == 1                                                  # the second passage was not sent
+    page.locator(".msg.review").get_by_role("button", name="Approve & send").click()
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from")
+    assert "SENTINELSECOND" in payload_text(server["calls"][1])
+
+
+def test_a_conversation_approval_names_every_setting_sent_with_the_model(page, server):
+    """R3: on a router the upstream decides who receives the conversation, so changing it ends the approval's cover."""
+    say(page, "How does Lantern store readings?", "openai")
+    page.locator(".msg.review").get_by_role("button", name="Approve for this conversation").click()
+    expect(page.locator(".msg.assistant")).to_have_count(1)
+    same, other_upstream, back = page.evaluate("""() => {
+      const chat = activeChat(), turn = chat.turns[0], to = options => ({provider: turn.provider, model: turn.model, options});
+      chat.grant.settings = settingsKey({upstream: "SyntheticA"});
+      return [sameTarget(chat, to({upstream: "SyntheticA"})), sameTarget(chat, to({upstream: "SyntheticB"})),
+              sameTarget(chat, to({}))];
+    }""")
+    assert (same, other_upstream, back) == (True, False, False)
+    say(page, "And the battery?", "openai")                                           # the settings no longer match
+    expect(page.locator(".msg.review")).to_have_count(1)
+    assert len(server["calls"]) == 1
+
+
+def test_a_list_asked_for_before_a_forget_cannot_put_a_title_back_when_a_tab_opens(page, server):
+    """R4: the first reading of the list is numbered like the later ones."""
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    held = []
+
+    def hold_the_first(route):
+        if not held:
+            held.append((route, route.fetch()))    # the vault's answer as it was before the Forget
+        else:
+            route.continue_()
+    other = page.context.new_page()
+    other.on("pageerror", lambda e: page.errors.append(str(e)))
+    other.route("**/api/conversations", hold_the_first)
+    other.goto(one_time_link(server))
+    deadline = time.time() + 10
+    while not held:
+        assert time.time() < deadline
+        other.wait_for_timeout(50)
+    forget(page, "Lantern stores readings")
+    told(other)
+    route, answer = held[0]
+    assert "Lantern store readings" in answer.text()
+    route.fulfill(response=answer)
+    until(other, "listRead")
+    expect(other.locator("#chat-list")).not_to_contain_text("Lantern store readings")
+    assert "Lantern store readings" not in held_state(other)
+    other.unroute("**/api/conversations")
+
+
+def test_a_first_reply_saved_before_a_forget_elsewhere_is_not_shown_when_it_arrives(page, server):
+    """R5: the reply was saved, another tab forgot its source, and only then did the answer reach this tab."""
+    other = other_tab(page, server)
+    held = []
+    page.route("**/api/ask", lambda route: held.append((route, route.fetch())))
+    say(page, "How does Lantern store readings?", "kimi")
+    approve(page)
+    deadline = time.time() + 10
+    while not held:
+        assert time.time() < deadline
+        page.wait_for_timeout(50)
+    assert server["app"].state.vault.list_conversations()[0]["turns"] == 1            # saved, not yet delivered
+    forget(other, "Lantern stores readings")
+    told(page)
+    route, answer = held[0]
+    route.fulfill(response=answer)
+    expect(page.locator(".msg.cleared")).to_be_visible()
+    expect(page.locator("#messages")).not_to_contain_text("SQLite")
+    assert "SQLite" not in held_state(page)
+    page.unroute("**/api/ask")
+
+
+def test_stopping_a_reply_after_a_forget_elsewhere_leaves_nothing_of_it(page, server):
+    """R5: Stop, like completion and failure, ends in what the vault holds."""
+    gate = server["provider_gate"]
+    other = other_tab(page, server)
+    say(page, "How does Lantern store readings?", "kimi")
+    gate.arm()
+    page.locator(".msg.review").get_by_role("button", name="Approve & send").click()
+    assert gate.entered.wait(10)
+    forget(other, "Lantern stores readings")
+    told(page)
+    assert "SQLite" not in held_state(page)                                           # its context left at once
+    page.locator("#stop").click()
+    gate.release()
+    expect(page.locator(".msg.cleared")).to_be_visible()
+    expect(page.locator(".msg.interrupted")).to_have_count(0)
+    assert "SQLite" not in held_state(page)
+
+
+def test_a_library_reading_asked_for_before_a_forget_is_thrown_away(page, server):
+    """R6: a late answer to Refresh cannot put a forgotten record back in the library."""
+    page.click("button[data-view=memory]")
+    expect(page.locator(".record", has_text="Lantern stores readings")).to_have_count(1)
+    held = []
+
+    def hold_the_first(route):
+        if not held and route.request.method == "GET":
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+    page.route(re.compile(r"/api/memories(\?.*)?$"), hold_the_first)
+    page.evaluate("() => { refresh().catch(() => {}) }")
+    deadline = time.time() + 10
+    while not held:
+        assert time.time() < deadline
+        page.wait_for_timeout(50)
+    forget(page, "Lantern stores readings")
+    route, answer = held[0]
+    assert "Lantern stores readings" in answer.text()
+    route.fulfill(response=answer)
+    page.wait_for_timeout(400)                    # the view is not opened again: that would read the library afresh
+    assert "Lantern stores readings" not in page.evaluate("JSON.stringify(state.records)")
+    assert "Lantern stores readings" not in page.locator("#library").inner_text()
+    page.unroute(re.compile(r"/api/memories(\?.*)?$"))
+
+
+def test_a_review_in_a_new_conversation_is_compiled_again_after_a_forget_elsewhere(page, server):
+    """R6: a preview in a conversation that was never saved does not keep the forgotten text."""
+    other = other_tab(page, server)
+    say(page, "How does Lantern store readings?", "kimi")
+    expect(page.locator(".msg.review")).to_contain_text("SQLite on the device")
+    forget(other, "Lantern stores readings")
+    told(page)
+    expect(page.locator(".msg.review")).to_contain_text("Your memory changed since this preview")
+    expect(page.locator("#messages")).not_to_contain_text("SQLite")
+    assert "SQLite" not in held_state(page) and "SQLite" not in page.evaluate("JSON.stringify(state.records)")
+    assert server["calls"] == []
+
+
+def test_the_correction_editor_closes_when_its_record_is_forgotten_elsewhere(page, server):
+    """R6: the editor was filled from the record, so its copy goes with the record."""
+    other = other_tab(page, server)
+    page.click("button[data-view=memory]")
+    page.locator(".record", has_text="Lantern stores readings").get_by_role("button", name="Correct").click()
+    expect(page.locator("#edit-text")).to_have_value("Lantern stores readings in SQLite on the device.")
+    forget(other, "Lantern stores readings")
+    told(page)
+    expect(page.locator("#edit-dialog")).not_to_be_visible()
+    expect(page.locator("#edit-text")).to_have_value("")
+    expect(page.locator("#capture-status")).to_contain_text("no longer in your vault")
+
+
 # --- F-3: earlier messages left out are counted in full ---------------------------------------------------------
 
 INJECT = """n => {
