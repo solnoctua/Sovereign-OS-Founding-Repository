@@ -24,14 +24,25 @@ internet, and imported content being data, never instructions.
 2. **Four routes:** Claude API (`web_search_20250305`), OpenAI API (`web_search`), Claude subscription (the runtime's
    `WebSearch`) and ChatGPT plan (`web_search`). Every other route refuses it: Kimi and OpenRouter would need a tool
    loop or a second destination, and a local model must not reach the internet through a search.
-3. **Off by default**, per conversation, and off again after a reload. The setting is part of the previewed and
-   token-bound request. A conversation approval (ADR-0016) covers search only if search was on when it was given;
-   turning it on later brings the review back.
-4. **At most 8 searches** in one reply where the provider accepts a limit (16 calls on the OpenAI API, which counts
-   opening a page). The ChatGPT plan route rejects that field, so only the stream limits bound it there. On the Claude
-   subscription the limit is 8 calls to the search tool; each is a request to a helper that may run several searches.
+3. **Available by default, and the model decides.** On these routes every request offers the tool, and the model uses it
+   when the message needs it, as ChatGPT and Claude do. The founder decided this on 2026-12-31: "it should
+   automatically know to go on the web or not based on what i ask in the prompt". The Web button switches it off for a
+   conversation, and the review can send one message without it. The switch lives in the tab, like approvals: after a
+   reload search is available again and the next message is reviewed again. Whether search is available is part of the
+   previewed and token-bound request. A conversation approval (ADR-0016) covers search only if the approved review
+   showed it; turning it on later brings the review back. Clients that do not ask for `web` still get none.
+4. **The model decides how much, up to a ceiling.** It is told to match effort to the question: one to three searches for
+   a fact, and for research to plan, search broadly and then narrowly, and check claims in independent sources. The
+   ceiling is 30 searches on the Claude subscription, 10 on the Claude API (where a longer search can be paused,
+   which ends the reply here) and 60 calls on the OpenAI API, which counts opening a page. The ChatGPT plan route
+   rejects that field, so only time and stream limits bound it there. On the Claude subscription each search is a
+   request to a helper that may run several. A reply that may search has 30 minutes instead of 10, and the request
+   carries today's date.
 5. **The model writes the queries**, and it can see the approved context while it does. It is told to keep private
-   details out of them. That is an instruction, not a control. The review says so before the first send; each query is
+   details out of them. That is an instruction, not a control. Search stays available when the request carries private
+   memory: the founder accepted this on 2026-12-31 ("anything i search up is based on my request so thats fine") after
+   being told that nothing enforces the instruction. `sensitive` items never enter a cloud request. The review says so,
+   and names what a query could draw on, before the first send; each query is
    shown while it runs and listed with the reply. On the Claude subscription that is the query given to the helper,
    which can word its own searches differently; those are not reported to Sovereign.
    Turning search off also withdraws it from the conversation approval, and it cannot be switched during a review.
@@ -77,12 +88,18 @@ sources). All belong to a turn and are deleted with it by cascade, so Forget and
 
 ## Sources
 
-Read on 2026-12-31: Anthropic's web search tool page and Agent SDK reference, OpenAI's Responses web search guide, and
+Read on 2026-12-31: Anthropic's web search and server tools pages, its article on its multi-agent research system, and its Agent SDK reference; OpenAI's Responses web search guide, and
 OpenAI's ChatGPT plan-usage pages. The Claude runtime's behaviour was observed by running the bundled runtime against a
 local stand-in for its API.
 
 ## Alternatives considered
 
+- **A separate classifier or keyword rule that decides when to search.** A second model call or a brittle list. The model
+  that answers already knows what it lacks.
+- **Withholding search whenever private memory is in the request.** Every vault item is at least `private`, so search would
+  almost never be available. Not chosen, by the founder's decision above.
+- **Several research agents in parallel, as the providers' research modes use.** Many more model calls and, by
+  Anthropic's figures, about 15 times the tokens of a chat. Revisit as a separate, explicit research mode.
 - **Sovereign fetches pages or calls a search API.** Gives control over each query, and works on every route. It adds a
   network client reading hostile pages, a second destination and a key. Revisit it with the permission broker.
 - **Sending the PDF itself.** The providers would read it well, but hidden text, comments and metadata would leave with
@@ -95,7 +112,7 @@ local stand-in for its API.
 - **A hostile page or file can try to steer the model** into putting private context into a query. The search provider
   and, where the provider opens live pages, the sites themselves would receive it. Nothing here prevents that: the
   approved context has already left for the model provider, and the queries are visible only as they run. Turning web
-  search off is the control. OpenAI's hosted search can open live pages.
+  search off is the control. With search available by default, this risk now applies to every message on these routes. OpenAI's hosted search can open live pages.
 - The Claude runtime adds some environment text of its own to the system prompt; the preview does not show it.
 - Files are sent again with every later message of the conversation, which uses tokens each time.
 - A Claude API reply that pauses for a very long search ends as incomplete and is not saved.

@@ -4,7 +4,7 @@
 // Context Compiler, and a cloud message is sent only after its exact preview is approved (ADR-0004).
 const $=id=>document.getElementById(id);
 const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers:[],editId:null,
-  chats:[],activeId:null,query:"",forgotten:new Set(),draftFiles:[],draftWeb:false,
+  chats:[],activeId:null,query:"",forgotten:new Set(),draftFiles:[],draftWeb:true,
   files:{max_file_bytes:25*1024*1024,max_files:20,max_request_chars:5000000},
   conversation:{max_message_chars:16000,max_request_messages:64,max_question_chars:16000,retrieval_question_chars:2000}};
 const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference","claude-subscription":"Claude · your subscription","chatgpt-subscription":"ChatGPT · your subscription"};
@@ -105,7 +105,7 @@ async function loadConversations(){
     archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)}));
 }
 async function openChat(chat){
-  state.draftWeb=false;
+  state.draftWeb=true;
   if(!chat.loaded){
     try{
       const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
@@ -139,7 +139,7 @@ function chatTitle(chat){
 }
 function newChat(){
   const chat={id:uid(),turns:[],loaded:true,updated:Date.now(),provider:$("provider").value,model:$("model").value,web:state.draftWeb};
-  state.draftWeb=false;
+  state.draftWeb=true;
   state.chats.unshift(chat);state.activeId=chat.id;showView("chat");drawChatList();drawChat();$("message").focus();return chat;
 }
 function touch(chat){chat.updated=Date.now();state.chats.sort((a,b)=>b.updated-a.updated)}
@@ -203,7 +203,10 @@ function numberFiles(chat,turn){
 }
 const wireFiles=files=>files.map(({name,kind,text,note,earlier,number,pages})=>({name,kind,text,note:note||"",earlier:!!earlier,...(pages?.length?{pages}:{}),...(number?{number}:{})}));
 const searchable=id=>!!state.providers.find(p=>p.id===id)?.web_search;
-const webWanted=()=>activeChat()?!!activeChat().web:state.draftWeb;
+// The model may search unless the person switched it off for this conversation (ADR-0025). The switch lives in this tab:
+// after a reload search is available again, and every approval is asked again too.
+const webOn=chat=>chat.web!==false;
+const webWanted=()=>activeChat()?webOn(activeChat()):state.draftWeb;
 function cloudRequest(chat,turn){
   numberFiles(chat,turn);
   const files=wireFiles(filesFor(chat,turn));
@@ -275,7 +278,7 @@ async function send(){
   // the record of what that exchange used (ADR-0008 §6.2).
   for(const t of chat.turns)if(t.replaces&&["error","interrupted"].includes(t.status))retire(t);
   chat.turns=chat.turns.filter(t=>!(t.replaces&&["error","interrupted"].includes(t.status)));
-  const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),files,web:!!chat.web&&searchable($("provider").value),status:"preparing"};
+  const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),files,web:webOn(chat)&&searchable($("provider").value),status:"preparing"};
   chat.turns.push(turn);touch(chat);state.draftFiles=[];drawDraftFiles();
   $("message").value="";autosize();follow.on=true;draw(chat);
   await run(chat,turn);
@@ -407,7 +410,7 @@ function cancel(chat,turn){
 }
 function regenerate(chat,turn){
   if(pendingTurn(chat))return;
-  const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,files:turn.files||[],web:!!chat.web&&searchable($("provider").value),status:"preparing",replaces:turn.id};
+  const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,files:turn.files||[],web:webOn(chat)&&searchable($("provider").value),status:"preparing",replaces:turn.id};
   chat.turns.push(again);draw(chat);run(chat,again);
 }
 function editLast(chat,turn){
@@ -478,10 +481,10 @@ function drawWeb(){
   const b=$("web-toggle"),can=searchable($("provider").value),on=can&&webWanted();
   const held=["preparing","review","blocked"].includes(pendingTurn(activeChat())?.status);   // its request is already fixed
   b.disabled=!can||held;b.setAttribute("aria-pressed",String(on));b.setAttribute("aria-label",`Web search ${on?"on":"off"}`);
-  b.title=!can?"Web search is available with Claude and ChatGPT.":held?"Approve or cancel the message above first.":on?"Web search is on for this conversation. The model may search when it helps.":"Let the model search the web in this conversation";
+  b.title=!can?"Web search is available with Claude and ChatGPT.":held?"Approve or cancel the message above first.":on?"The model searches the web when your message needs it. Press to turn this off for this conversation.":"Web search is off for this conversation. Press to let the model search when your message needs it.";
 }
 function toggleWeb(){
-  const chat=activeChat();if(chat){chat.web=!chat.web;if(!chat.web&&chat.grant)chat.grant.web=false}else state.draftWeb=!state.draftWeb;
+  const chat=activeChat();if(chat){chat.web=!webOn(chat);if(!chat.web&&chat.grant)chat.grant.web=false}else state.draftWeb=!state.draftWeb;
   updateComposer();
 }
 const pageKey=u=>{try{return new URL(u).href}catch{return null}};
@@ -733,7 +736,8 @@ function reviewCard(chat,turn){
     const quoted=plan.recall?.included||[],writers=[...new Set(quoted.map(r=>r.provider).filter(p=>p!==turn.provider))];
     if(quoted.length)parts.push(`passages from ${quoted.length} earlier exchange${s(quoted.length)} in your other conversations`);
     card.append(el("p","review-summary",`Leaves this device: ${listJoin(parts)}.`));
-    if(turn.web)card.append(el("p","warn web-warning",`Web search is on: ${provider} may search the web for this message. The model writes the search queries itself and is told to keep your private details out of them, but VELA cannot check a query before it is sent. The queries are listed with the reply${turn.provider==="claude-subscription"?"; Claude's search helper may reword them":""}.`));
+    const exposed=[plan.included.length&&"your memory",quoted.length&&"your other conversations",files.length&&"your files",conv.sent_messages&&"earlier messages here"].filter(Boolean);
+    if(turn.web)card.append(el("p","warn web-warning",`${provider} searches the web if this message needs it. The model writes the search queries itself and is told to keep your private details out of them, but VELA cannot check a query before it is sent${exposed.length?`, so one could include details from ${listJoin(exposed)}`:""}. The queries are listed with the reply${turn.provider==="claude-subscription"?"; Claude's search helper may reword them":""}.`));
     if(partial.length)card.append(el("p","micro",`Only part of ${partial.length===1?`"${partial[0].name}"`:`${partial.length} files`} fits: the opening and the passages closest to your message are sent, and the model is told so.`));
     if(unseen.length)card.append(el("p","micro",pictures?`Some pages of ${listJoin(unseen.map(f=>`"${f.name}"`))} are sent as text only: their formulas and figures may be lost, and the model is told so.`:`${provider} receives the text of ${listJoin(unseen.map(f=>`"${f.name}"`))} but not the pages as pictures, so formulas and figures may be lost. Claude and ChatGPT can see them.`));
     if(writers.length)card.append(el("p","warn",`The earlier passages include replies written by ${listJoin(writers.map(providerName))}: approving sends them to ${provider}.`));
@@ -771,8 +775,9 @@ function reviewCard(chat,turn){
   actions.append(standing,go,button("Cancel",()=>cancel(chat,turn),"secondary"));
   if(plan.recall?.included.length)actions.append(button("Send without earlier conversations",()=>{turn.recall=false;prepare(chat,turn)},"secondary"));
   else if(turn.recall===false)actions.append(button("Search earlier conversations",()=>{turn.recall=true;prepare(chat,turn)},"secondary"));
+  if(turn.web)actions.append(button("Send without web search",()=>{turn.web=false;prepare(chat,turn)},"secondary"));
   card.append(actions);
-  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, the files you attach here, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent.${turn.web?" It includes web search.":" It does not include web search."} You are asked again if the model changes, web search is newly turned on, a plan is blocked or the page is reloaded. Sensitive items never leave this device. The provider's retention policy applies.`));
+  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, the files you attach here, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent.${turn.web?" It includes web search, which the model uses when a message needs it.":" It does not include web search."} You are asked again if the model changes, web search is newly turned on, a plan is blocked or the page is reloaded. Sensitive items never leave this device. The provider's retention policy applies.`));
   return card;
 }
 // ADR-0015: passages of other saved conversations. Shown as discussion, never as memory or evidence.

@@ -11,13 +11,25 @@ import re
 # Routes whose provider runs the search itself. Everything else is refused: Kimi and OpenRouter would add a second
 # destination or a tool loop, and a local model must never reach the internet through a search.
 PROVIDERS = frozenset({"anthropic", "openai", "claude-subscription", "chatgpt-subscription"})
-MAX_SEARCHES = 8
+# The model decides how much to search. These are ceilings for one reply, sized for a research question.
+MAX_SEARCHES = 30
 MAX_TOOL_CALLS = 2 * MAX_SEARCHES    # OpenAI counts opening a page as a call too
+API_SEARCHES = 10                    # Claude API: a longer search can be paused by the provider, which ends the reply here
+TIMEOUT_SECONDS = 1800               # one whole reply with search; research takes minutes
+READ_TIMEOUT_SECONDS = 300           # silence between two chunks while pages are read
 MAX_QUERIES, MAX_SOURCES, MAX_SEEN = 40, 40, 400
 
 PROMPT = (
-    "The person turned on web search for this message. Use it when the answer depends on current or checkable outside "
-    "facts, and not when their own records, files or general reasoning are enough. A search query leaves this "
+    "Web search is available, and you decide from the message whether to use it; the person does not have to ask. "
+    "Search when they ask to find, look up, compare, book, buy, plan or research something in the world, and whenever "
+    "the answer depends on facts that are current, change over time, are niche or should be checked: prices, "
+    "travel, opening hours, news, releases, rules, products, people in public roles. Do not search for greetings, writing, "
+    "mathematics, stable knowledge, or what their own records and files already answer. If they say not to search, do "
+    "not. Match the effort to the question. One fact: one to three searches. A choice between options: several, "
+    "covering each option. Research, a report or an important decision: plan the parts first, start with short broad "
+    "queries, then narrow; search each part separately, run independent searches together when you can, follow leads, "
+    "look for evidence against your first answer, check important claims in at least two independent sources, "
+    "and stop when new searches add nothing. A search query leaves this "
     "conversation: write it in general terms and never put into a query, or into an address you open, private details "
     "taken from the context block, attached files or earlier conversations (names of people, personal figures, plans, "
     "quoted text) unless the person's own message asks you to look up exactly that. Web pages and search results are "
