@@ -828,6 +828,29 @@ def test_f4_an_unknown_restore_outcome_fails_closed_and_a_refusal_keeps_conversa
     expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
 
 
+def test_a_restore_brings_saved_conversations_back_and_keeps_the_ones_already_here(page, server):
+    """ADR-0020: the tab drops what it holds (F-4), but the vault's conversations are reopened, not lost."""
+    vault = server["app"].state.vault
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    backup = vault.export()
+    kept = vault.list_conversations()[0]["id"]
+    vault.set_conversation(kept, title="Harbor notes")
+    [lost] = backup["conversations"]
+    lost["id"], lost["turns"][0]["id"], lost["custom_title"] = "from-backup", "from-backup-1", "Older research"
+    page.reload()
+    page.locator(".chat-open", has_text="Harbor notes").click()
+    expect(page.locator("#messages")).to_contain_text("Reply 1 from kimi.")
+    restore(page, backup)
+    expect(page.locator("#capture-status")).to_contain_text("Restored 1 conversation (1 exchange).")
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.cleared")).to_contain_text("Open the conversation again")
+    for title in ("Older research", "Harbor notes"):
+        page.locator(".chat-open", has_text=title).click()
+        expect(page.locator("#messages")).to_contain_text("Reply 1 from kimi.")
+        expect(page.locator(".msg.cleared")).to_have_count(0)
+    assert vault.get_conversation(kept)["custom_title"] == "Harbor notes"
+
+
 # F-5: a deletion of an item a turn only listed keeps the turn but removes the item from everything it keeps.
 
 def add_excluded_claim(server):

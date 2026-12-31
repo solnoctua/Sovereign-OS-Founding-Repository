@@ -414,16 +414,21 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
         return {"removed": True}
 
     @app.get("/api/export")
-    def export():
+    def export(conversations: bool = True):
+        # `conversations=false`: a format 3 backup of everything else, for a vault over the limit or older software.
         from fastapi.responses import Response
         try:
-            body = json.dumps(vault.export(), indent=2)
+            # UTF-8, not \u escapes: those triple the size of non-Latin text against the shared limit.
+            body = json.dumps(vault.export(conversations), indent=2, ensure_ascii=False).encode("utf-8")
         except store.VaultStateInvalid as exc:
             # Never hand out a backup that a restore would reject or silently shorten (ADR-0006).
             raise HTTPException(status_code=409, detail=str(exc))
-        if len(body.encode("utf-8")) > store.MAX_BACKUP_BYTES:
+        if len(body) > store.MAX_BACKUP_BYTES:
             # Never hand out a backup that import/restore would refuse.
-            raise HTTPException(status_code=413, detail="Vault exceeds the V0 single-file backup limit; nothing was exported.")
+            raise HTTPException(status_code=413, detail="Vault exceeds the V0 single-file backup limit; nothing was exported."
+                                + (" Everything except saved conversations can still be exported: /api/export?conversations=false, "
+                                   "or encrypted_backup.sh backup --without-conversations."
+                                   if conversations else ""))
         return Response(body, media_type="application/json",
             headers={"Content-Disposition": "attachment; filename=sovereign-export.json", "Cache-Control": "no-store"})
 

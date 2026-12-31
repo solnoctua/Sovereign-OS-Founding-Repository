@@ -6,6 +6,8 @@
 - Decision owner: founder. The founder decided on 2026-12-05: "if I close the tab I should be able to see the chats I
   was using, say yesterday", and asked for archived conversations that can be reopened. This applies the T3 direction
   chosen on 2026-11-28 (ADR-0008 §7).
+- Amended by: [ADR-0020](0020-backups-with-conversations.md) (PROPOSED): backups contain conversations, and a trusted restore no longer
+  deletes the ones in the target. The *Export and restore* row below describes the behaviour before it.
 - Amends: ADR-0008 §6 ("this slice persists nothing") and the T1 behaviour in §7. Supersedes, for conversation
   transcripts only, ADR-0005 §3 class 7 ("query text is never persisted") and ADR-0004 decision 6 ("model answers
   are never persisted automatically"). The reconciliation is below.

@@ -3,6 +3,7 @@
 - Status: Proposed (Benchmark 0001; Tier 2 — hardened after independent audits of `c847f9d` and `708e9de`; requires delta audit and founder approval)
 - Narrowed by: [ADR-0004](0004-governed-retrieval-context-compiler.md) (governed retrieval) — the rule "Claims are never sent to a model" below
 - Amended by: [ADR-0006](0006-rowid-free-canonical-tables.md) (ratified by the founder 2026-10-31): authority also requires evidence-set integrity `committed`; storage refuses embedded NUL in the columns ADR-0006 decision 6 lists; the backup format is version 3 (see *Migration* below)
+- Amended by: [ADR-0020](0020-backups-with-conversations.md) (PROPOSED): backup format 4 adds saved conversations, and `MAX_BACKUP_BYTES` is 384 MiB
 - Date: 2026-10-19
 - Decision owner: Human project owner
 
