@@ -78,8 +78,9 @@ def _earlier_vault() -> Path | None:
     return None
 
 
-def prepare_vault(copy_existing: bool = False, start_fresh: bool = False) -> Path:
-    """The vault file to open: present, 0600, in an owner-only folder. Raises Refused before anything is opened."""
+def prepare_vault(copy_existing: bool = False, start_fresh: bool = False, serve: bool = False) -> Path:
+    """The vault file to open: present, 0600, in an owner-only folder. Raises Refused before anything is opened.
+    With `serve`, this process also becomes the one server of the vault's and the state folder."""
     configured = os.getenv("SOVEREIGN_DB_PATH")
     vault = Path(configured).expanduser().absolute() if configured else default_folder() / "sovereign.db"
     _outside_git(vault.parent)
@@ -95,8 +96,11 @@ def prepare_vault(copy_existing: bool = False, start_fresh: bool = False) -> Pat
             "  python -m sovereign --copy-existing   copy it across (the original stays where it is)\n"
             "  python -m sovereign --start-fresh     begin with an empty vault")
     private_folder(vault.parent)
-    if not configured:
-        _remove_unfinished_copies(vault.parent)
+    if serve:
+        for folder in {vault.parent.resolve(), state_folder().resolve()}:
+            _hold(folder)
+        if not configured:
+            _remove_unfinished_copies(vault.parent)         # only under the lock: another start may still be copying
     for suffix in SIDECARS:
         _private_file(vault.with_name(vault.name + suffix))
     if copy_existing:
@@ -162,15 +166,15 @@ def write_private(path: Path, text: str) -> None:
         raise
 
 
-def hold_state_folder() -> int:
-    """One server per state folder, so `open` always means that one. The lock ends with the process, however it ends."""
-    held = os.open(state_folder(), os.O_RDONLY)
+def _hold(folder: Path) -> None:
+    """One server per folder, so `open` always means that one. The open descriptor is the lock: it is kept on purpose
+    and ends with the process, however that ends."""
+    held = os.open(folder, os.O_RDONLY)
     try:
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         os.close(held)
         raise Refused("Sovereign is already running. Open it with: python -m sovereign open") from None
-    return held
 
 
 def write_run(port: int, secret: str) -> None:

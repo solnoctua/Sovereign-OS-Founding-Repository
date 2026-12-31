@@ -1,7 +1,10 @@
 """ADR-0019 (PROPOSED) in a real browser: opening, reloading, reopening, and the export. Synthetic data only."""
+import hashlib
+import hmac
 import http.server
 import json
 from pathlib import Path
+import re
 import threading
 
 from test_chat_ui import browser, server, open_page, one_time_link, say, approve, expect, shot
@@ -30,7 +33,7 @@ def test_a_plain_address_shows_what_to_run_and_loads_nothing(browser, server):
     shot(page, "locked")
     page.get_by_label("Or paste the link here").fill("https://example.invalid/")
     page.get_by_role("button", name="Unlock").click()
-    expect(page.locator("#locked-note")).to_contain_text("not a Sovereign link")
+    expect(page.locator("#locked-note")).to_contain_text("not a complete Sovereign link")
     page.get_by_label("Or paste the link here").fill(one_time_link(server))
     page.keyboard.press("Enter")
     expect(locked).to_be_hidden()
@@ -148,14 +151,14 @@ def test_a_hostile_page_cannot_keep_the_owner_from_unlocking(browser, server):  
     page = raw_page(browser)
     page.context.on("request", lambda r: tried.append(r.url) if r.url.endswith("/api/session") else None)
     page.route("http://hostile.invalid/", lambda route: route.fulfill(content_type="text/html", body="""<button onclick="
-        const w=window.open('%s');let i=0;setInterval(()=>{w.location='%s/#code=1.bad.'+i++},40)">x</button>""" % ((server["url"],) * 2)))
+        const w=window.open('%s');let i=0;setInterval(()=>{w.location='%s/#code=1.bad.'+i+++'&key='+'0'.repeat(64)},40)">x</button>""" % ((server["url"],) * 2)))
     page.goto("http://hostile.invalid/")
     with page.context.expect_page() as popup:
         page.click("button")
     page.wait_for_timeout(2500)
     assert popup.value.evaluate("window.opener") is None                # Cross-Origin-Opener-Policy cuts the handle
     for i in range(30):                                                 # and bad codes, however sent, block nothing
-        popup.value.evaluate(f"location.hash='#code=1.bad.{i}'")
+        popup.value.evaluate(f"location.hash='#code=1.bad.{i}&key={'0' * 64}'")
     popup.value.wait_for_timeout(300)
     assert len(tried) >= 20
     popup.value.goto(one_time_link(server))
@@ -232,4 +235,77 @@ def test_closing_while_a_change_waits_for_the_check_asks_first(browser, server):
         route.continue_()
     expect(page).to_have_title("saved")
     assert page.evaluate(leaving) is False
+    page.context.close()
+
+
+def test_another_program_cannot_unlock_the_page_with_an_old_link(browser, server):   # F-16
+    page = open_page(browser, server)
+    page.wait_for_load_state("networkidle")
+    old = one_time_link(server)
+    linked, forged = old.partition("&key=")[2], "k" * 64
+    seen, answer = [], {}
+
+    def impostor(route):
+        request = route.request
+        seen.append(f"{request.method} {request.url} {request.headers} {request.post_data}")
+        if request.url.endswith("/api/session"):
+            route.fulfill(json=answer["session"])
+        elif answer["locks"]:
+            route.fulfill(status=401, json={"detail": "x"})
+        else:
+            route.fulfill(json={"proof": access.server_proof(forged, request.headers[access.NONCE_HEADER])})
+    page.route("**/api/**", impostor)
+    page.fill("#message", "SYNTHETIC unsent draft")
+    answer["locks"] = True
+    page.click("#send")
+    expect(page.locator("#locked")).to_be_visible()
+    answer["locks"] = False
+    for paste in (True, False):
+        for proof in ({}, {"proof": access.server_proof(forged, f"t:{forged}")}, {"proof": None}):
+            answer["session"] = {"token": "t", "proof_key": forged, **proof}
+            page.evaluate("document.querySelector('#locked-note').textContent=''")
+            if paste:
+                page.fill("#locked-link", old)
+                page.keyboard.press("Enter")
+            else:
+                page.goto(old)
+            expect(page.locator("#locked-note")).to_contain_text("Another program answered")
+            expect(page.locator("#locked")).to_be_visible()
+    assert not any("SYNTHETIC" in s or linked in s for s in seen)
+    page.unroute("**/api/**")
+    sent = []
+    page.on("request", lambda r: sent.append(f"{r.url} {r.headers} {r.post_data}"))
+    fresh = one_time_link(server)
+    page.goto(fresh)
+    expect(page.locator("#locked")).to_be_hidden()
+    page.wait_for_load_state("networkidle")
+    assert sent and not any(fresh.partition("&key=")[2] in s for s in sent) and "key=" not in page.url    # never sent
+    page.context.close()
+
+
+def test_an_incomplete_link_is_named_and_removed_from_the_address(browser, server):
+    page = raw_page(browser)
+    page.goto(one_time_link(server)[:-1])
+    expect(page.locator("#locked-note")).to_contain_text("not a complete Sovereign link")
+    assert "#" not in page.url
+    page.context.close()
+
+
+def test_unlocking_needs_no_browser_cryptography_and_the_hmac_is_pythons(browser, server):   # F-17
+    page = raw_page(browser)
+    page.add_init_script("Object.defineProperty(Crypto.prototype, 'subtle', {value: undefined})")
+    page.goto(one_time_link(server))
+    expect(page.locator("#provider")).to_have_value("kimi")
+    assert page.evaluate("crypto.subtle === undefined") and page.locator("#locked").count() == 0
+    say(page, "Harbor sync interval", "local")
+    expect(page.locator(".msg.local")).to_contain_text("Harbor syncs every 5 minutes.")
+    page.evaluate("showView('memory')")
+    page.locator("#text-file").set_input_files({"name": "note.md", "mimeType": "text/plain", "buffer": b"Synthetic attached text"})
+    expect(page.locator("#note")).to_have_value(re.compile(hashlib.sha256(b"Synthetic attached text").hexdigest()))
+    cases = [["k" * n, "é中" * (n % 3) + "x" * n] for n in range(200)] + [["Jefe", "what do ya want for nothing?"], ["ключ", "y" * 100_000]]
+    assert page.evaluate("cases => cases.map(([key, text]) => hmacSha256(key, text))", cases) == [
+        hmac.new(key.encode(), text.encode(), "sha256").hexdigest() for key, text in cases]
+    took = page.evaluate("() => {const t=performance.now();for(let i=0;i<200;i++)hmacSha256('k'.repeat(64),'n'.repeat(90));return (performance.now()-t)/200}")
+    print(f"one challenge: {took:.3f} ms")
+    assert took < 5 and page.errors == []
     page.context.close()

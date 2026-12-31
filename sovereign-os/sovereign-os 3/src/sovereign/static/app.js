@@ -1231,7 +1231,7 @@ async function loadTextAttachment(){
     if(!/\.(txt|md|markdown)$/i.test(file.name)||file.size>48000)throw new Error("Choose a UTF-8 .txt or .md file of at most 48 KB.");
     const bytes=await file.arrayBuffer(),text=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
     if(text.includes("\0"))throw new Error("NUL characters are not supported.");
-    const digest=await crypto.subtle.digest("SHA-256",bytes),hash=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,"0")).join("");
+    const hash=[...sha256(new Uint8Array(bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
     const content=`User-selected text source: ${file.name.slice(0,180)}\nSHA-256: ${hash}\n\n${text}`;
     if(content.length>10000)throw new Error("This source exceeds the 10,000-character record limit. Select a shorter excerpt; nothing was saved.");
     if($("note").value.length&&!confirm("Replace the unsaved source draft with this file preview?"))return;

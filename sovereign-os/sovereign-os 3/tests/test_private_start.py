@@ -211,10 +211,39 @@ def test_a_copy_killed_part_way_does_not_block_the_next_start(home, monkeypatch,
         os._exit(0)
     assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 9
     assert any(p.name.startswith(".copying-") for p in private_files.default_folder().iterdir())
-    vault = private_files.prepare_vault(copy_existing=moment == "backup")
+    vault = private_files.prepare_vault(copy_existing=moment == "backup", serve=True)
     assert [r["content"] for r in store.Vault(str(vault)).search(CANARY)] == [CANARY]
     assert os.listdir(vault.parent) == ["sovereign.db"] and vault.lstat().st_nlink == 1
     assert earlier.read_bytes() == before
+
+
+def test_a_second_start_does_not_touch_a_copy_in_progress(home, tmp_path, monkeypatch):   # F-18
+    old_vault(Path.cwd())
+    folder, go, reached = private_files.default_folder(), tmp_path / "go", tmp_path / "reached"
+    program = ("import os, pathlib, sys, time\nfrom sovereign import private_files as p\nlink = os.link\n"
+               "def slow(*a):\n    pathlib.Path(sys.argv[1]).touch()\n    while not os.path.exists(sys.argv[2]): time.sleep(.02)\n    link(*a)\n"
+               "os.link = slow\nprint(p.prepare_vault(copy_existing=True, serve=True))")
+    first = subprocess.Popen([sys.executable, "-c", program, str(reached), str(go)], env=environment(home), stdout=subprocess.PIPE, text=True)
+    try:
+        deadline = time.monotonic() + 20
+        while not reached.exists():
+            assert time.monotonic() < deadline and first.poll() is None
+            time.sleep(0.02)
+        [copying] = folder.glob(".copying-*")
+        for state in (None, tmp_path / "other-state"):      # another state folder does not get round it
+            env = {**environment(home), **({"SOVEREIGN_STATE_DIR": str(state)} if state else {})}
+            for choice in ("--start-fresh", "--copy-existing"):
+                second = subprocess.run(command(choice, "--no-browser", "--port", str(free_port())), env=env, capture_output=True, text=True, timeout=20)
+                assert second.returncode == 1 and "already running" in second.stderr, second.stderr
+        private_files.prepare_vault(start_fresh=True)       # what a direct create_app() does: it cleans up nothing
+        assert copying.exists()
+        (folder / "sovereign.db").unlink()
+        go.touch()
+        assert first.communicate(timeout=20)[0].strip() == str(folder / "sovereign.db")
+    finally:
+        first.kill()
+        first.wait()
+    assert [r["content"] for r in store.Vault(str(folder / "sovereign.db")).search(CANARY)] == [CANARY]
 
 
 # --- The real command ------------------------------------------------------------------------------------------------
@@ -256,7 +285,7 @@ def call(port, path, token=None, body=None):
         return error.code, None
 
 
-CODE = r"http://127\.0\.0\.1:\d+/#code=([\w.-]+)\s"
+CODE = r"http://127\.0\.0\.1:\d+/#code=([\w.-]+)&key=[0-9a-f]{64}\s"
 
 
 @pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])     # F-10: a closed terminal
@@ -372,7 +401,7 @@ def test_dev_launcher_real_app_works_with_the_token(home, tmp_path, monkeypatch,
         assert call(options.port, "/api/health")[0] == 401 and call(options.port, "/api/health", record["token"])[0] == 401
         launch.status(state)
         launch.open_interface(state)
-        assert call(options.port, "/api/session", body={"code": opened[0].partition("#code=")[2]})[0] == 200
+        assert call(options.port, "/api/session", body={"code": re.search(CODE, opened[0] + "\n").group(1)})[0] == 200
     finally:
         launch.stop(state)
     assert not (state / "process.json").exists() and not (state / launch.HEADER_FILE).exists()
