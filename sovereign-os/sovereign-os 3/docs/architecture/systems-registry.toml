@@ -168,7 +168,7 @@ upstream = "native; pypdfium2 (BSD-3-Clause/Apache-2.0, bundles PDFium) and Pill
 code = ["src/sovereign/web.py", "src/sovereign/attachments.py"]
 version_or_commit = "schema 7 (ADR-0025, PROPOSED; pypdfium2 5.16.1 and Pillow 12.3.0 in the runtime lock; needs macOS 13 or later)"
 license = "project; pypdfium2 BSD-3-Clause/Apache-2.0; Pillow MIT-CMU"
-boundary = "Search off by default, refused on local, Ollama, Kimi and OpenRouter routes, bound in the approval token. No query is checked before it is sent, so hostile content could steer private context into one. The parser process is not a sandbox (same user, network not blocked)."
+boundary = "Search available by default on the Claude and ChatGPT routes (the model decides), switched off per conversation or message, refused on local, Ollama, Kimi and OpenRouter routes, bound in the approval token. No query is checked before it is sent, so hostile content could steer private context into one. The parser process is not a sandbox (same user, network not blocked)."
 exit_test = "delete web.py, attachments.py, pypdfium2 and Pillow and drop the three tables; conversations, memory and providers are unaffected"
 documentation = "docs/adr/0025-web-search-and-files.md"
 

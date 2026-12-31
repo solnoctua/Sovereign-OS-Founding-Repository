@@ -243,3 +243,21 @@ def test_search_cannot_be_switched_during_a_review_and_turning_it_off_withdraws_
     expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone")
     assert "tools" in server["sent"][0] and "tools" not in server["sent"][1]
     expect(page.locator("#web-toggle")).to_have_attribute("aria-pressed", "true")
+
+
+def test_a_stopped_search_lists_its_queries_and_a_retry_honours_the_switch(page, server):
+    if page.size == "phone":
+        return
+    send(page, "Average lantern price?")
+    expect(page.locator(".msg.review")).to_contain_text("a search query could include details from any of these")
+    approve(page)
+    expect(page.locator(".activity-text")).to_have_text("Searching the web: average lantern price")
+    page.get_by_role("button", name="Stop generation").first.click()
+    expect(page.locator(".msg.interrupted .web-query")).to_have_text(["average lantern price"])
+    page.click("#web-toggle")
+    page.get_by_role("button", name="Retry with fresh approval").click()
+    expect(page.locator(".msg.review")).to_be_visible()
+    expect(page.locator(".msg.review .web-warning")).to_have_count(0)
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone")
+    assert "tools" in server["sent"][0] and "tools" not in server["sent"][1]

@@ -193,6 +193,8 @@ def _configuration(provider: str):
     config = PROVIDERS[provider]
     default = os.getenv(config["model"], "").strip()
     models = list(dict.fromkeys([s.strip() for s in os.getenv(config["models"], "").split(",") if s.strip()]))
+    if provider == "openrouter" and any(m.endswith(":online") for m in (default, *models)):
+        raise ValueError("OpenRouter models ending in :online search the web and are excluded.")
     if not default and not models:
         if provider == "chatgpt-subscription":      # the account's own list, read only when the route is on
             models = chatgpt.models() if os.getenv(config["api_key"]) == "1" else []
@@ -226,7 +228,7 @@ def resolve_profile(provider: str, model: str | None = None, stream: bool = Fals
     metadata=cached(provider).get("models",{}).get(selected) or (registry.model(provider,selected) if selected else None)
     configuration = json.dumps({"default": default, "models": models,"selected_metadata":metadata}, sort_keys=True, separators=(",", ":"))
     return {"version": VERSION, "provider": provider, "model": selected, "transport": config["transport"],
-            "endpoint": config["endpoint"], "stream": stream, "max_output_tokens": MAX_OUTPUT_TOKENS,
+            "endpoint": config["endpoint"], "stream": stream, "max_output_tokens": max(MAX_OUTPUT_TOKENS, websearch.OUTPUT_TOKENS) if web and not os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS") else MAX_OUTPUT_TOKENS,
             "max_output_chars": MAX_OUTPUT_CHARS, "timeout_seconds": websearch.TIMEOUT_SECONDS if web else TIMEOUT_SECONDS,
             "credential_sha256": credential_fingerprint(provider),
             "history": provider != "kimi" or selected is None,
@@ -361,7 +363,7 @@ def _openai_item(item: dict, trail) -> str | None:
         for query in queries:
             latest = trail.query(query) or latest
         if action.get("type") == "open_page":
-            trail.page(action.get("url"))
+            latest = trail.opened(action.get("url")) or latest
     for block in item.get("content") or []:
         for note in (block.get("annotations") or []) if isinstance(block, dict) else []:
             if isinstance(note, dict) and note.get("type") == "url_citation":
@@ -640,7 +642,7 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
     trail = websearch.Trail() if profile.get("web") else None
     try:
         async with asyncio.timeout(profile["timeout_seconds"]):
-            async with httpx.AsyncClient(timeout=httpx.Timeout(websearch.READ_TIMEOUT_SECONDS if trail else READ_TIMEOUT_SECONDS, connect=10.0), follow_redirects=False, trust_env=False) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout((websearch.READ_TIMEOUT_SECONDS if profile["stream"] else profile["timeout_seconds"]) if trail else READ_TIMEOUT_SECONDS, connect=10.0), follow_redirects=False, trust_env=False) as client:
                 async with client.stream("POST", profile["endpoint"], headers=headers, json=body) as response:
                     if response.status_code != 200:
                         raise await _refused(response)

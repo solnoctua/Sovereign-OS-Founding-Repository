@@ -23,7 +23,7 @@ internet, and imported content being data, never instructions.
    request. It fetches no page and contacts no search service, so no new network code, key or destination is added.
 2. **Four routes:** Claude API (`web_search_20250305`), OpenAI API (`web_search`), Claude subscription (the runtime's
    `WebSearch`) and ChatGPT plan (`web_search`). Every other route refuses it: Kimi and OpenRouter would need a tool
-   loop or a second destination, and a local model must not reach the internet through a search.
+   loop or a second destination (OpenRouter's `:online` models are refused for the same reason), and a local model must not reach the internet through a search.
 3. **Available by default, and the model decides.** On these routes every request offers the tool, and the model uses it
    when the message needs it, as ChatGPT and Claude do. The founder decided this on 2026-12-31: "it should
    automatically know to go on the web or not based on what i ask in the prompt". The Web button switches it off for a
@@ -36,14 +36,16 @@ internet, and imported content being data, never instructions.
    ceiling is 30 searches on the Claude subscription, 10 on the Claude API (where a longer search can be paused,
    which ends the reply here) and 60 calls on the OpenAI API, which counts opening a page. The ChatGPT plan route
    rejects that field, so only time and stream limits bound it there. On the Claude subscription each search is a
-   request to a helper that may run several. A reply that may search has 30 minutes instead of 10, and the request
-   carries today's date.
+   request to a helper that may run several, and spare turns leave room to answer after the last one. A reply that may
+   search has 30 minutes instead of 10 and, unless `SOVEREIGN_MAX_OUTPUT_TOKENS` is set, 32,000 output tokens instead of
+   16,000. The request carries today's date.
 5. **The model writes the queries**, and it can see the approved context while it does. It is told to keep private
    details out of them. That is an instruction, not a control. Search stays available when the request carries private
    memory: the founder accepted this on 2026-12-31 ("anything i search up is based on my request so thats fine") after
    being told that nothing enforces the instruction. `sensitive` items never enter a cloud request. The review says so,
    and names what a query could draw on, before the first send; each query is
-   shown while it runs and listed with the reply. On the Claude subscription that is the query given to the helper,
+   shown as it runs or finishes and listed with the reply, also when the reply is stopped or fails, like each page the
+   model opens by address. On the Claude subscription that is the query given to the helper,
    which can word its own searches differently; those are not reported to Sovereign.
    Turning search off also withdraws it from the conversation approval, and it cannot be switched during a review.
 6. **Links:** an address in a reply is a live link only if the provider returned it as a source for that turn. Every
