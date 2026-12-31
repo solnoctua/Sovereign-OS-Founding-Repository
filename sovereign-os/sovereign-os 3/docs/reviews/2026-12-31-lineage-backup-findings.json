@@ -1,0 +1,363 @@
+{
+  "reviewer": "Claude Opus 5.6, separate session from the builders, same model family",
+  "date": "2026-12-31",
+  "subject": "ADR-0007 lineage sensitivity and ADR-0020 backups with conversations, merged",
+  "base_commit": "ca0bcae",
+  "head_commit": "3cbcec3f9e03d8f0e76d5c0ae547da5ad9b10fe0",
+  "scope": "Third pass, at the head commit: only F-8 to F-11 and the code changed for them (restore merge and identity check, _remove_turns, link parsing), one run of the random model with fresh seeds, and restore timing. Earlier passes reviewed 120917e and c02c09c. context.py, store.py, recall.py, app.py correction/compile/ask/save/forget paths, app.js and model-selector.js history and Forget handling, encrypted_backup.sh, ADRs 0007 section 20, 0014, 0015 and 0020. Probe scripts named here are the reviewer's own, use synthetic data and are not in the repository. Not covered: real macOS (bash 3.2 by inspection only, hdiutil, Finder), browser tests, access.py/gate.py/private_files.py/launcher/subscription route, live providers, a real 384 MiB restore, several processes on one vault, the full test suite.",
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P1",
+      "title": "A Forget while a reply is being generated does not stop text derived from the forgotten item from being saved, and later sent to a cloud model",
+      "summary": "record_turn fences only the items and recalled exchanges the new reply was compiled with. The conversation's earlier exchanges, which the reply was also written from, are not fenced: their references are read at save time, after Forget has already deleted those turns, so nothing is inherited. The new turn is stored with no reference, survives the Forget, is never restricted, and is recalled into cloud requests. The same applies when a trusted restore's tombstones, or a deletion of the earlier exchange, land while the reply runs. The tab aborts its request on Forget, but a non-streaming /api/ask runs in a worker thread and saves anyway. The missing fence predates this change (base has it too), but ADR-0007 section 20 and record_turn's docstring claim the property.",
+      "evidence": [
+        "src/sovereign/store.py record_turn: the _item_gone and recalled checks cover only items and recalled; the kind == 'cloud' query reads surviving turns only",
+        "src/sovereign/app.py save_turn/ask: the history used by the bundle is not passed to record_turn",
+        "docs/adr/0007-lineage-sensitivity.md section 20, 'References are inherited when a turn is saved'",
+        "Second pass at c02c09c: Re-run: a Forget during a streamed or non-streamed reply gives stored false (forgotten), also after the client disconnects. Removing or regenerating the sent exchange gives history_changed; deleting the conversation, a trusted restore, or removing the quoted exchange gives forgotten."
+      ],
+      "reproduction": "Probe p2.py (non-stream and stream) and p6.py (real server, client disconnects, then Forget). Observed: Forget returns removed; saved.stored is true; the conversation then holds t2 with the forgotten codeword; a compile in another conversation puts it in outbound.messages with blocked = null.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "0b74825"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with regression tests.",
+          "commit": "0b74825"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-2",
+      "severity": "P1",
+      "title": "Exchanges saved before this change that quote a later turn of a restricted conversation are sent to cloud models, and restore preserves the gap instead of closing it",
+      "summary": "_restricted_from applies the position rule only inside one conversation and uses only stored references. Before this change, a turn that quoted exchange a2 inherited a2's own references, not those of a1 before it. So b1 (conversation B, quoting a2, where a1 used an item that is now effectively sensitive) counts as unrestricted although its stored `recall` item shows the dependency. It is recalled and is also accepted as history. ADR-0007 section 20 says position still restricts such turns while the first restricted exchange exists; across conversations that is false. _merge_conversations re-derives references only from the quoted turn itself, not from the cloud turns before it, which is weaker than record_turn's rule. After a Forget, restoring an older backup therefore brings b1 back with the forgotten text and sends it. ADR-0020 decision 2 and its limit 'restore matches it' describe the pre-merge behaviour.",
+      "evidence": [
+        "src/sovereign/store.py _restricted_from, recall_turns",
+        "src/sovereign/store.py _merge_conversations: `inherited = set().union(*(refs_of.get(q, ()) for q in turn['quoted']))`",
+        "contrast: record_turn's join on t.seq < q.seq",
+        "docs/adr/0007-lineage-sensitivity.md section 20 Residuals; docs/adr/0020-backups-with-conversations.md decision 2 and Limits",
+        "Second pass at c02c09c: Re-run with vaults written by ca0bcae and by ef23040: the quoting exchange is excluded as sensitive_cloud and blocks as history; a restore after Forget withholds it. About 126,000 comparisons with an independent ground truth over 1,200 random operation sequences found no restricted text marked cloud-eligible."
+      ],
+      "reproduction": "p5.py: vault written by base ca0bcae code (git archive in a separate folder), then opened by 120917e: 'mango rollout leak True', 'continue B: blocked None'. p3.py: the same leak after export and restore; 'Forget then restore: conv B: mango rollout with ZEBRAFISH, leak True'; control with turns saved by the current code inherits correctly.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "0b74825"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with regression tests.",
+          "commit": "0b74825"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-3",
+      "severity": "P2",
+      "title": "History that does not match a saved exchange is sent to the cloud even when the server can see it does not match",
+      "summary": "restricted_history fails open: any exchange not equal to a saved turn is treated as unrestricted. One added space in the message, or in a reply shorter than 1,000 characters, is enough. More practically, text of an exchange that Forget removed is no longer saved, so a second tab (or any client) that still holds it sends forgotten text to a cloud model, unblocked. The client names conversation_id, and the server could require that every history exchange is found there. A deliberate edit by the owner equals pasting text and is acceptable. Failing open for unmatched text in a saved conversation is not acceptable under the requirement that unverifiable lineage never leaves. app.js itself does not trip the match: its shortening keeps far more than 1,000 leading characters.",
+      "evidence": [
+        "src/sovereign/store.py restricted_history",
+        "src/sovereign/context.py compile_context: conversation_id is not passed to restricted_history",
+        "docs/adr/0007-lineage-sensitivity.md section 20 Residuals, first bullet",
+        "Second pass at c02c09c: Re-run: altered history, and history whose record was forgotten elsewhere, gives unsaved_history; /api/ask answers 403 with no provider call. The Compare view also names its conversation. A request that names no conversation still passes unmatched text; that is documented and accepted, since the interface does not do it for a saved conversation."
+      ],
+      "reproduction": "Probe p2.py. Observed: exact history gives restricted_history; 'altered reply+space' and 'altered message+space' give blocked None, leaks True; after DELETE of the record, the unaltered history gives blocked None, leaks True.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "0b74825"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with regression tests.",
+          "commit": "0b74825"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-4",
+      "severity": "P2",
+      "title": "A restored conversation is bound to whatever local record has the same id, so a sensitive exchange can become cloud-eligible",
+      "summary": "Ordinary import keeps a file's record ids. If a record with the backup's id already exists with other content, the trusted restore skips the backup's record, but _merge_conversations treats the reference as satisfied because only the id is checked. The turn's sensitivity is then taken from the unrelated local record. Claims do not have this problem because their links pin an evidence hash. It needs an id collision, in practice an untrusted file that names a known record id, imported before the restore.",
+      "evidence": [
+        "src/sovereign/store.py _merge_conversations: `live` is a set of ids",
+        "src/sovereign/store.py _can_introduce / _insert_records: existing id is skipped",
+        "src/sovereign/store.py import_untrusted keeps record ids",
+        "Second pass at c02c09c: Re-run: with a record planted under the exchange's own item id, the exchange is withheld. A planted predecessor of that item is not detected: see F-9."
+      ],
+      "reproduction": "Probe p3.py, part B. Observed: control restore of a sensitive record's exchange is excluded as sensitive_cloud; after first importing a harmless private record with that id, the same restore gives conversation_turns_restored 1 and the exchange is in outbound.messages.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "0b74825"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with regression tests.",
+          "commit": "0b74825"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-5",
+      "severity": "P2",
+      "title": "Inherited references grow with every quoted exchange, so backups reach the size limit in months, recall slows, and one Forget can erase most conversations without the preview saying so",
+      "summary": "ADR-0020's size table was made without ADR-0007's inheritance. Each cloud turn now stores the union of all references of its conversation and of every quoted exchange with its prefix, transitively. In a synthetic model (1,000 records; 25 topics; 4,000-character exchanges; 3 items and up to 3 same-topic recalls per turn; one turn in five also recalls another topic), 4,000 turns (100 days at the ADR's 'typical' 40 a day) hold 1.95 million reference rows. The backup is 216 MiB, against 19 MiB without references, and each compile spends about 4.5 s in recall_turns. The ADR expects 64 MiB after a year. Past 384 MiB only a backup without conversations is possible. In the same model at 2,000 turns, one Forget removes a median 23% and up to 80% of all saved exchanges (base code: 8% and 71%). The Forget preview counts only records and claims. The size depends on cross-topic recall: with none, references stay near 32 per turn.",
+      "evidence": [
+        "src/sovereign/store.py record_turn (inheritance), _turn_refs per recalled row, _export_conversations",
+        "docs/adr/0020-backups-with-conversations.md decision 7",
+        "src/sovereign/store.py _forget_plan: no conversation counts",
+        "Second pass at c02c09c: Re-run of the same model: 3 references per turn, 20.6 MiB at 4,000 turns and 61.3 MiB at 12,000; the compiler's recall read takes 0.2 s. The Forget preview now gives exact exchange counts and its token binds them. How far one Forget reaches is disclosed in ADR-0015 and left to the founder (D-3)."
+      ],
+      "reproduction": "Probe grow.py 4000 and grow2.py 2000 0.2 (or 0.0). Observed growth: 35, 138, 267, 487 references per turn at 200, 1,000, 2,000, 4,000 turns; exports 2.0, 19.1, 63.8, 216.3 MiB.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "0b74825"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with regression tests.",
+          "commit": "0b74825"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Copied references removed entirely; Forget follows links instead.",
+          "commit": "93bb8e0"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-6",
+      "severity": "P3",
+      "title": "encrypted_backup.sh's loopback check accepts a URL whose real host is elsewhere",
+      "summary": "The pattern http://127.0.0.1:[0-9]* also matches http://127.0.0.1:8765@other-host/, where 127.0.0.1:8765 is only user information. curl then sends the bearer header and, for restore, the whole decrypted backup to other-host over plain HTTP. --noproxy does not cover that host either. The URL comes from the operator, so this is a failed safety check, not a remote attack. The pattern predates this change; the new comment promises that content goes to this machine only.",
+      "evidence": [
+        "scripts/encrypted_backup.sh: `case \"$URL\" in http://127.0.0.1:[0-9]*|http://localhost:[0-9]*)`",
+        "base ca0bcae has the same pattern",
+        "Second pass at c02c09c: Re-run: user information, an embedded newline, a path and a dot replaced by another character are all refused; the plain loopback URL is accepted."
+      ],
+      "reproduction": "Restore with --url 'http://127.0.0.1:8765@127.0.0.2:18099' and a listener on 127.0.0.2 (stand-ins for hdiutil, stat and uname). Observed: the listener received the Authorization header and the 182-byte restore body; the script exited 0.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "0b74825"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with regression tests.",
+          "commit": "0b74825"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-7",
+      "severity": "P3",
+      "title": "A small well-formed backup can hold the write lock for a long time, and a large file can exhaust memory",
+      "summary": "_merge_conversations repeats full passes until nothing changes. A chain in which each turn quotes the next needs one pass per turn, inside BEGIN IMMEDIATE: quadratic. Separately, the limit for import and restore rose from 128 to 384 MiB, but JSON made of tiny values expands about 24 times when parsed. Import accepts untrusted files. Nothing is written wrongly in either case.",
+      "evidence": [
+        "src/sovereign/store.py _merge_conversations `while changed`",
+        "src/sovereign/store.py MAX_BACKUP_BYTES",
+        "Second pass at c02c09c: The merge is now linear (4,000-turn chain in 0.1 s). Memory use on a hostile file is unchanged and documented in ADR-0020; acceptable for a file the person chooses."
+      ],
+      "reproduction": "Probe p4.py: 500, 1,000, 2,000, 4,000 turns take 0.1, 0.5, 1.8, 7.2 s. mem.py: a 48 MiB body of empty objects grows memory by 1,156 MiB in json.loads alone; 384 MiB extrapolates to about 9 GiB (not run).",
+      "confidence": "confirmed",
+      "status": "deferred",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "0b74825"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "deferred_with_reason",
+          "note": "The merge is linear now. The memory limit for hostile files is documented in ADR-0020.",
+          "commit": "0b74825"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-8",
+      "severity": "P2",
+      "title": "After a restore that skips a conversation, a restored exchange loses the link to what it quoted, and a later Forget misses it",
+      "summary": "A backup holds conversation A (a2 uses record Y) and conversation B (b1 quotes a2). Here, A still exists but a2 was removed or regenerated, and B was deleted. The restore skips A because it exists, restores B, and stores b1's link to a2, which is not in the vault. The file held a2's references and links, but they are not handed on. b1 is restricted, so nothing goes to a cloud model. But a later Forget of Y previews 0 exchanges, reports success and leaves b1's text, which repeats Y. ADR-0015 decision 6 promises full reach. ADR-0007 section 20's list of kept exchanges, and ADR-0020's limit ('whose quoted exchange is in neither'), do not cover this case: the exchange is in the file.",
+      "evidence": [
+        "src/sovereign/store.py _merge_conversations: `conversations_skipped_existing` path",
+        "contrast: Vault._remove_turns hands references and links on when the same exchange is removed here",
+        "Third pass at 3cbcec3: Probe p7.py A and A2: after the restore, Forget's preview lists the restored exchange, and Forget removes it."
+      ],
+      "reproduction": "Probe p7.py, parts A and A2. Control: removing a2 alone, Forget's preview of Y lists b1. After deleting B and restoring the backup: b1 restricted True, preview lists nothing, and after Forget conversation B still holds the text. The random model with merges into non-empty vaults found the same class independently (1 survivor in 1,232 Forgets, no cloud leak).",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "19a1c68"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with regression tests.",
+          "commit": "19a1c68"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-9",
+      "severity": "P2",
+      "title": "A planted predecessor record still makes restored sensitive content cloud-eligible",
+      "summary": "F-4's fix compares the identity of the item an exchange uses, not of that item's predecessors. Record P is sensitive and its correction R is stored private (a downgrade made before ADR-0007). If an untrusted import has planted a harmless private record under P's id, the trusted restore skips P and inserts R, whose pointer now resolves to the planted record. R becomes effectively private and enters cloud plans, and so does an exchange that used R. This contradicts ADR-0020 decision 2 ('an imported file cannot plant an item that a restored exchange then takes for its own') in effect. It needs an import, before the restore, that names the exact record id. Comparing the predecessor's fingerprint with the backup's, and not restoring (or restricting) what follows a different one, would close it.",
+      "evidence": [
+        "src/sovereign/store.py _can_introduce: an existing predecessor only needs the id when allow_correction is true",
+        "src/sovereign/store.py _bound_elsewhere: compares the item itself only",
+        "Third pass at 3cbcec3: Probes p7.py B, p8.py and p9.py: with the predecessor planted one or two steps back, the records that follow it are skipped, the exchange is withheld and nothing reaches a cloud plan. An ordinary restore after a local correction still brings the exchange back."
+      ],
+      "reproduction": "Probes p7.py part B and p8.py. Control restore: R is excluded as sensitive_cloud with basis lineage, and its exchange is not sent. After importing a private record with P's id first: R is in the plan's included items as private, 0 turns are withheld, and the exchange's text is in outbound.messages.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "19a1c68"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with regression tests.",
+          "commit": "19a1c68"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-10",
+      "severity": "P2",
+      "title": "Deleting a long conversation can put an exchange that quoted it out of Forget's reach and restrict it for good",
+      "summary": "_remove_turns gives the quoting exchange every link of the deleted conversation. Past the 20,000-character bound, about 300 links, it replaces all of them with one missing name. Quoting is automatic, up to 6 per message, so a conversation of 60 messages is enough. The quoting exchange is then restricted permanently although everything behind it is private, and Forget of an item further back no longer finds it: the preview counts 0 for it and its text stays. ADR-0007 section 20 mentions the bound, but the same section says 'What was cloud-eligible stays so', and ADR-0015 decisions 6 and 7 and the Forget dialog promise full reach without this exception. When the links do not fit, storing the references of everything behind them would keep Forget complete, since references have no such bound.",
+      "evidence": [
+        "src/sovereign/store.py _remove_turns: `text if len(text) <= MAX_ITEMS else json.dumps(missing)`",
+        "docs/adr/0007-lineage-sensitivity.md section 20; docs/adr/0015-conversation-recall.md decisions 6 and 7",
+        "Third pass at 3cbcec3: Probe p7.py C: at N = 40, 60 and 100 the quoting exchange stays unrestricted and within Forget's reach."
+      ],
+      "reproduction": "Probe p7.py part C: a conversation of N exchanges, each quoting 6 others, one of which uses record Y; another exchange quotes its last one; delete the conversation. (restricted, reached by Forget) goes from (False, True) to (False, True) at N = 40, and to (True, False) at N = 60 and N = 100.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "19a1c68"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with regression tests.",
+          "commit": "19a1c68"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-11",
+      "severity": "P3",
+      "title": "One malformed stored link makes every recall and Forget fail instead of being restricted",
+      "summary": "_recall_links checks that an entry has an id, not that it is text. An id that is a list or an object raises TypeError in _Lineage, outside the handler. All recall, and Forget and claim deletion of any item with a saved exchange, then fail. Only a raw write can store this; the restore refuses it. It fails closed, but ADR-0007 section 20 says an exchange that cannot be read is restricted, and here Forget is unavailable.",
+      "evidence": [
+        "src/sovereign/store.py _recall_links and _Lineage.__init__ (`self.ids.issuperset(links)`)",
+        "Third pass at 3cbcec3: Probe p7.py D: all nine malformed values are restricted, counted by the preview and can be forgotten, with no exception."
+      ],
+      "reproduction": "Probe p7.py part D: items set by raw SQL to [{\"id\":[\"x\"],\"type\":\"recall\"}] or [{\"id\":{},\"type\":\"recall\"}] give TypeError from recall_turns, forget_preview and delete. Seven other malformed values are restricted and can be forgotten.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "19a1c68"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with regression tests.",
+          "commit": "19a1c68"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-12",
+      "severity": "P3",
+      "title": "Restoring over many removed, heavily quoted exchanges can multiply stored references and take seconds",
+      "summary": "When a restored exchange quotes one that is in the file but not here, the F-8 fix stores the references of everything behind that link, for each such exchange. Links reach far in a densely quoted history, so rows grow with restored exchanges times items behind them. The restore holds the vault's write lock meanwhile. Results stay correct. Ordinary restores are not affected, and the case needs many exchanges removed one by one before an older backup is restored. Not a blocker; reasonable to defer with a note in ADR-0020's limits.",
+      "evidence": [
+        "src/sovereign/store.py _merge_conversations: `behind`",
+        "Synthetic vault: 4,000 exchanges, 1,000 records, 3 records and up to 3 random quotes each, 19.8 MiB backup"
+      ],
+      "reproduction": "Probe tm2.py, public operations only: remove 100 exchanges and delete 400 conversations, then restore: 0.73 s, references 9,667 to 92,011, next backup 23.4 MiB. Probe tm.py, state forced by SQL with 1,600 exchanges removed: 14.2 s, 1,609,157 references, next backup 92 MiB. Baseline: into an empty vault 0.3 s, over the same content 0.16 s, identity check alone 0.01 s.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "deferred_with_reason",
+          "note": "Results stay correct and ordinary use is far from the limit. Documented in ADR-0020, Limits.",
+          "commit": "this commit"
+        }
+      ],
+      "independent_disposition": "pending"
+    }
+  ]
+}

@@ -41,7 +41,7 @@ python3.12 scripts/sovereign-dev.py start
 python3.12 scripts/sovereign-dev.py status
 ```
 
-Open **http://127.0.0.1:8765/**. Dedicated development state stays outside Git. Enter credentials only through the launcher's hidden local prompt; keys remain in the backend environment and must be re-entered after restart. Never paste them into a chat, browser field, file or shell command.
+Open the one-time link that `start` prints; `open` makes a new one after a reload. Or run `python -m sovereign`. Dedicated development state stays outside Git. Enter credentials only through the launcher's hidden local prompt; keys remain in the backend environment and must be re-entered after restart. Never paste them into a chat, browser field, file or shell command.
 
 For a separate development environment, install `.[dev]`, then run from this folder:
 

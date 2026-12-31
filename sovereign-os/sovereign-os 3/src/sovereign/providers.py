@@ -68,7 +68,8 @@ LOCAL_READ_TIMEOUT_SECONDS = 600   # loading the weights and reading a long prom
 MAX_LOCAL_STREAM_BYTES = 32 * 1024 * 1024
 MAX_LOCAL_EVENTS = 100_000         # one line per token, reasoning included; the byte bound applies as well
 LOCAL_REFRESH_SECONDS = 15
-RUNTIME_CREDENTIALS = tuple(subscription.BLANKED)     # what the Claude runtime would read besides its own flag
+RUNTIME_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK",
+                       "OPENAI_API_KEY", "KIMI_API_KEY", "OPENROUTER_API_KEY")   # what the Claude runtime could read or bill
 SUBSCRIPTIONS = frozenset({"claude-subscription", "chatgpt-subscription"})
 FLAG_ENABLED = frozenset({"ollama"}) | SUBSCRIPTIONS              # enabled with "1"; there is no API key to hold
 CATALOG_URLS={"openai":"https://api.openai.com/v1/models", "anthropic":"https://api.anthropic.com/v1/models", "kimi":"https://api.moonshot.ai/v1/models", "openrouter":"https://openrouter.ai/api/v1/models", "ollama":OLLAMA+"/api/tags"}
@@ -331,9 +332,8 @@ def available() -> list[dict]:
         has_key = (os.getenv(config["api_key"]) == "1") if provider in FLAG_ENABLED else bool(os.getenv(config["api_key"]))
         if provider == "claude-subscription" and has_key and not subscription.available():
             error = "The Claude Agent SDK is not installed (pip install 'sovereign-os[subscriptions]')."
-        if provider == "claude-subscription" and has_key and not error and subscription.rerouted():
-            error = ("This shell redirects Claude away from your subscription (" + ", ".join(subscription.rerouted()[:4])
-                     + "). Unset it and restart to use this route.")
+        elif provider == "claude-subscription" and has_key:
+            error = error or subscription.redirected()
         if provider == "chatgpt-subscription" and has_key and not error and not chatgpt.identity():
             error = "Not signed in with ChatGPT. Run: python -m sovereign.chatgpt login"
         if provider == "ollama" and local.active() and cached(provider).get("cloud_disabled") is False:

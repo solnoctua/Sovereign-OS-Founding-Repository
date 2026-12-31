@@ -22,3 +22,11 @@ def test_theme_is_validated_kept_owner_only_and_published(tmp_path):
     assert denied.status_code == 403 and json.loads(stored.read_text()) == {"theme": "dark"}
     stored.write_text("not json")                                                # a damaged file falls back safely
     assert client.get("/api/status").json()["preferences"] == {"theme": "system"}
+
+
+def test_two_saves_at_once_both_succeed(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    client = TestClient(create_app(str(tmp_path / "vault.db")))
+    with ThreadPoolExecutor(8) as pool:
+        saved = list(pool.map(lambda theme: client.put("/api/preferences", json={"theme": theme}).status_code, ["dark", "light"] * 40))
+    assert set(saved) == {200} and [p.name for p in tmp_path.iterdir() if "preferences" in p.name or "writing" in p.name] == ["ui-preferences.json"]

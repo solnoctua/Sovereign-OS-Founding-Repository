@@ -381,7 +381,7 @@ def test_long_message_retrieval_reads_its_first_and_last_1000_characters(client)
     assert record["id"] in included(late)
     early = compile_(client, "zanzibar lighthouse? " + filler)
     assert record["id"] in included(early)
-    assert late["policy_version"] == context.POLICY_VERSION == "sovereign.context.v0"   # v1 is reserved for D15
+    assert late["policy_version"] == context.POLICY_VERSION == "sovereign.context.v1"   # ADR-0007
     # A word cut by either edge is dropped, never shortened into another term.
     word = "lighthousezanzibar"
     head_cut = "ordinary " * 110 + word + " ordinary" * 300           # the head edge falls inside `word`

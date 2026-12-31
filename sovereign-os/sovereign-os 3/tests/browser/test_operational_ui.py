@@ -189,7 +189,7 @@ def test_text_attachment_is_preview_only_and_export_is_explicit(page, server):
     page.set_input_files("#text-file", {"name": "synthetic.md", "mimeType": "text/markdown", "buffer": b"Synthetic note: a square has four sides."})
     expect(page.locator("#note")).to_have_value(__import__('re').compile("SHA-256"))
     assert "synthetic.md" in page.input_value("#note")
-    assert len(page.request.get(server["url"]+"/api/memories").json()["records"]) == 3
+    assert len(page.request.get(server["url"]+"/api/memories", headers={"Authorization": "Bearer "+server["app"].state.access.secret}).json()["records"]) == 3
     assert server["calls"] == []
     page.get_by_role("button", name="Conversations", exact=True).click()
     say(page, "Synthetic export example", "local")

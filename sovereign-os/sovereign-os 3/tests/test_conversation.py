@@ -20,27 +20,31 @@ Q = "How long does the Lantern battery last?"
 FACTS = {
     "pinned": [{"id": "rec-pinned", "kind": "record"}],
     "records": [
-        {"id": "rec-pinned", "content": "Lantern stores readings in SQLite on the device.", "sensitivity": "private",
+        {"id": "rec-pinned", "content": "Lantern stores readings in SQLite on the device.", "effective_sensitivity": "private",
+         "sensitivity_basis": None,
          "status": "active", "created_at": "2026-09-01T10:00:00+00:00", "score": 1, "matched_terms": ("lantern",),
          "pinned": True},
-        {"id": "rec-b", "content": "Lantern battery lasts about 14 days in the field test.", "sensitivity": "private",
+        {"id": "rec-b", "content": "Lantern battery lasts about 14 days in the field test.", "effective_sensitivity": "private",
+         "sensitivity_basis": None,
          "status": "active", "created_at": "2026-09-02T10:00:00+00:00", "score": 2,
          "matched_terms": ("battery", "lantern"), "pinned": False},
-        {"id": "rec-secret", "content": "Lantern sensitive note.", "sensitivity": "sensitive",
+        {"id": "rec-secret", "content": "Lantern sensitive note.", "effective_sensitivity": "sensitive",
+         "sensitivity_basis": "own",
          "status": "active", "created_at": "2026-09-03T10:00:00+00:00", "score": 1, "matched_terms": ("lantern",),
          "pinned": False},
-        {"id": "rec-old", "content": "Lantern battery lasts 10 days (old).", "sensitivity": "private",
+        {"id": "rec-old", "content": "Lantern battery lasts 10 days (old).", "effective_sensitivity": "private",
+         "sensitivity_basis": None,
          "status": "superseded", "created_at": "2026-08-01T10:00:00+00:00", "score": 2,
          "matched_terms": ("battery", "lantern"), "pinned": False},
     ],
     "claims": [
         {"id": "claim-ok", "text": "Lantern battery lasts about two weeks.", "origin": "human", "status": "approved",
          "created_at": "2026-09-04T10:00:00+00:00", "support": "supported", "integrity": "committed",
-         "source_ids": ["rec-b"], "sources": [{"id": "rec-b", "state": "active", "sensitivity": "private"}],
+         "source_ids": ["rec-b"], "effective_sensitivity": "private", "sensitivity_basis": None,
          "score": 2, "matched_terms": ("battery", "lantern")},
         {"id": "claim-proposed", "text": "Lantern battery is the main risk.", "origin": "model", "status": "proposed",
          "created_at": "2026-09-05T10:00:00+00:00", "support": "supported", "integrity": "committed",
-         "source_ids": ["rec-b"], "sources": [{"id": "rec-b", "state": "active", "sensitivity": "private"}],
+         "source_ids": ["rec-b"], "effective_sensitivity": "private", "sensitivity_basis": None,
          "score": 2, "matched_terms": ("battery", "lantern")},
     ],
     "retrieval_state": {"records_matched": 4, "claims_matched": 2, "claims_linked": 0, "fingerprint": "f" * 64},
@@ -63,6 +67,13 @@ GOLDEN = {
 }
 
 
+def as_v0(plan: dict, token: str) -> dict:
+    """A v1 plan or receipt with ADR-0007's own additions taken back: the version, the token and the basis field. What
+    is left must be ADR-0004's output, byte for byte, for a vault without lineage."""
+    items = {k: [{f: v for f, v in i.items() if f != "sensitivity_basis"} for i in plan[k]] for k in ("included", "excluded")}
+    return {**plan, **items, "policy_version": "sovereign.context.v0", "context_token": token}
+
+
 def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
@@ -80,19 +91,16 @@ def bundle(provider="kimi", conversation=None, question=Q, facts=FACTS):
 @pytest.mark.parametrize("provider", ["local", "kimi", "openai"])
 def test_single_question_preserves_adr_0004_when_identity_prefix_is_removed(provider, monkeypatch):
     current = build_bundle(Q, provider, ["rec-pinned"], FACTS, context.POLICY)
-    if provider == "local":
-        assert current.context_token == GOLDEN[provider]["token"]
-    else:
-        assert current.context_token != GOLDEN[provider]["token"]
+    assert current.context_token != GOLDEN[provider]["token"]     # v1: no v0 token authorizes a v1 plan
+    if provider != "local":
         assert current.messages[0]["content"] == context.identity.prompt() + context.SYSTEM_PROMPT
-    # Retain the original historical hashes, proving the deliberate prompt addition is
-    # the only difference rather than silently replacing the old expected evidence.
+    # Retain the original historical hashes, proving the deliberate prompt addition and ADR-0007's fields
+    # are the only differences rather than silently replacing the old expected evidence.
     monkeypatch.setattr(context.identity, "prompt", lambda: "")
     b = build_bundle(Q, provider, ["rec-pinned"], FACTS, context.POLICY)
-    assert b.context_token == GOLDEN[provider]["token"]
     assert (digest(b.messages) if b.messages else None) == GOLDEN[provider]["messages"]
-    assert digest(b.describe()) == GOLDEN[provider]["describe"]
-    assert digest(b.receipt(transmitted=False).describe()) == GOLDEN[provider]["receipt"]
+    assert digest(as_v0(b.describe(), GOLDEN[provider]["token"])) == GOLDEN[provider]["describe"]
+    assert digest(as_v0(b.receipt(transmitted=False).describe(), GOLDEN[provider]["token"])) == GOLDEN[provider]["receipt"]
     assert b.conversation is None and "conversation" not in b.describe()
 
 
@@ -104,7 +112,7 @@ def test_an_absent_conversation_is_the_single_question_request():
 
 
 def test_policy_versions_are_separate():
-    assert context.POLICY.version == "sovereign.context.v0"          # vault-item policy unchanged (D15 owns v1)
+    assert context.POLICY.version == "sovereign.context.v1"          # ADR-0007; conversations did not change it
     assert CONVERSATION.version == "sovereign.conversation.v0"
     assert 2 * CONVERSATION.max_message_chars <= CONVERSATION.max_history_chars   # an unquoted latest exchange fits
     assert CONVERSATION.max_history_messages <= CONVERSATION.max_request_messages

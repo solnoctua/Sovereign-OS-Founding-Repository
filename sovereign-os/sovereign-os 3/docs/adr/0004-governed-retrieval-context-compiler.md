@@ -85,6 +85,8 @@ Constitutional constraints:
 
 ### Sensitivity inheritance
 
+> Amended by [Amendment A2](#amendment-a2--lineage-sensitivity-policy-v1-proposed) (ADR-0007, PROPOSED): the cloud boundary uses *effective* sensitivity. The rules below describe v0.
+
 - **Claims.** A claim's sensitivity is the **most restrictive among its current evidence**. It is computed from storage at compile time, never taken from client input.
   - It is `private` only if every source is present, verified and `private`.
   - Any `sensitive`, missing or unverified source makes it `sensitive`.
@@ -106,13 +108,13 @@ Constitutional constraints:
 ### ContextBundle contract (`POST /api/context/compile`, also returned by `/api/ask` as `context`)
 
 ```text
-policy_version                      "sovereign.context.v0"
+policy_version                      "sovereign.context.v1" (A2; "sovereign.context.v0" before)
 question
 target                              {provider, boundary: local | cloud}
 retrieval                           {terms, pinned, records_matched, claims_matched, claims_citing_candidates, limit_per_kind,
                                      fingerprint (opaque, local only)}
 included[]                          {id, label: M# | E#, type: source | claim, role: approved_memory | evidence, reason, rank,
-                                     content, created_at, status, sensitivity,
+                                     content, created_at, status, sensitivity (effective, A2), sensitivity_basis (A2),
                                      relevance {score, matched_terms, pinned, via: pinned | lexical | provenance},
                                      claims also: support, origin, source_ids}
 excluded[]                          {same descriptive fields, reason, reasons[], duplicate_of?}
@@ -329,3 +331,21 @@ The Forget preview's lesson (ADR-0003) applied to disclosure: **the human approv
 - **Tests:** `test_long_message_retrieval_reads_only_its_first_2000_characters` (tests/test_context_compiler.py),
   the API bound tests, and the browser test for long pasted input.
 - **Rollback:** revert the two policy fields and the version. No storage change is involved.
+
+## Amendment A2 — lineage sensitivity, policy v1 (PROPOSED)
+
+- **Status:** implemented on a branch with [ADR-0007](0007-lineage-sensitivity.md) revision 2; PROPOSED pending
+  independent Tier 2 review and founder ratification. ADR-0007 is normative; this lists what it changes here.
+- **Sensitivity inheritance.** The boundary uses one derived value, *effective sensitivity*. An item is `private` only if
+  its own label (record) or evidence (claim) is private **and** every item it corrects or supersedes is found and private.
+  A claim's evidence counts by each record's effective sensitivity, and only when its evidence set is `committed`. A
+  record's stored label is still immutable; it no longer decides disclosure alone.
+- **Disclosure.** `sensitive_cloud` and the refusal of a pinned record use the effective value. The refusal text is fixed.
+- **Contract.** `sensitivity` is the effective value in `included[]`, `excluded[]` and `outbound.items[]`.
+  `sensitivity_basis` (`own`, `evidence`, `active_with_correction`, `lineage`, `lineage_unresolved` or null) is local only.
+- **Exact-plan approval.** The fingerprint adds each record's and claim's effective sensitivity and basis, each source's
+  effective sensitivity, and each claim's evidence-set integrity. The token adds the basis of included items and the
+  sensitivity and basis of excluded ones. The evidence hash alone is no longer a record's complete disclosure state.
+- **Version.** `sovereign.context.v1`, with `max_lineage_depth = 1000`. Every pending approval is refused once. For a vault
+  without lineage the messages are unchanged, byte for byte (`tests/test_conversation.py`, against the v0 digests).
+- **Unchanged:** authority, support, relevance, ranking, budget, local use and the reason codes.

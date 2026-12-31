@@ -5,6 +5,8 @@ not signed in on a test machine, and checks what it reports about itself before 
 """
 import asyncio
 import json
+import os
+import sys
 
 from fastapi.testclient import TestClient
 import pytest
@@ -19,12 +21,15 @@ MESSAGES = [{"role": "system", "content": "SYSTEM-FROM-COMPILER"}, {"role": "use
 
 
 @pytest.fixture
-def enabled(monkeypatch):
+def enabled(monkeypatch, tmp_path):
     monkeypatch.setenv("SOVEREIGN_CLAUDE_SUBSCRIPTION", "1")
+    monkeypatch.setenv("HOME", str(tmp_path))                               # never this machine's own Claude files
+    monkeypatch.setattr(subscription, "MANAGED", (tmp_path / "managed",))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api-key-that-must-never-be-used")
     for name in ("CLAUDE_SUBSCRIPTION_MODEL", "CLAUDE_SUBSCRIPTION_MODELS"):
         monkeypatch.delenv(name, raising=False)
-    for name in subscription.rerouted():                # a developer's own shell must not decide these tests
+    for name in [n for n in os.environ if n.startswith(subscription.ROUTING)]:   # a developer's own shell must not decide
         monkeypatch.delenv(name)
 
 
@@ -80,7 +85,7 @@ def test_the_runtime_is_reduced_to_a_text_model_and_no_api_key_reaches_it(monkey
     assert options.tools == [] and options.mcp_servers == {} and options.strict_mcp_config is True
     assert options.setting_sources == [] and options.max_turns == 1
     assert "no-session-persistence" in options.extra_args
-    assert options.env["ANTHROPIC_API_KEY"] == "" and options.env["OPENAI_API_KEY"] == ""    # never an API account
+    assert options.env["ANTHROPIC_API_KEY"] == ""                          # never an API account
     assert options.env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
     # What is sent is exactly the previewed body: earlier turns as a transcript, then the latest message.
     body = providers.payload(profile, MESSAGES)
@@ -165,8 +170,61 @@ def test_effort_levels_and_models_are_offered_and_the_chosen_effort_reaches_the_
         providers.resolve_profile("claude-subscription", "opus", True, {"reasoning_effort": "extreme"}, False)
 
 
+ELSEWHERE = {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9", "ANTHROPIC_AUTH_TOKEN": "t", "CLAUDE_CODE_USE_BEDROCK": "1",
+             "CLAUDE_CODE_USE_VERTEX": "1", "ANTHROPIC_BEDROCK_BASE_URL": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
+             "https_proxy": "http://127.0.0.1:9", "ALL_PROXY": "http://127.0.0.1:9", "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+             "OTEL_LOG_USER_PROMPTS": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9", "NODE_OPTIONS": "--require /x",
+             "NODE_EXTRA_CA_CERTS": "/x", "A_VARIABLE_NOBODY_LISTED": "1", "OPENAI_API_KEY": "synthetic"}
+
+
+def test_only_the_allowlisted_environment_reaches_the_program(monkeypatch, enabled, tmp_path):
+    """F-1. The SDK's real transport starts a stand-in program that writes down what it was given."""
+    from claude_agent_sdk._internal.transport import subprocess_cli
+    seen, program = tmp_path / "seen.json", tmp_path / "program"
+    program.write_text(f"#!{sys.executable}\nimport json, os, sys\n"
+                       f"if '-v' in sys.argv: print('9.9.9 (Claude Code)'); sys.exit()\n"
+                       f"json.dump(dict(os.environ), open({str(seen)!r}, 'w'))\n"
+                       "asked = json.loads(sys.stdin.readline())['request_id']\n"
+                       "print(json.dumps({'type': 'control_response', 'response': {'subtype': 'success', 'request_id': asked,"
+                       " 'response': {}}}), flush=True)\nsys.exit(1)\n")
+    program.chmod(0o700)
+    monkeypatch.setattr(subprocess_cli.SubprocessCLITransport, "_find_cli", lambda self: str(program))
+    for name, value in ELSEWHERE.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(subscription, "ROUTING", ())       # the refusal comes first; this is what holds without it
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-sign-in")
+    with pytest.raises(providers.ProviderError):
+        run()
+    given = {name: value for name, value in json.loads(seen.read_text()).items() if value}
+    assert not set(given) & set(ELSEWHERE)
+    assert given["HOME"] == str(tmp_path) and given["CLAUDE_CODE_OAUTH_TOKEN"] == "synthetic-sign-in" and given["PATH"]
+    ours = {n for n in given if n not in subscription.KEPT}
+    assert all(n.startswith(("CLAUDE_", "LC_")) or n == "PWD" for n in ours), ours      # what the SDK itself adds
+
+
+@pytest.mark.parametrize("name,text", [(".claude.json", None), (".claude/.config.json", None), (".claude.json", "{damaged"),
+                                       ("managed/managed-settings.json", "{}"), ("own/.claude.json", None)])
+def test_the_runtimes_own_files_cannot_redirect_a_request(monkeypatch, enabled, tmp_path, name, text):
+    """F-1. The real program applies an `env` block in these files although no settings source is loaded."""
+    calls = []
+    monkeypatch.setattr(sdk, "query", lambda **k: calls.append(k))
+    if name.startswith("own/"):
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "own"))
+    ready = lambda: next(p for p in providers.available() if p["id"] == "claude-subscription")   # noqa: E731
+    path = tmp_path / name
+    path.parent.mkdir(exist_ok=True)
+    if not name.startswith("managed"):
+        path.write_text(json.dumps({"numStartups": 3, "env": {}}))
+        assert ready()["ready"]                             # an ordinary file does not switch the route off
+    path.write_text(text or json.dumps({"env": {"ANTHROPIC_BASE_URL": "http://synthetic-canary.invalid"}}))
+    assert not ready()["ready"] and "canary" not in ready()["error"]
+    with pytest.raises(providers.ProviderError) as refused:
+        run()
+    assert refused.value.code == "configuration" and calls == []
+
+
 @pytest.mark.parametrize("name", ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_BASE_URL",
-                                  "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_CUSTOM_HEADERS"])
+                                  "ANTHROPIC_CUSTOM_HEADERS"])
 def test_an_inherited_setting_that_redirects_the_runtime_refuses_the_route_before_anything_starts(monkeypatch, enabled, name):
     seen = {}
     scripted(monkeypatch, [init(), text("Hello."), result()], seen)
@@ -182,8 +240,14 @@ def test_an_inherited_setting_that_redirects_the_runtime_refuses_the_route_befor
     assert refused.value.code in {"configuration", "configuration_changed"} and seen == {}      # the runtime never started
 
 
-def test_routing_settings_are_also_blanked_for_the_runtime(monkeypatch, enabled):
+def test_a_model_setting_used_by_the_api_route_does_not_refuse_the_subscription_route(monkeypatch, enabled):
+    # ANTHROPIC_MODEL configures Sovereign's own API route. It must not switch this route off; it is blanked for the
+    # runtime instead, which is given its model by name.
+    monkeypatch.setenv("ANTHROPIC_MODEL", "claude-api-model")
+    monkeypatch.setenv("ANTHROPIC_DEFAULT_OPUS_MODEL", "something-else")
+    assert next(p for p in providers.available() if p["id"] == "claude-subscription")["ready"]
     seen = {}
     scripted(monkeypatch, [init(), text("Hello."), result()], seen)
-    run()
-    assert all(seen["options"].env[name] == "" for name in subscription.ROUTING)
+    profile, events = run()
+    assert events[-1]["type"] == "done" and seen["options"].model == profile["model"]
+    assert seen["options"].env["ANTHROPIC_MODEL"] == "" and seen["options"].env["ANTHROPIC_DEFAULT_OPUS_MODEL"] == ""

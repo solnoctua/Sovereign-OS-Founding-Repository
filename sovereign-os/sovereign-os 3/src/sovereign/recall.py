@@ -132,7 +132,7 @@ def select(question_terms: Iterable[str], turns: list[dict], terms_of: Callable[
         turn = match["turn"]
         about = {"turn_id": turn["id"], "conversation_id": turn["conversation_id"], "title": turn["title"],
                  "created_at": turn["created_at"], "provider": turn["provider"], "model": turn["model"],
-                 "score": match["score"], "matched_terms": list(match["terms"]), "refs": list(turn["refs"])}
+                 "score": match["score"], "matched_terms": list(match["terms"])}
         if boundary == "cloud" and turn["restricted"]:
             excluded.append({**about, "reason": "sensitive_cloud"})
             continue

@@ -580,18 +580,39 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 .context-item.recalled .recalled-title{display:block;margin:4px 0 2px;font-weight:600}
 .context-item.recalled p{margin:4px 0 0;white-space:pre-wrap;line-height:1.5}
 .context-item.recalled .recalled-asked{color:var(--text-secondary)}
-/* Model usage board: the vendor's own statement and Sovereign's own count are separate lines, never one number. */
-.usage{margin:var(--space-3) 0 0;padding:var(--space-2) 0 0;border-top:1px solid var(--border-default)}
-.usage summary{cursor:pointer;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary)}
-.usage-body{display:grid;gap:10px;margin-top:8px;max-height:38vh;overflow:auto}
-.usage-account{display:grid;gap:3px}
-.usage-account strong{font-size:12px;color:var(--text-primary);font-weight:600}
-.usage-account span{font-size:11.5px;line-height:1.4;color:var(--text-secondary)}
-.usage-account .usage-vendor{color:var(--text-primary)}
-.usage-account .usage-limit{color:var(--status-warning,#b7791f)}
-.usage-meter{height:4px;border-radius:2px;background:var(--border-default);overflow:hidden}
-.usage-meter i{display:block;height:100%;background:var(--text-secondary)}
+/* Usage view. Operational surface like Builder: borders, tabular figures. A bar only where the provider reported
+   a share; Sovereign's own counts are text and tables. */
+.usage-view{height:100vh;overflow:auto;background:var(--surface-canvas)}
+.usage-intro{margin-bottom:var(--space-5)}
+.usage-intro h1{font-family:var(--font-editorial);font-weight:400;font-size:clamp(30px,3.4vw,44px);letter-spacing:-.015em;margin:12px 0 10px}
+.usage-title{font-size:var(--text-md);margin:var(--space-6) 0 var(--space-3)}
+.usage-head{display:flex;justify-content:space-between;align-items:flex-end;gap:var(--space-3);flex-wrap:wrap}
+.usage-head .usage-title{margin-bottom:var(--space-3)}
+.usage-span{display:inline-flex;border:1px solid var(--border-default);border-radius:var(--radius-md);overflow:hidden;margin-bottom:var(--space-3)}
+.usage-span button{font:inherit;font-size:12px;padding:5px 12px;border:0;background:none;color:var(--text-secondary);cursor:pointer}
+.usage-span button+button{border-left:1px solid var(--border-default)}
+.usage-span button.on{background:var(--surface-panel);color:var(--text-primary);font-weight:600}
+.usage-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:var(--space-4)}
+.usage-account{display:grid;gap:10px;align-content:start;padding:var(--space-4);border:1px solid var(--border-default);border-radius:var(--radius-md);background:var(--surface-panel)}
+.usage-account strong{font-size:14px;color:var(--text-primary);font-weight:600}
+.usage-row{display:grid;gap:5px}
+.usage-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.usage-label{font-size:13px;color:var(--text-primary)}
+.usage-value{font-size:12.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.usage-meter{height:8px;border-radius:4px;background:var(--border-default);overflow:hidden}
+.usage-meter i{display:block;height:100%;border-radius:4px;background:var(--accent-primary)}
 .usage-meter.high i{background:var(--status-warning,#b7791f)}
-.usage-account a{font-size:11.5px;color:var(--text-primary)}
-.usage-note{font-size:11px;line-height:1.4;color:var(--text-secondary);margin:0}
+.usage-meter.unknown{background:repeating-linear-gradient(90deg,var(--border-default) 0 6px,transparent 6px 10px)}
+.usage-detail,.usage-limit{font-size:12px;line-height:1.4;color:var(--text-secondary)}
+.usage-limit{color:var(--status-warning,#b7791f)}
+.usage-account a{font-size:12.5px;color:var(--text-primary)}
+.usage-view .table-wrap{overflow-x:auto;border:1px solid var(--border-default);border-radius:var(--radius-md)}
+.usage-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.usage-table th{text-align:left;font:500 11px var(--font-mono);letter-spacing:.04em;text-transform:uppercase;color:var(--text-secondary);background:var(--surface-panel)}
+.usage-table th,.usage-table td{padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--border-default);vertical-align:top}
+.usage-table tr:last-child td{border-bottom:0}
+.usage-table .num{text-align:right}
+.usage-open{font:inherit;color:var(--text-primary);background:none;border:0;padding:0;text-align:left;text-decoration:underline;text-decoration-color:var(--border-default);cursor:pointer}
+.usage-note{font-size:12px;line-height:1.5;color:var(--text-secondary);margin:var(--space-3) 0 0;max-width:var(--reading-width)}
+.usage-refresh{font:inherit;color:var(--text-primary);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
 .local-only{padding:2px 9px;border:1px solid var(--border-default);border-radius:999px;font-size:12px;white-space:nowrap}

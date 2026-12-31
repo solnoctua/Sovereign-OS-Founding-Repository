@@ -25,7 +25,7 @@ def test_examples_use_one_workspace_without_egress(page,server,name,component):
     page.locator('#appearance').click()          # the button names the theme it switches to
     theme=page.locator('html').get_attribute('data-theme')
     expect(page.locator('#appearance')).to_have_text('Blue Hour appearance' if theme=='light' else 'Daylight appearance')
-    assert page.evaluate("""fetch('/api/preferences', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({theme: 'system'})}).then(r => r.status)""")==200   # the choice is remembered by the server; restore the default
+    assert page.evaluate("""SovereignAccess.fetch('/api/preferences', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({theme: 'system'})}).then(r => r.status)""")==200   # the choice is remembered by the server; restore the default
     if os.getenv('SOVEREIGN_UI_SCREENSHOTS'):
         out=Path(os.environ['SOVEREIGN_UI_SCREENSHOTS']);out.mkdir(parents=True,exist_ok=True)
         page.locator('.visual-surface').scroll_into_view_if_needed()
@@ -102,7 +102,7 @@ def test_arbitrary_mock_response_uses_default_visual_contract(stream_page,stream
     page.evaluate('purgeForgotten(["record:mock-source"])')
     # Purge unrelated memory must not invent a dependency or mutate outbound representation.
     expect(page.locator('.v-value')).to_have_text('51')
-    page.evaluate('activeChat().turns[0].used=["record:mock-source"]; purgeForgotten(["record:mock-source"])')
+    page.evaluate('activeChat().saved=false; activeChat().turns[0].used=["record:mock-source"]; purgeForgotten(["record:mock-source"])')
     assert page.locator('.visual-surface').count()==0
     assert page.evaluate('historyBefore(activeChat(),{}).history')==[]
 
