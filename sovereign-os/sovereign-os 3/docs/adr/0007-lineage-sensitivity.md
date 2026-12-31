@@ -1,6 +1,6 @@
 # ADR-0007 — Lineage sensitivity: correction and supersession never make content cloud-eligible (D15)
 
-- **Status:** **PROPOSED — revision 2 (2026-11-05), amended 2026-11-07** after the independent Codex Tier 2 policy review of `8f7576c` (CHANGES REQUIRED: F-1 and F-2 at P2, F-3 and F-4 at P3) and its delta review of `6f47380` (CHANGES REQUIRED: F-5 at P2). Dispositions are in §19. The founder approved the **policy direction** on 2026-11-05: D15 *Option C*, full transitive, fail-closed sensitivity inheritance across source records and MemoryClaims ([founder decision comment on PR #13](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/13#issuecomment-6672042826)). The detailed policy in this document and its implementation are **pending independent Tier 2 policy review and the founder's ratification and merge authorization**; this document does not ratify itself. **Nothing is implemented.** Current behaviour is ADR-0004's and is not certified safe for real private data. The Security Gate remains **NOT PASSED**.
+- **Status:** **IMPLEMENTED ON A BRANCH (2026-12-31), still PROPOSED** pending independent Tier 2 review of the implementation and the founder's ratification (§20). Policy text: **revision 2 (2026-11-05), amended 2026-11-07** after the independent Codex Tier 2 policy review of `8f7576c` (CHANGES REQUIRED: F-1 and F-2 at P2, F-3 and F-4 at P3) and its delta review of `6f47380` (CHANGES REQUIRED: F-5 at P2). Dispositions are in §19. The founder approved the **policy direction** on 2026-11-05: D15 *Option C*, full transitive, fail-closed sensitivity inheritance across source records and MemoryClaims ([founder decision comment on PR #13](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/13#issuecomment-6672042826)). The detailed policy in this document and its implementation are **pending independent Tier 2 policy review and the founder's ratification and merge authorization**; this document does not ratify itself. Until that branch is merged, behaviour on `main` is ADR-0004's. Neither is certified safe for real private data. The Security Gate remains **NOT PASSED**.
 - **Date:** 2026-10-22 (revision 1, `bc9a924`); 2026-11-05 (revision 2, against `main` at `3740119`, head `8f7576c`); amended 2026-11-07
 - **Decision owner:** Human project owner
 - **Review tier:** Tier 2 (cloud-disclosure policy and write validation). The implementation is a separate Tier 2 PR (§14).
@@ -754,6 +754,68 @@ The independent Codex Tier 2 policy review of `8f7576c` returned **CHANGES REQUI
 | F-4: acceptance and basis precedence | P3 | Not applicable (wording) | §8's failure mode, and §15 rows 7, 8, 12 and 13, aligned with §4.4 and with `/api/ask`'s order (§7.4) |
 | F-5: §4.6 does not propagate through descendants | P2 | Yes, against `6f47380`'s §4.4: Examples A to C and multi-hop descendants | Fixed. A walked record that is `active_with_correction` is restrictive (§4.4). Forward propagation is stated in §4.1, §4.3, §4.6, §5, §6, §7.3 and §8; one resolver serves every path (§14). New: §15.1 (E1–E12), §16 (R2, R12) and C17 |
 | E3 fixture (Codex inline finding on `55d8ee8`) | P2 | Yes: both fixtures were built on `3740119`, and the API's correction preconditions were exercised (422, 404) | Fixed. E3 is split into E3-A, a trusted-restore fixture whose stored-`private` descendants are `lineage`, and E3-B, an API chain whose stored-`sensitive` corrections are `own`. E7, E8 and E12 wording follows. §4.4 and §5 are unchanged |
+
+## 20. Implementation notes (2026-12-31)
+
+What was built, and where the code had moved since revision 2 was written. Where this ADR was silent, the stricter
+disclosure was chosen. These additions need the same review and ratification as the rest.
+
+- **One rule.** `context.SensitivityResolver` and `context.evidence_sensitivity` decide; `store._Sensitivity` only fetches
+  rows. The compiler, the library, the correction check, saved conversations and recall all use them. The §4.4 reference
+  lives in the tests, as an independent transcription, so the application holds no second implementation.
+- **Recall (ADR-0015).** It read stored labels in SQL. An earlier exchange may now be quoted to a cloud model only if every
+  item its reply was compiled with still exists and is effectively `private`. A claim whose evidence set is `unconfirmed`
+  or `mismatch`, or has an unverified link, therefore restricts the exchange.
+- **Later and quoting exchanges.** An exchange is restricted if it holds a reference to an item that is gone or not
+  effectively `private`, if it names an exchange that no longer exists or cannot be read, or if it rests on a restricted
+  one: the cloud exchange before it in its conversation (ADR-0008 §6.2), or one it quotes, however many steps back.
+  `store._Lineage` computes this when it is read, from positions and the stored `recall` entries, so exchanges saved by
+  earlier versions and restored ones follow the same rule. Recall, history, Forget and restore all use it.
+- **References are not copied.** An exchange is saved with references to its own items only. What it rests on otherwise is
+  followed through `_Lineage`. It takes over others only where a link would be lost: the two cases of deletion below, and
+  a restore without the exchange it quotes (ADR-0020, decision 4). Earlier drafts copied references along conversations and quotations, which made the vault
+  or the backup several times larger and gave no further guarantee.
+- **Deleting an exchange frees nothing.** Before it goes, it hands its references, and the names of what it rested on, to
+  the exchanges that quote it and to the next one in its conversation. Without that, deleting an exchange would hide what
+  later text rests on. What was cloud-eligible stays so, except where a local exchange that used a sensitive item was
+  behind it (ADR-0014, *Repairs* 1). When the names do not fit the storage bound (about 300), the exchange takes the
+  references of everything behind them instead, so Forget and the disclosure rule still reach it.
+- **Forget removes what is necessary** (founder's direction, 2026-12-31): the exchanges that used the item, and those that
+  rest on one of these, by a quotation or by coming later in the same conversation, **when their own text repeats the
+  item**. The others stay, unless the person asks for everything (`everything=true`). A rewording that shares no telling
+  word is kept. ADR-0015 decision 6 has the rule and its limits. Deleting a claim does the same, and the tombstones a
+  trusted restore applies use the default. The preview runs the same code in the same transaction as the deletion, and
+  the impact token binds what goes, what stays and the choice.
+- **An exchange that stays keeps its restriction.** If it was limited to this device before, it stays limited for good,
+  although the reference that explained it is gone.
+- **Kept but restricted** also remains where a link cannot be followed.
+  - **Forget still reaches it** when it is restored without the exchange it quotes, because the backup says what that one
+    rested on.
+  - **Forget reaches it only through the references it holds itself** when a version before this deleted what it quoted or
+    dropped links that did not fit, when neither the vault nor the backup holds what it quoted, or when its stored `items`
+    cannot be read (a malformed entry restricts that exchange alone). What else it rests on is unknown, so the preview
+    cannot count it. It never leaves the device.
+- **History (ADR-0008, ADR-0016).** Earlier turns were resent without any sensitivity check. When a request names its
+  conversation, every exchange in its history must now be a saved exchange of that conversation, matched by exact message
+  and reply (by the first 1,000 characters when the reply is longer than the 16,000 one message may carry, because the
+  client shortens it). Otherwise the cloud plan is blocked: `unsaved_history`, or `restricted_history` if a matched one is
+  restricted (403, fixed text). The interface leaves a reply that could not be saved out of later history and says so,
+  so one failed save does not block a conversation.
+- **Saving a reply** checks, in the write transaction, that every item, quoted exchange and history exchange it was
+  written from still exists. If not, nothing is saved, streamed or not (`forgotten`, `history_changed`).
+- **Saved conversations** showed every claim as `private`; they now show its effective sensitivity.
+- **An empty legacy record id** (`""`) made a correction a new, unlinked record, which escaped the lineage. It is refused.
+- **Residuals.**
+  - Text the person typed carries no label. A request that names no conversation may carry any text as history: only
+    exchanges it matches are checked, and its reply is never saved. A change after the first 1,000 characters of a
+    shortened reply is not noticed.
+  - Where an exchange was deleted by a version before this one: an exchange that quoted it is restricted for good,
+    because what it rested on is unknown. Later exchanges of the same conversation are not, because no trace is left.
+  - Recall and history are read in their own snapshots, after the compiler's (ADR-0015 §5).
+- **Schema objects.** The 44 triggers of §4.5 are unchanged; ADR-0014 added two of its own.
+- **Benchmark 0003:** as predicted in §15, row 17, only the policy version changed.
+- **Evidence:** `tests/adversarial/test_lineage_sensitivity.py`. P2 is exercised with one shared chain, because claim
+  lineage is linear.
 
 ## Revision notes
 

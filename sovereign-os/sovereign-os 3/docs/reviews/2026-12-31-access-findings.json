@@ -1,0 +1,531 @@
+{
+  "reviewer": "Claude Opus 5.6, separate session from the builders, same model family",
+  "date": "2026-12-31",
+  "subject": "Session token, private vault and start-up, readiness check, and egress trace (ADR-0019, ADR-0021)",
+  "base_commit": "ca0bcae",
+  "head_commit": "3cbcec3",
+  "scope": "First review at 120917e, re-review at c02c09c, and a check of F-16 to F-18 and the code they changed at 3cbcec3. access.py, app.py middleware, access.js and static callers, private_files.py, __main__.py, sovereign-dev.py, threshold2_admit.py, gate.py; egress across the current app. Linux only, synthetic data, no provider contacted. Re-review adds the server proof, WebSocket guard, subscription environment and settings-file checks, run-file lock and new readiness logic. Not run on macOS or in Safari. Probe names (p1.py, r1.py and so on) are the reviewer's own scripts, not in this repository.",
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P1",
+      "title": "Claude subscription route can send approved text to destinations the approved plan does not show",
+      "summary": "subscription.execute gives the runtime the whole parent environment and blanks only five key names. ANTHROPIC_BASE_URL moves the whole request to another host; CLAUDE_CODE_ENABLE_TELEMETRY with OTEL_LOG_USER_PROMPTS sends a second copy of the user text to an OTLP collector. The preview still names \"Claude Code runtime ... your Claude subscription\", and the token does not change. Precondition: the owner's shell has these variables, as it may on a machine set up for an LLM gateway or telemetry. This predates the change set, but the change makes `python -m sovereign` the main entry, and unlike sovereign-dev.py it does not clean the environment. Suggested repair: build the runtime environment from an allowlist, and refuse when a routing or telemetry variable is set.",
+      "evidence": [
+        "src/sovereign/subscription.py:24 (BLANKED) and the env= argument in execute()",
+        "claude_agent_sdk 0.2.205 _internal/transport/subprocess_cli.py:1232 inherits os.environ",
+        "src/sovereign/providers.py resolve_profile(): the profile holds no routing variable",
+        "p8.py output: recorder (path, holds user text): [(\"/otel/v1/logs\", True), (\"/v1/messages\", True)]",
+        "p5.py output: profile unchanged when base URL/Bedrock change: True",
+        "Re-review at c02c09c: The bundled runtime ran in a network namespace with loopback only (r3.py). With the refusals on, a planted base address and an env block in the global settings file stop the route. With the shell refusal removed, planted base address, proxies and telemetry reached no recorder, nor did settings.json, settings.local.json, a per-project env block or a cached remote-settings.json. Positive control, with the file check removed: the recorder received the user text at /v1/messages and /v1/logs. Compared with 057a3fc, every routing name there is still covered, the refusal still comes before start, and the sign-in command now refuses too. Managed settings from a configuration profile or an organisation remain undetected, as ADR-0017 says."
+      ],
+      "reproduction": "env -i with a temporary HOME, a synthetic CLAUDE_CODE_OAUTH_TOKEN and a dead HTTPS_PROXY; p8.py base|otel runs providers._execute with the real bundled runtime against a recorder on 127.0.0.1. The recorder received SYNTHETIC-USER-TEXT at /v1/messages (base) and also at /otel/v1/logs (otel). No provider was contacted.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-2",
+      "severity": "P2",
+      "title": "The token check is bypassed whenever the app has a root path",
+      "summary": "access.refusal tests scope[\"path\"], but the router strips scope[\"root_path\"] first. With uvicorn --root-path, or when the app is mounted in another ASGI app, every /api route is open without a token, for reads and writes. ADR-0019 decision 1 says the check reads the path the router uses, and decision 2 says no setting turns it off. Neither supported launcher sets a root path, so the default start is not affected; the documented uvicorn --factory command is one flag away. Suggested repair: use the router's path function, or refuse any request with a non-empty root_path.",
+      "evidence": [
+        "src/sovereign/access.py refusal(): path, method = scope[\"path\"], scope[\"method\"]",
+        "starlette 1.11.2 _utils.py:139-150 get_route_path strips root_path",
+        "docs/engineering/GENERATIVE-UI.md:14 documents uvicorn --factory",
+        "p1.py: ROOTPATH /api/memories 200 with canary; /api/export 200 with canary; POST /api/memories 201; MOUNTED 200",
+        "Re-review at c02c09c: p1.py and r1.py: root paths /vela, /vela/, / and /api, and a mounted app, never serve /api without a token; the mounted app answers 200 with one."
+      ],
+      "reproduction": "p1.py: serve create_app() with uvicorn root_path=\"/vela\"; GET /api/memories without Authorization returns 200 and the synthetic record; POST /api/memories returns 201.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-3",
+      "severity": "P2",
+      "title": "Start-up accepts a vault inside a Git worktree when SOVEREIGN_DB_PATH names it",
+      "summary": "_outside_git runs only for the default folder. A named vault in a worktree starts with no refusal or warning, although the requirement is owner-only and outside Git. ADR-0019 decision 5 is ambiguous about the override; LOCAL-RUN says \"the same checks apply to it and its folder\", which is untrue for Git. The readiness check does report it as FAIL.",
+      "evidence": [
+        "src/sovereign/private_files.py prepare_vault(): if not configured: _outside_git(vault.parent)",
+        "docs/engineering/LOCAL-RUN.md: \"The same checks apply to it and its folder.\"",
+        "Re-review at c02c09c: p3.sh: start is refused before the vault is created."
+      ],
+      "reproduction": "p3.sh \"vault in git\": a 0700 folder under a directory with .git, SOVEREIGN_DB_PATH pointing into it; the server starts and creates s.db there.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-4",
+      "severity": "P2",
+      "title": "Readiness check: API token PASS from any program that answers 401",
+      "summary": "api_token treats any 401 on the port as proof that \"the running server refuses to list memories without a token\". It never establishes that the server is Sovereign. An unrelated service on 8765, while Sovereign runs elsewhere or not at all, gives PASS. Suggested repair: also require something specific to Sovereign, or report UNKNOWN.",
+      "evidence": [
+        "src/sovereign/gate.py api_token(): if status == 401: return PASS",
+        "src/sovereign/gate.py fetch_status() returns the status only",
+        "Re-review at c02c09c: p2.py and r4.py: an unrelated 401, an echoed nonce, an empty proof and a non-ASCII proof all give UNKNOWN; only a genuine proof with 401 gives PASS. The secret was not sent."
+      ],
+      "reproduction": "p2.py: an http.server that always answers 401; api-token reports PASS.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-5",
+      "severity": "P2",
+      "title": "Readiness check: encrypted backup PASS for an image that is not a Sovereign backup",
+      "summary": "Any recent encrypted .sparseimage passes as \"the latest encrypted backup\". The check does not look for the .sha256 file that encrypted_backup.sh writes on completion, so an unrelated image, or one left by a run killed before its cleanup, passes. Age is the file modification time, not the export time.",
+      "evidence": [
+        "src/sovereign/gate.py encrypted_backup()",
+        "scripts/encrypted_backup.sh: .sha256 is written only after a complete backup",
+        "Re-review at c02c09c: r4.py: no .sha256 file gives UNKNOWN; a changed image or empty checksum gives FAIL. An image with a dated name and a matching checksum file passes, and the summary says its contents were not opened. hdiutil simulated."
+      ],
+      "reproduction": "p2.py: a one-byte holiday-photos.sparseimage, with hdiutil simulated as \"encrypted: YES\"; backup reports PASS, 0 days old. hdiutil itself was not run (Linux).",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-6",
+      "severity": "P2",
+      "title": "Readiness check: key-files PASS while a shell startup file holds a provider key",
+      "summary": "The summary says \"Your shell startup files ... assign no known provider key\", but ~/.bash_login and ~/.config/fish/config.fish are never read (the pattern even handles fish syntax), and a value after an empty quote pair, such as KEY=\"\"value, is not matched. Suggested repair: read those files, honour ZDOTDIR, and name the files checked in the summary.",
+      "evidence": [
+        "src/sovereign/gate.py STARTUP_FILES",
+        "src/sovereign/gate.py KEY_LINE negative lookahead",
+        "Re-review at c02c09c: p2.py: all three earlier cases now FAIL. KEY+=value is still not matched (r4.py); the summary and ADR-0021 limit the claim to plain assignments, so this is accepted."
+      ],
+      "reproduction": "p2.py: synthetic keys in ~/.bash_login and config.fish, then OPENAI_API_KEY=\"\"synthetic in ~/.zshrc; key-files reports PASS each time.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-7",
+      "severity": "P2",
+      "title": "A hostile web page can keep the owner from unlocking",
+      "summary": "The Origin check stops a foreign page from posting codes, but the page can open Sovereign in a popup and keep changing its fragment. Each hashchange makes Sovereign's own page post a bad code from its own origin. Twenty exhaust the global limit and a fresh valid link gets 429; repeating it keeps the block. ADR-0019 names only another local account as able to do this. It needs one click for the popup. Already open pages are not affected. The limit adds little, since codes carry a 256-bit signature. Suggested repair: do not count codes with a bad signature, or remove the limit; Cross-Origin-Opener-Policy: same-origin also cuts the popup handle.",
+      "evidence": [
+        "src/sovereign/static/access.js: hashchange -> takeCode -> exchange",
+        "src/sovereign/access.py exchange(): _failed is global",
+        "src/sovereign/app.py guarded(): no Cross-Origin-Opener-Policy",
+        "Re-review at c02c09c: r2.py: the opener loses its handle on the popup, and a fresh valid code works after 40 attempts. Failed codes are no longer counted."
+      ],
+      "reproduction": "p4.py: a page on 127.0.0.1:8822 opens 8821 and sets 25 bad fragments. Failed counter 20; a fresh valid code returns 429. Direct cross-origin POSTs left the counter at 0.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-8",
+      "severity": "P2",
+      "title": "An open page sends its next message to whatever program takes the port after the server stops",
+      "summary": "The page does not notice that the server stopped, and it does not check who answers. Another local account can bind 127.0.0.1:8765 after a stop and receive the next request: the dead session token (useless) and the message, plus conversation history on a cloud turn. The text leaves the owner's account without an approved plan. ADR-0019 Limits does not list this. At least document it and say to close the tab before stopping; a page-side check that the server proves it holds the secret would close it.",
+      "evidence": [
+        "src/sovereign/static/access.js request(): sends to the origin with no server check",
+        "docs/adr/0019-local-session-token.md, Limits",
+        "Re-review at c02c09c: r2.py: four impostor answers (wrong proof, none, 401, redirect) received no message text, and the draft stayed in the page. The remaining gap between proof and request is documented in ADR-0019. See F-16 for a further case."
+      ],
+      "reproduction": "p4.py: unlock a page, type a draft, stop the server, start a recorder on the same port, press Send. The recorder received POST /api/ask with the bearer token and the full synthetic draft. Both ran as one user; a second account was not tested.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-9",
+      "severity": "P3",
+      "title": "A killed copy leaves a vault that cannot be started and a hidden second copy",
+      "summary": "_copy links the temporary file to the final name and then unlinks it. A kill between the two leaves two links, so every later start is refused as \"not links\" with no repair advice. A kill earlier leaves a .copying-* file with vault content that nothing removes and Forget does not reach.",
+      "evidence": [
+        "src/sovereign/private_files.py _copy(): os.link then finally unlink",
+        "src/sovereign/private_files.py _private_file(): st_nlink != 1",
+        "Re-review at c02c09c: p3.sh: after SIGKILL between link and unlink, the next start removes the second name and runs."
+      ],
+      "reproduction": "p3.sh \"copy crash\": SIGKILL right after os.link; sovereign.db and .copying-* share two links, and the next start is refused (rc 1).",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-10",
+      "severity": "P3",
+      "title": "Closing the terminal leaves the secret files behind",
+      "summary": "SIGHUP is not handled, so server.json and authorization.header stay after the server ends. ADR-0019 says both are removed when the server stops. The secret is dead, so exposure is low.",
+      "evidence": [
+        "src/sovereign/__main__.py start(): cleanup only in Server.shutdown",
+        "Re-review at c02c09c: p3.sh: both run files are removed after SIGHUP."
+      ],
+      "reproduction": "p3.sh \"SIGHUP\": both files remain after kill -HUP. After SIGTERM both are removed.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-11",
+      "severity": "P3",
+      "title": "Two instances: open loses the first server, and a simultaneous start gives a wrong message",
+      "summary": "With two ports (--port is hidden), the second start overwrites server.json. When it stops, open says Sovereign is not running although the first still is. When two start together on one port, bind_socket succeeds for both on Linux because neither listens yet; the loser fails later with a message about file permissions. The comment that binding first protects a copy holds only against a server already listening.",
+      "evidence": [
+        "src/sovereign/__main__.py: config.bind_socket() binds without listening",
+        "src/sovereign/private_files.py write_run()/clear_run(): one shared file",
+        "Re-review at c02c09c: p3.sh: a simultaneous start on one port gets the correct message; a second start on another port is refused and open still finds the first."
+      ],
+      "reproduction": "p3.sh \"two at once\" and \"two, different ports\".",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-12",
+      "severity": "P3",
+      "title": "Idle half-open connections stop the server for everyone",
+      "summary": "There is no connection limit or header timeout. A local program without a token that opens about 300 incomplete requests uses up a 256-descriptor limit, and open pages stop getting answers until it disconnects. The service then recovers.",
+      "evidence": [
+        "src/sovereign/__main__.py: uvicorn.Config has no limit_concurrency",
+        "Re-review at c02c09c: p7.sh still reproduces the stall and the recovery. Documenting it is acceptable: it needs a program already running on the computer, discloses and loses nothing, ends when the connections close, and a connection limit would refuse the owner too. Reconsider if the server is ever reachable from another machine."
+      ],
+      "reproduction": "p7.sh with ulimit -n 256: GET / times out while the connections are held; 200 after they close.",
+      "confidence": "confirmed",
+      "status": "wontfix",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "deferred_with_reason",
+          "note": "The server library has no header timeout, and a connection limit would refuse the owner too. Documented in ADR-0019.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-13",
+      "severity": "P3",
+      "title": "A later WebSocket route under /api would need no token",
+      "summary": "The guard is HTTP middleware, so WebSocket connections skip it. No WebSocket route exists today, so nothing is exposed now. ADR-0019 decision 1 promises one check for every request, including later-added paths.",
+      "evidence": [
+        "src/sovereign/app.py: @app.middleware(\"http\") guarded",
+        "Re-review at c02c09c: r1.py: a WebSocket under /api is refused without a token, with a foreign Origin or bad Host, when mounted, and with the secret in the query, a cookie or the subprotocol; it opens with the header token."
+      ],
+      "reproduction": "p4.py: add @app.websocket(\"/api/ws\") to create_app(); a client without a token connects and receives data.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-14",
+      "severity": "P3",
+      "title": "Readiness check: smaller passes that say more than was checked",
+      "summary": "SOVEREIGN_DB_PATH beginning with ~ is expanded by the application but not by the check, so \"No sync\" passes for a vault in iCloud Documents (vault-files is then UNKNOWN, so the exit code stays non-zero). An old data/sovereign.db-wal left without its main file passes \"Old vault\". A vault hard-linked into a Dropbox folder passes both \"Vault files\" and \"No sync\", although the application refuses to start on it.",
+      "evidence": [
+        "src/sovereign/gate.py Gate.__init__: Path(self.environ[\"SOVEREIGN_DB_PATH\"]) without expanduser",
+        "src/sovereign/gate.py old_vault() looks at one name",
+        "src/sovereign/gate.py private() does not read st_nlink",
+        "Re-review at c02c09c: p2.py: the ~ path in iCloud Documents and the leftover -wal file give FAIL; the hard-linked vault gives FAIL for its files and UNKNOWN for sync."
+      ],
+      "reproduction": "p2.py sections \"tilde env\", \"old vault leftovers\" and \"hard link\".",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "d9c494c"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-15",
+      "severity": "P3",
+      "title": "Browser spelling services may receive typed text",
+      "summary": "The message, note, claim and correction fields do not set spellcheck=\"false\" (the link field does). A browser with online spell checking turned on by the user could send typed text to its vendor before any approval. Unresolved fact: whether the owner's browser has such a service on.",
+      "evidence": [
+        "src/sovereign/static/index.html: #message, #note, #claim-text, #edit-text have no spellcheck attribute",
+        "src/sovereign/static/access.js: input.spellcheck=false on the link field only",
+        "Re-review at c02c09c: Both pages set spellcheck=\"false\" and writingsuggestions=\"false\" on the html element, which the fields inherit. No browser spelling service was exercised."
+      ],
+      "reproduction": null,
+      "confidence": "needs_validation",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Spelling and correction turned off on personal text fields. Confirmed by reading the markup, not by observing a browser.",
+          "commit": "d9c494c"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-16",
+      "severity": "P3",
+      "title": "A page can be unlocked by an impostor, and the server proof then protects nothing",
+      "summary": "The page takes its proof key from whoever answers POST /api/session. A program that holds the port after a stop can refuse the first challenge with 401, which shows only \"This session ended\", without the warning about another program. If the person then pastes any old link into that tab, the program supplies its own token and key, passes every later challenge and receives the next message. It needs an old link, because a stopped Sovereign makes no new one. ADR-0019 describes a reloaded page, not this case in an existing tab. Suggested repair: put a second value derived from the secret in the link, never send it, and require the session answer to prove knowledge of it. At least show the warning when a challenge is refused.",
+      "evidence": [
+        "src/sovereign/static/access.js exchange(): proof_key is accepted from the response",
+        "src/sovereign/static/access.js prove(): 401 returns false, so the page shows \"This session ended.\"",
+        "Re-review at 3cbcec3: s1.py: the link now carries a key that the page never sends, and the session answer must be signed with it. Six forged answers to an old link (no proof, own key, the code as key, null, undefined values, echoed signature) left the page locked with the warning; no text and no link key reached the impostor. A challenge refused with 401 still reads only \"This session ended\"; ADR-0019 says so, and it no longer leads to disclosure."
+      ],
+      "reproduction": "r2.py: unlock, stop the server, start an impostor that answers the challenge with 401, press Send (nothing leaks), paste an old link, send again. The impostor received POST /api/ask with the synthetic text. One user account.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "98760eb"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "98760eb"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-17",
+      "severity": "P3",
+      "title": "If the browser offers no crypto.subtle, the page cannot be unlocked and gives the wrong reason",
+      "summary": "Unlocking now needs crypto.subtle, which browsers offer only in a secure context. Chromium treats http://127.0.0.1 as one. Unresolved fact: whether the owner's Safari version does. If not, every link is used up and the page says \"Sovereign did not answer. Is it running?\". Check once in Safari on the Mac, and give this case its own message.",
+      "evidence": [
+        "src/sovereign/static/access.js exchange(): importKey inside a catch-all",
+        "r2.py, crypto.subtle removed in Chromium: \"Sovereign did not answer. Is it running?\"",
+        "Re-review at 3cbcec3: s1.py and s3.py: with crypto.subtle and crypto.randomUUID removed in Chromium, unlocking and sending work. The page's SHA-256 matched Python for every length from 0 to 199 bytes, 1,000 and 65,537 bytes and 16 MiB, and its HMAC for key lengths 0 to 200. The attachment hash uses the same function on at most 48 KB. The open fact about Safari no longer matters for unlocking; Safari itself was not run. The developer playground's artifact runner still calls crypto.randomUUID without a fallback."
+      ],
+      "reproduction": null,
+      "confidence": "needs_validation",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "98760eb"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "98760eb"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-18",
+      "severity": "P3",
+      "title": "A second start can delete the copy that a first start is still making",
+      "summary": "Unfinished copies are removed in prepare_vault, before the state-folder lock is taken. A second start on another port (a hidden option), or a direct create_app() call, during --copy-existing deletes the first one's temporary file, and the first start is refused. The original is untouched, so nothing is lost. Suggested repair: take the lock before prepare_vault.",
+      "evidence": [
+        "src/sovereign/__main__.py start(): prepare_vault before hold_state_folder",
+        "src/sovereign/private_files.py _remove_unfinished_copies()",
+        "Re-review at 3cbcec3: s2.sh, two real processes: a second start during a slowed copy is refused and the copy completes. A second start on the same vault with another state folder is also refused, and a start after kill -9 works."
+      ],
+      "reproduction": "r4.py: prepare_vault(start_fresh=True) is called just before the first copy's os.link; the first is refused and the original remains. The timing was forced, not observed in two real processes.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "reproduced",
+          "note": "Reproduced before the change.",
+          "commit": "98760eb"
+        },
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Fixed with a regression test; details in ADR-0017, ADR-0019 or ADR-0021.",
+          "commit": "98760eb"
+        }
+      ],
+      "independent_disposition": "accepted"
+    }
+  ]
+}

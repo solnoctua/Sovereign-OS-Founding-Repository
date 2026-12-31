@@ -79,6 +79,8 @@ internet, and imported content being data, never instructions.
 **Versions** (`PRAGMA user_version`): 6 = the ADR-0014 schema; 7 = this schema. Schema 7 adds three tables and changes no
 existing one: `conversation_turn_files` (name, kind and extracted text), `conversation_turn_file_pages` (page pictures) and `conversation_turn_web` (queries and
 sources). All belong to a turn and are deleted with it by cascade, so Forget and conversation deletion reach them.
+Forget also removes a later exchange whose saved tasks or queries repeat the item (ADR-0015, decision 6). An attached file's text is not
+compared: the person holds that file and added it themselves.
 
 ## Sources
 
@@ -120,8 +122,8 @@ local stand-in for its API.
 
 The migration from 6 to 7 is additive and runs in one transaction. Software at schema 6 refuses a schema 7 vault, so
 going back means restoring a copy made before the upgrade. To remove the feature: drop the three tables, `web.py`,
-`attachments.py`, `pypdfium2` and `Pillow`; conversations and memory are unaffected. Conversation backups are owned by a separate
-change, which must include all three tables.
+`attachments.py`, `pypdfium2` and `Pillow`; conversations and memory are unaffected. Backups hold files as text and web lines from
+format 5 on, without page pictures (ADR-0020, decision 10).
 
 ## Validation
 

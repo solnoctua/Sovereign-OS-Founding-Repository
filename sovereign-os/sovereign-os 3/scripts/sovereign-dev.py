@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 import warnings
+import webbrowser
 
 PROJECT = Path(__file__).resolve().parent.parent
 SCRIPT = Path(__file__).resolve()
@@ -29,6 +30,9 @@ PROVIDERS = ("openai", "anthropic", "kimi")
 MODEL_KEYS = {p.upper() + suffix for p in PROVIDERS for suffix in ("_MODEL", "_MODELS")}
 MODEL_VALUE = re.compile(r"[a-zA-Z0-9._:/, -]{1,1000}\Z")
 PORT = 8765
+HEADER_FILE = "authorization.header"     # for encrypted_backup.sh --header-file (ADR-0019)
+sys.path.insert(0, str(PROJECT / "src"))
+from sovereign import access  # noqa: E402  (standard library only; this source tree, not an installed one)
 
 
 class LaunchError(Exception):
@@ -169,13 +173,33 @@ def read_process(state: Path) -> dict | None:
     if record is None:
         return None
     required = {"pid", "started", "token", "build_id", "port", "project", "script"}
-    if (not isinstance(record, dict) or set(record) != required or
+    # `secret` is absent only from a record written before ADR-0019, whose process must still be stoppable.
+    if (not isinstance(record, dict) or set(record) - {"secret"} != required or
+            not isinstance(record.get("secret", ""), str) or
             type(record["pid"]) is not int or record["pid"] <= 1 or
             type(record["port"]) is not int or not 1024 <= record["port"] <= 65535 or
             any(not isinstance(record[k], str) for k in required - {"pid", "port"}) or
             not re.fullmatch(r"[a-f0-9]{32}", record["token"])):
         raise LaunchError("Invalid process record; refusing to signal any process.")
     return record
+
+
+def forget_process(state: Path):
+    (state / "process.json").unlink(missing_ok=True)
+    (state / HEADER_FILE).unlink(missing_ok=True)
+
+
+def one_time_link(record: dict) -> str:
+    url = access.link(record["secret"], record["port"])
+    print(f"Open within {access.CODE_SECONDS} seconds (works once):\n  {url}")
+    return url
+
+
+def open_interface(state: Path):
+    record = read_process(state)
+    if not record or not is_managed(record) or "secret" not in record or not ready(record):
+        raise LaunchError("No ready managed application to open. Use status, then start or restart.")
+    webbrowser.open(one_time_link(record))
 
 
 def is_managed(record: dict) -> bool:
@@ -191,7 +215,9 @@ def ready(record: dict) -> bool:
             return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
-        with opener.open(f"http://127.0.0.1:{record['port']}/api/health", timeout=0.5) as response:
+        probe = urllib.request.Request(f"http://127.0.0.1:{record['port']}/api/health",
+                                       headers={"Authorization": "Bearer " + record.get("secret", "")})
+        with opener.open(probe, timeout=0.5) as response:
             data = json.loads(response.read(4096))
             return data.get("status") == "ok" and data.get("build_id") == record["build_id"]
     except (OSError, ValueError, AttributeError):
@@ -245,12 +271,12 @@ def start(args, state: Path, prepared: tuple | None = None):
             raise LaunchError("A different source build is running. Stop it before starting this build.")
         if not ready(previous):
             raise LaunchError("Managed process is running but not ready; use status, then stop or restart.")
-        print(f"Already running: http://127.0.0.1:{previous['port']}/")
+        print(f"Already running: http://127.0.0.1:{previous['port']}/  Open it with the open command.")
         return
     if previous and process_identity(previous["pid"]):
         raise LaunchError("Saved PID belongs to a different process; refusing to start or signal it.")
     runtime, version, env = prepared if prepared is not None else prepare_start(args, state)
-    token = secrets.token_hex(16)
+    token, secret = secrets.token_hex(16), access.new_secret()   # `token` names the process in argv; it opens nothing
     validate_database(state)  # recheck after a graceful stop, before opening the database
     listener = socket.socket()
     try:
@@ -265,17 +291,23 @@ def start(args, state: Path, prepared: tuple | None = None):
     with listener:
         process = subprocess.Popen([str(runtime), "-I", str(SCRIPT), "_serve", token,
                                     "--fd", str(listener.fileno()), "--port", str(args.port)],
-                                   cwd=state, env=env, stdin=subprocess.DEVNULL,
+                                   cwd=state, env=env, stdin=subprocess.PIPE,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    start_new_session=True, pass_fds=(listener.fileno(),))
+    with contextlib.suppress(BrokenPipeError):      # a child that already exited is reported below
+        with process.stdin:
+            process.stdin.write(secret.encode() + b"\n")
     identity = process_identity(process.pid)
     if identity is None:
         process.wait(timeout=2)
         raise LaunchError("Application exited during startup. Check installed runtime and model configuration.")
     record = {"pid": process.pid, "started": identity[0], "token": token, "build_id": version,
-              "port": args.port, "project": str(PROJECT), "script": str(SCRIPT)}
+              "port": args.port, "project": str(PROJECT), "script": str(SCRIPT), "secret": secret}
     try:
         write_json(state / "process.json", record)
+        fd = os.open(state / HEADER_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(f"Authorization: Bearer {secret}\n")
     except BaseException:
         # Do not leave an untracked child if state could not be saved (e.g. disk full).
         process.terminate()
@@ -289,6 +321,8 @@ def start(args, state: Path, prepared: tuple | None = None):
     while time.monotonic() < deadline and process.poll() is None:
         if ready(record):
             print(f"Running: http://127.0.0.1:{args.port}/")
+            one_time_link(record)
+            print("After a reload, or for another browser, use the open command.")
             print("Non-sensitive development only. Provider connections have not been verified by launch.")
             return
         time.sleep(0.1)
@@ -300,7 +334,7 @@ def start(args, state: Path, prepared: tuple | None = None):
         except subprocess.TimeoutExpired:
             # Do not silently force-kill. Preserve identity for a later explicit stop.
             raise LaunchError("Startup was not ready; shutdown is pending. Use stop to retry.") from None
-    (state / "process.json").unlink(missing_ok=True)
+    forget_process(state)
     raise LaunchError("Application failed readiness. Run setup to repair dependencies; no model call was made.")
 
 
@@ -312,14 +346,14 @@ def stop(state: Path):
     if not is_managed(record):
         if process_identity(record["pid"]):
             raise LaunchError("Saved PID belongs to a different process; refusing to signal it.")
-        (state / "process.json").unlink(missing_ok=True)
+        forget_process(state)
         print("Stopped (removed stale process record).")
         return
     os.kill(record["pid"], signal.SIGTERM)
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         if not is_managed(record):
-            (state / "process.json").unlink(missing_ok=True)
+            forget_process(state)
             print("Stopped. Development data was preserved.")
             return
         time.sleep(0.1)
@@ -366,9 +400,12 @@ def setup(args, state: Path):
 
 def serve(args):
     os.umask(0o077)
-    sys.path.insert(0, str(PROJECT / "src"))
+    secret = sys.stdin.readline().strip()           # from the launcher's pipe: never argv or the environment
+    if len(secret) < 32:
+        raise LaunchError("Invalid internal launch invocation.")
     import uvicorn
-    server = uvicorn.Server(uvicorn.Config("sovereign.app:app", host="127.0.0.1", port=args.port,
+    from sovereign.app import create_app
+    server = uvicorn.Server(uvicorn.Config(create_app(secret=secret), host="127.0.0.1", port=args.port,
                                            access_log=False, log_level="critical"))
     with socket.socket(fileno=args.fd) as listener:
         server.run(sockets=[listener])
@@ -376,7 +413,7 @@ def serve(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("setup", "configure", "start", "status", "stop", "restart", "_serve"))
+    parser.add_argument("command", choices=("setup", "configure", "start", "status", "stop", "restart", "open", "_serve"))
     parser.add_argument("token", nargs="?", help=argparse.SUPPRESS)
     parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
     parser.add_argument("--python", help="Python 3.12 executable for setup, or an explicitly prepared runtime for start")
@@ -412,6 +449,8 @@ def main(argv=None):
                 print("Non-secret model configuration saved. API keys are never saved here.")
             elif args.command == "status":
                 status(state)
+            elif args.command == "open":
+                open_interface(state)
             elif args.command == "stop":
                 stop(state)
             else:

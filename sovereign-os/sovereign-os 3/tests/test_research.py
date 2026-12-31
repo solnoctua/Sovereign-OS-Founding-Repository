@@ -285,3 +285,17 @@ def test_the_call_that_holds_private_context_never_has_the_tool(keys):
         with pytest.raises(ValueError):
             providers.resolve_profile(provider, None, False, {}, False, research=True)
     assert web.PROMPT not in json.dumps(body)
+
+
+def test_a_live_fare_link_may_hold_codes_and_dates_and_nothing_else():
+    good = web.FARES
+    back = good.replace("%20one%20way", "%20through%202030-02-10")
+    bad = [good + x for x in ("%20Clara", "&q=x", "#x", "/x", ".evil", "+x")] + [good.replace("SYD", "CLARA"), good.replace("www.google.com", "www.google.com.evil.example"),
+           good.replace("2030-02-03", "2030-02-03%20for%20Clara"), good.replace("%20one%20way", "")]
+    assert [p["url"] for p in web.fares(f"[a]({good}) [b]({back}) [a]({good})")] == [good, back]
+    assert web.fares(good)[0]["title"] == "Live fares TYO to SYD, 2030-02-03 (Google Flights)"
+    assert [x for x in bad if web.fares(f"[a]({x})")] == []
+    _, events = go(Stand([block("Fares"), f"Take [this]({PAGE}), [live]({good}), [no]({OTHER})."]))
+    assert [p["url"] for p in events[-1]["web"]["sources"]] == [good, PAGE]
+    _, events = go(Stand([f"[live]({good})"]))
+    assert events[-1]["web"]["sources"] == []                # only a researched reply

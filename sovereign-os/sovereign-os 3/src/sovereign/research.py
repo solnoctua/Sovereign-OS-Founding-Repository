@@ -40,6 +40,9 @@ LEAD = (
     "out, for which place, dates and limits, and what a useful result contains. At most 80 characters for a title and "
     "480 for a task. One fact needs one task. A choice needs two to four. Research, a report or an important decision needs up to six, "
     "each a different part of the question, and one of them looking for evidence against the likely answer.\n"
+    "For travel, name the exact dates, every airport of the city, the number of travellers, one way or return, and the luggage with its "
+    "weight; when unsaid, assume one adult and one way. Use separate tasks for nonstop fares, for cheaper connections and low-cost airlines, and for what each "
+    "airline charges for exactly that luggage.\n"
     "Private details stay with you. Write what has to be found out, never why the person wants it or who it is for. "
     "Leave out names of private people, addresses, health, money, amounts, plans and quoted text that come from the "
     "context block, files or earlier conversations; search for the general case and apply the details yourself in the "
@@ -54,6 +57,15 @@ LEAD = (
     "Never cite an address that is not in the findings. Keep web facts distinguishable from the person's records "
     "(labels) and from your own reasoning, put options with prices, times or figures in a table, give dates where they matter, and say "
     "when sources disagree, when a search failed or was held back, and what live data a search cannot confirm. "
+    "When they ask for the best or cheapest option, open with your pick and what it costs in total; if another one is cheapest, say so in the "
+    "next sentence. Then one table of at most five options, cheapest first, with the total for exactly what they described, "
+    "extras such as luggage included, all in one currency: theirs if you know it, otherwise that of the departure country, with converted amounts marked \u2248. "
+    "A price for another date, or without a named seller, is no option: mention at most one, in one line, as a guide to the level. "
+    "If no price for their dates was found, say that first and plainly, and rank by what is known. After the table give at most three points that change the "
+    "decision, and at most one question. Stay under 300 words unless they asked for a report or an analysis.\n"
+    "For flights, link the live fares for up to seven dates or routes, so that they see today's prices with one click. This is the only address you may "
+    "write that is not in the findings, with only the airport or city codes and the dates changed, and \"%20through%20\" and the return date in place of "
+    "\"%20one%20way\" for a return: " + websearch.FARES + "\n"
     "If an important part is still missing and the findings say another round is possible, you may send one more "
     "block with only the missing tasks. Otherwise answer.")
 
@@ -376,7 +388,9 @@ async def run(call, messages: list[dict], profile: dict, error):
         current = [*messages[:-1], {**last, "content": last["content"] + _findings(tasks, unreadable, limits[0] if limits else 0, "".join(shown))}]
     if not "".join(shown).strip():
         raise error("incomplete")
-    web = trail.finish("".join(shown))
+    web, live = trail.finish("".join(shown)), websearch.fares("".join(shown)) if tasks else []
+    if live:                    # pages the reply does not cite are left out here, as in `finish`
+        web = {**web, "sources": (live + (web["sources"] if web["cited"] else []))[:websearch.MAX_SOURCES], "cited": True}
     yield {**done, "usage": usage or done.get("usage"), "web": {**web, "queries": _listed(tasks)}}
 
 

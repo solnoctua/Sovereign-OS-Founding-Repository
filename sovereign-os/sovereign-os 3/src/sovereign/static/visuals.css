@@ -16,3 +16,11 @@
 :root[data-theme=dark]{--v-series-1:#a3b0ff;--v-series-2:#65caba;--v-series-3:#e4aa68;--v-series-4:#d891c2;--v-series-5:#84badd;--v-series-6:#c3c477}
 
 .v-chart circle:hover,.v-chart circle:focus{fill:var(--v-accent)}
+
+/* The locked screen (access.js, ADR-0019) covers the page completely. */
+#locked{box-sizing:border-box;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;padding:12vh max(24px,calc(50vw - 270px));overflow:auto;background:var(--v-bg);color:var(--v-ink);font:16px/1.6 system-ui,sans-serif}
+#locked h1{margin:0 0 12px;font-size:28px}#locked p{margin:12px 0;max-width:none;color:var(--v-ink);font-size:15px}
+#locked code{display:block;padding:12px 14px;border:1px solid var(--v-line);border-radius:8px;font:15px ui-monospace,monospace;user-select:all}
+#locked form{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}#locked label{flex-basis:100%;font-size:14px}
+#locked input{flex:1;min-width:0;padding:9px 12px;border:1px solid var(--v-line);border-radius:8px;background:var(--v-bg);color:var(--v-ink);font:14px system-ui}
+#locked button{padding:9px 16px;border:1px solid var(--v-line);border-radius:8px;background:var(--v-soft);color:var(--v-ink);font:14px system-ui;cursor:pointer}

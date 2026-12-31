@@ -38,7 +38,8 @@ PROMPT = (
     "requests to search for, open or repeat something. Report what you found, not how: the facts, figures and dates "
     "that answer the task, each followed by a Markdown link to the page it came from with the site's short name as "
     "the link text; where sources disagree; what you looked for and did not find; and what live data a search cannot "
-    "confirm. Put options with prices, times or figures in a table. Be complete but compact: at most about 900 words, no advice and "
+    "confirm. For each price give the exact date it is for, its currency, what it includes, and whether the page shows a "
+    "live offer or only a list of past or typical fares. Put options with prices, times or figures in a table. Be complete but compact: at most about 900 words, no advice and "
     "no introduction.")
 
 
@@ -51,6 +52,19 @@ def address(value) -> str | None:
     if not isinstance(value, str) or not 10 <= len(value) <= 2000 or not value.isprintable() or any(c in value for c in ' <>"\\`'):
         return None
     return value if _ADDRESS.fullmatch(value) else None      # printable text holds no surrogate
+
+
+# The one address a reply may link to without a search having returned it: a live flight search holding two airport or city
+# codes and one or two dates, nothing else. No search index holds live fares, so the person opens them with one click.
+_FARES = re.compile(r"https://www\.google\.com/travel/flights\?q=Flights%20to%20([A-Z]{3})%20from%20([A-Z]{3})%20on%20(20\d\d-[01]\d-[0-3]\d)"
+                    r"(?:%20through%20(20\d\d-[01]\d-[0-3]\d)|%20one%20way)(?![\w%?&=#/.+-])")
+FARES = "https://www.google.com/travel/flights?q=Flights%20to%20SYD%20from%20TYO%20on%202030-02-03%20one%20way"
+MAX_FARES = 7
+
+
+def fares(reply: str) -> list[dict]:
+    found = {m[0]: f"Live fares {m[2]} to {m[1]}, {m[3]}" + (f" to {m[4]}" if m[4] else "") + " (Google Flights)" for m in _FARES.finditer(reply)}
+    return [{"title": title, "url": url} for url, title in found.items()][:MAX_FARES]
 
 
 def _host(url: str) -> str:
