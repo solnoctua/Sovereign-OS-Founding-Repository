@@ -14,6 +14,7 @@ Decision and limits: [ADR-0032](../adr/0032-phone-access.md). Synthetic or non-s
    python -m sovereign phone pair
    ```
 
+   In an environment made with `uv`, the first line is `uv pip install -e '.[subscriptions,phone]'`.
    The first `phone on` may print a Tailscale link to approve HTTPS. If macOS asks for permissions, they are for Python.
 3. Scan the QR code with the iPhone's Camera, open the page in Safari, and tap **Pair with Face ID**.
 4. In Safari, Share → Add to Home Screen.

@@ -60,8 +60,9 @@
 - **The Mac must be awake and online,** and the server running. Closing the lid puts it to sleep.
 - A Forget on the computer does not reach a page already open on the phone until it reloads.
 - If Stop cannot reach the server, the reply can still finish and be saved. The page says so, and Retry and Remove check
-  first: a saved reply is shown instead of asked for again, and Remove deletes it (a saved regeneration is shown first, because it replaced the reply before it). A reply saved just before Stop
-  arrived is shown as saved. Only the page that is still open can do this; after a reload the vault is what it shows.
+  first: a saved reply is shown instead of asked for again, and Remove deletes it (a saved
+  regeneration is shown first, because it replaced the reply before it). A reply saved just before Stop arrived is
+  shown as saved. Only the page that is still open can do this; after a reload the vault is what it shows.
 - A reply is lost if the server stops while it is being written.
 
 ## Validation
