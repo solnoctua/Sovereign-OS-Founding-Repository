@@ -39,3 +39,7 @@ The first independent frontend audit reproduced stale source dependencies when r
 ## Vendor provenance reconciliation — 2026-12-01
 
 The reconciliation normalizes CRLF and trailing whitespace in vendored texmath JavaScript/license so the existing repository whitespace gate can pass. `static/vendor/manifest.json` retains the original hashes plus transformed hashes and explicit transformation provenance; no package version changes. This mechanical change does not ratify this ADR.
+
+## Prices beside formulas — 2026-12-31 (proposed)
+
+The math plugin read one formula from the first price to the last dollar sign of a sentence such as "$35 or $129, and $x$". An application-owned inline rule in `render.js` now runs before it: a dollar sign before a digit opens a formula only when the next one can close it. The vendored plugin is unchanged. While a reply streams, `settleMarkdown` holds back or closes unfinished markup before parsing; the finished reply is rendered from the unmodified text.

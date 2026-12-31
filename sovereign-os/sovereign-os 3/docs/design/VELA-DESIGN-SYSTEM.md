@@ -68,9 +68,13 @@ and model dialogs follow the theme without separate styling for each provider.
 | --- | --- | --- | --- |
 | `--text-secondary` | `#717570` | `#62665F` | `#717570` measures 4.45:1 on canvas and 3.75:1 on active. The new value measures 5.56:1 on canvas |
 | `--accent-text` | `#BC5832` | `#A94C29` | Ember as text measures 4.35:1. Ember is still used for fills, and white on Ember measures 4.58:1 |
-| visualization series | Sea Mist, Sage, Earth, Afterglow | darker variants (`#6F8C99`, `#5E7352`, `#8A6A52`, `#A86464`) | The originals fall below the 3:1 graphical-object contrast on Daylight |
+| visualization series 2 to 6 | Sea Mist, Sage, Earth, Afterglow | `#247BA8`, `#A67C12`, `#A8497A`, `#4F7F3A`, `#6A62BE` | See below |
 
-Blue Hour replaces Pacific (2.7:1 on its canvas) with Sea Mist for the comparison series.
+**Series colors (proposed, 2026-12-31).** The muted series could not be told apart in a chart: on both themes three or more of
+them were near-grey, and neighbours differed by as little as ΔE 0.7 for a red-green color-blind reader. Both themes now use
+clearer hues in the same order (orange, blue, gold, rose, green, violet). Each set was checked by script for lightness,
+chroma, neighbour separation in normal and color-blind vision (lowest ΔE 19.4 and 8.3) and 3:1 contrast on its canvas.
+Blue Hour: `#DD7A44`, `#459CCB`, `#B8932A`, `#C56A97`, `#6FA052`, `#8280D8`. Reverting is the two `--viz-*` lines.
 
 **Theme persistence (founder decision 2026-12-04):** the theme follows the system appearance until you choose one.
 An explicit choice is remembered on this computer by the local server, in `ui-preferences.json` beside the vault
@@ -93,6 +97,20 @@ loads, so a page can briefly show the system theme first.
 - **Atmosphere:** a static radial glow at about 9% (Blue Hour) or 7.5% (Daylight) peak opacity. It appears only
   behind an empty conversation workspace and the Memory introduction. It never sits behind reading, tables, figures,
   code or operational controls, is not animated, and costs nothing during streaming.
+
+### Replies (2026-12-31)
+
+- **Lists** keep the spacing the model wrote: a tight list has no paragraph gaps. `- [x]` items show a box that is not a control.
+- **Tables** span the column inside one border. A column of figures aligns right unless the model aligned it.
+- **Code** has a header with its language and a Copy button for that block alone.
+- **Prices and formulas** can share a sentence. A `$` before a digit opens a formula only when the next `$` can close it.
+- **Arriving text** never shows unfinished markup (`settleMarkdown` in `render.js`). It is display only; the stored reply is untouched.
+- **Web sources** are cards, four at first. A link in the text is a small tag.
+- **Under a reply** there is one line of actions with the model's name, then one line that says what was sent. The reported
+  model, tokens and the memory and conversations used open from that line. What was sent, a Forget notice and a different answering model are visible without a click.
+- **Charts** have round axis steps, grouped bars, named categories, axis names, a value readout for pointer and arrow keys, and a
+  data table. Long names turn the bars sideways. A regression draws its fitted line. **Diagrams** flow downwards
+  with arrowheads, and no link passes behind a box.
 
 ## 4. Motion
 

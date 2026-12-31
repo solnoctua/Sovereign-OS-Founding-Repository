@@ -160,7 +160,7 @@ def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
     reply.locator("button.cite", has_text="F1").click()
     expect(page.locator(".file-dialog .file-text")).to_contain_text("Lantern plan")
     page.locator(".file-dialog").get_by_role("button", name="Close").click()
-    expect(reply.locator(".web-task").first).to_have_text(f"Task: {TASK}")
+    expect(reply.locator(".web-queries .web-task").first).to_have_text(f"Task: {TASK}")
     reply.get_by_role("button", name="Search this anyway").click()               # only puts the words in the message box
     expect(page.locator("#message")).to_have_value("Search the web for this: Shops near the harbour workshop on Tuesday evening")
     assert len(sent) == 3
