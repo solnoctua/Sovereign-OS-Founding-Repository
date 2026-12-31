@@ -264,7 +264,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         local.activate({name: config["api_key"] for name, config in providers.PROVIDERS.items()},
                        providers.RUNTIME_CREDENTIALS)
     app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
-    guard = app.state.access = access.Access(secret, phones=phones)
+    guard = app.state.access = access.Access(secret, phones=phones, local_only=local.active())
     running = app.state.replies = replies.Replies()
     vault = Vault(db_path or str(private_files.prepare_vault()))
     usage.configure(vault.path)

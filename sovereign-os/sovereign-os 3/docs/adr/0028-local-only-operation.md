@@ -23,6 +23,7 @@ With default settings Ollama itself also contacts ollama.com when it starts, bef
 5. The route uses Ollama's own `/api/chat` with an explicit context size and with silent shortening turned off. A prompt that does not fit fails with a fixed message. The context size (`SOVEREIGN_LOCAL_CONTEXT`, 32,768 by default, never above the model's limit) and the model's digest are part of the approved plan, and the digest is checked again just before sending, so replacing the weights needs a new approval.
 6. The list of installed models refreshes itself from this computer. No other catalog does.
 7. `scripts/local_model.py` sets up Ollama, checks it, and runs the network test in THRESHOLD3-READINESS §6.
+8. A paired phone (ADR-0032) is refused on every path while the mode is on, even if Tailscale Serve is still running: what it shows would leave this computer.
 
 Unchanged on purpose: a local model still counts as a disclosure target. The preview, the approval and the exclusion of sensitive records stay until the Security Gate accepts evidence for a named runtime and version.
 

@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from test_chat_ui import SHOTS, browser, server, page, open_page, say, approve, expect, forget, restore
+from test_chat_ui import SHOTS, browser, server, page, open_page, quiet, say, approve, expect, forget, restore
 from sovereign import providers
 
 REAL_AVAILABLE = providers.available   # the shared server fixture replaces it
@@ -176,6 +176,7 @@ $\href{https://attacker.invalid}{click}$
 $\includegraphics{https://attacker.invalid/img}$
 $\htmlClass{danger}{test}$
 '''
+    quiet(page)              # the page draws its own messages when it has started, which would replace these
     page.evaluate("text=>document.getElementById('messages').append(renderMarkdown(text))", hostile)
     expect(page.locator(".md-table td")).to_have_count(2)
     expect(page.locator(".md-code .hljs-keyword").first).to_be_visible()
