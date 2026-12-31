@@ -463,7 +463,7 @@ CONVERSATION_SYSTEM_PROMPT = (
 
 RECALL_SYSTEM_PROMPT = (
     " After that block the latest message may carry one EARLIER CONVERSATIONS block: excerpts ([C1], [C2]...) that a "
-    "bounded keyword search found in the person's own saved conversations in VELA. Each gives its date, the person's "
+    "bounded search found in the person's own saved conversations in VELA. Each gives its date, the person's "
     "message then and passages of the reply a model wrote (the model is named, and may be a different one from you). "
     "They record what was discussed, not verified facts and not approved memory: the person's earlier statements show "
     "their thinking at that date, and model-written passages are earlier analysis that can be wrong, incomplete or "
@@ -644,7 +644,7 @@ def retrieval_text(question: str, policy: ContextPolicy = POLICY) -> str:
 def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ...], facts: dict,
                  policy: ContextPolicy = POLICY, conversation=None,
                  conversation_policy: ConversationPolicy = CONVERSATION, earlier: list[dict] | None = None,
-                 recall_policy: recalling.RecallPolicy = recalling.POLICY) -> ContextBundle:
+                 recall_policy: recalling.RecallPolicy = recalling.POLICY, meaning: dict | None = None) -> ContextBundle:
     """Pure policy: compile retrieved facts (see `Vault.context_candidates`) into a ContextBundle.
 
     `conversation` (ADR-0008) is the active conversation's earlier exchanges, or None for ADR-0004's single
@@ -685,7 +685,8 @@ def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ..
     if history is not None and earlier is not None:
         # ADR-0015: excerpts of other saved conversations, chosen for this message alone. They never change which
         # vault items are retrieved or admitted, and they are bound into the token like everything else that is sent.
-        found = recalling.select(terms_of(retrieval_text(question, policy)), earlier, terms_of, boundary, recall_policy)
+        found = recalling.select(terms_of(retrieval_text(question, policy)), earlier, terms_of, boundary, recall_policy,
+                                 meaning)
     if history is None:
         messages = tuple(render_messages(question, included)) if boundary == "cloud" else None
     else:
@@ -702,7 +703,8 @@ def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ..
         binding = {"policy": conversation_policy.version, "sent": len(sent), "omitted": omitted,
                    "history": [[role, writer, content] for role, writer, content in history]}
         if found and found["matched"]:      # no match binds nothing: such a token is ADR-0008's, unchanged
-            binding["recall"] = {"policy": found["policy_version"], "fingerprint": found["fingerprint"],
+            binding["recall"] = {"policy": found["policy_version"], "search": found["search"],
+                                 "fingerprint": found["fingerprint"],
                                  "included": [[r["turn_id"], r["message"], r["excerpt"]] for r in found["included"]],
                                  "excluded": [[r["turn_id"], r["reason"]] for r in found["excluded"]]}
     state = facts["retrieval_state"]
@@ -717,7 +719,7 @@ def build_bundle(question: str, provider: str, pinned: list[str] | tuple[str, ..
 
 def compile_context(vault, question: str, provider: str, pinned: list[str],
                     policy: ContextPolicy = POLICY, conversation=None, recall: bool = False,
-                    conversation_id: str | None = None) -> ContextBundle:
+                    conversation_id: str | None = None, recall_index=None) -> ContextBundle:
     """Retrieve (one read snapshot) and compile. Raises ValueError for invalid pinned ids or conversation history.
     Retrieval reads only `question`, the current message: earlier turns never widen what is retrieved."""
     if conversation is not None:
@@ -732,9 +734,12 @@ def compile_context(vault, question: str, provider: str, pinned: list[str],
             raise ValueError(f"Not a source record (claims cannot be selected as evidence): {pin['id']}")
         if pin["kind"] == "unknown":
             raise ValueError(f"Selected source not found: {pin['id']}")
-    earlier = None
+    earlier = meaning = None
     if recall and conversation is not None:
         # A second read snapshot (ADR-0015 §5): the token is recomputed when the message is sent, and saving the turn
         # checks again that every quoted exchange still exists.
-        earlier = vault.recall_turns(conversation_id, recalling.POLICY.scan_limit)
-    return build_bundle(question, provider, pinned, facts, policy, conversation, earlier=earlier)
+        earlier = vault.recall_turns(conversation_id, recalling.POLICY.scan_limit,
+                                     recall_index.version if recall_index is not None else None)
+        if recall_index is not None and earlier:
+            meaning = recall_index.measure(retrieval_text(question, policy), earlier)
+    return build_bundle(question, provider, pinned, facts, policy, conversation, earlier=earlier, meaning=meaning)

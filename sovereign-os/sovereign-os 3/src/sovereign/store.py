@@ -31,7 +31,7 @@ from . import claims as rules
 # WITHOUT ROWID (ADR-0006, Issue #6), plus write-once evidence-set commitments (D-A) and the storage rejection
 # of embedded NUL in current canonical text and identifiers (D-C): SCHEMA5_ADDITIONS. 6 = schema 5 plus saved
 # conversations (ADR-0014, PROPOSED; founder decision 2026-12-05): SCHEMA6_ADDITIONS, purely additive.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 8
 # A hidden rowid let INSERT OR REPLACE / REPLACE naming an existing rowid, and UPDATE OR REPLACE ... SET rowid,
 # delete a row without firing its DELETE trigger whenever recursive_triggers is off (SQLite's default). Without a
 # rowid the only uniqueness constraint left is each table's primary key, which the BEFORE triggers guard.
@@ -393,6 +393,23 @@ SCHEMA6_ADDITIONS = f"""
     {_purge_conversations('claim', 'claim_tombstones')}
 """
 
+# --- Schema 8 (ADR-0022): local vectors for conversation recall -----------------
+# Derived from one saved exchange and disposable: rebuilt from it at any time, never exported, never authority. A vector
+# still says something about the text it came from, so it may not outlive it: the trigger removes it with its turn in
+# the same transaction, whatever deleted the turn (Forget, a restore's tombstone, a conversation, a raw connection
+# without foreign keys). 1536 = 384 numbers of 4 bytes; 128 = recall.MAX_CHUNKS.
+SCHEMA8_ADDITIONS = f"""
+    CREATE TABLE conversation_turn_vectors (
+        turn_id TEXT PRIMARY KEY REFERENCES conversation_turns(id) ON DELETE CASCADE,
+        index_version TEXT NOT NULL CHECK(typeof(index_version) = 'text' AND length(index_version) BETWEEN 1 AND 100),
+        vectors BLOB NOT NULL CHECK(typeof(vectors) = 'blob' AND length(vectors) BETWEEN 1536 AND 1536 * 128
+                                    AND length(vectors) % 1536 = 0)
+    ) WITHOUT ROWID;
+    CREATE TRIGGER conversation_turn_vectors_forget AFTER DELETE ON conversation_turns BEGIN
+        DELETE FROM conversation_turn_vectors WHERE turn_id = OLD.id;
+    END;
+"""
+
 
 class ForgetImpactChanged(Exception):
     """The effect of a Forget changed between its preview and its execution."""
@@ -546,7 +563,13 @@ class Vault:
                 raise RuntimeError(f"Vault schema {version} is newer than this software supports ({SCHEMA_VERSION}).")
             if version == SCHEMA_VERSION:
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_turn_refs'").fetchone():
-                    raise RuntimeError("Vault reports schema 6 but lacks its conversation tables; refusing rather than guessing.")
+                    raise RuntimeError(f"Vault reports schema {version} but lacks its conversation tables; refusing rather than guessing.")
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_turn_vectors'").fetchone():
+                    raise RuntimeError(f"Vault reports schema {version} but lacks its recall vectors table; refusing rather than guessing.")
+                db.execute("COMMIT")
+                return
+            if version == 6:
+                self._migrate_to_8(db)                                                          # 6 -> 8
                 db.execute("COMMIT")
                 return
             if version == 5:
@@ -554,6 +577,7 @@ class Vault:
                     # Only a pre-release draft of schema 5 (before D-A) lacks it; refuse rather than guess.
                     raise RuntimeError("Vault was created by a pre-release schema 5 draft; export records and restore into a new vault.")
                 self._migrate_to_6(db)                                                          # 5 -> 6
+                self._migrate_to_8(db)                                                          # 6 -> 8
                 db.execute("COMMIT")
                 return
             has_claims = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='claims'").fetchone()
@@ -576,6 +600,7 @@ class Vault:
                 db.execute(statement)
             # One transaction: either the vault is fully at the new version or unchanged.
             self._migrate_to_6(db)                                                              # 5 -> 6
+            self._migrate_to_8(db)                                                              # 6 -> 8
             db.execute("COMMIT")
         except Exception:
             if db.in_transaction:
@@ -593,7 +618,16 @@ class Vault:
             raise RuntimeError("Vault reports an older schema but already holds conversation tables; refusing rather than guessing.")
         for statement in _statements(SCHEMA6_ADDITIONS):
             db.execute(statement)
-        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        db.execute("PRAGMA user_version = 6")
+
+    @staticmethod
+    def _migrate_to_8(db: sqlite3.Connection) -> None:
+        """Schema 6 -> 8 (ADR-0022): add the recall vectors table and its trigger. Purely additive and empty: vectors are
+        made later, from the saved exchanges. Runs inside the caller's transaction. Schema 7 belongs to another change
+        and is merged before this one."""
+        for statement in _statements(SCHEMA8_ADDITIONS):
+            db.execute(statement)
+        db.execute("PRAGMA user_version = 8")
 
     @contextmanager
     def connection(self, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -1178,13 +1212,35 @@ class Vault:
                              WHERE t.id=?""", (item["id"],)).fetchone()
         return None if row is None else {**dict(row), "label": item.get("label"), "refs": self._turn_refs(db, item["id"])}
 
-    def recall_turns(self, exclude_conversation: str | None, limit: int) -> list[dict]:
+    def unembedded_turns(self, index_version: str, limit: int) -> list[dict]:
+        """Saved model replies with no vector of `index_version`, newest first. Archived conversations are included, so
+        unarchiving one needs no work."""
+        with self.connection() as db:
+            return [dict(r) for r in db.execute(
+                """SELECT t.id, t.message, t.reply FROM conversation_turns t WHERE t.kind = 'cloud' AND NOT EXISTS (
+                   SELECT 1 FROM conversation_turn_vectors v WHERE v.turn_id = t.id AND v.index_version = ?)
+                   ORDER BY t.created_at DESC, t.id LIMIT ?""", (index_version, limit)).fetchall()]
+
+    def save_vectors(self, turn_id: str, index_version: str, message: str, reply: str, vectors: bytes) -> bool:
+        """Store the vectors made from exactly this text. Refused when the exchange was deleted or forgotten while they
+        were being made, or when its id now names other text: a vector never outlives or misdescribes its source."""
+        with self.connection(write=True) as db:
+            if not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=? AND message=? AND reply=?",
+                                turn_id, message, reply):
+                return False
+            db.execute("DELETE FROM conversation_turn_vectors WHERE turn_id=?", (turn_id,))
+            db.execute("INSERT INTO conversation_turn_vectors(turn_id, index_version, vectors) VALUES (?,?,?)",
+                       (turn_id, index_version, vectors))
+            return True
+
+    def recall_turns(self, exclude_conversation: str | None, limit: int, index_version: str | None = None) -> list[dict]:
         """Saved exchanges another conversation may quote (ADR-0015), newest first, in ONE read snapshot.
 
         Only replies a model wrote (`kind = 'cloud'`), from conversations that are not archived and are not the one
         being written. `restricted` is positive validation: an exchange may leave the device only if every vault
         item its reply was compiled with still exists and is private (for a claim: it has evidence, and every source
-        exists and is private). `refs` are the kind-qualified items it depends on. Read-only; facts only."""
+        exists and is private). `refs` are the kind-qualified items it depends on. `vectors` are the exchange's stored
+        vectors of `index_version`, or None. Read-only; facts only."""
         blocked = """EXISTS (SELECT 1 FROM conversation_turn_refs r WHERE r.turn_id = t.id AND (
             (r.item_kind = 'record' AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = r.item_id AND x.sensitivity = 'private'))
             OR (r.item_kind = 'claim' AND (
@@ -1194,11 +1250,12 @@ class Vault:
                            WHERE s.claim_id = r.item_id AND (x.id IS NULL OR x.sensitivity != 'private'))))))"""
         with self.connection() as db:
             rows = db.execute(f"""SELECT t.id, t.conversation_id, t.message, t.reply, t.provider, t.model, t.created_at,
-                                  {self._TITLE} AS title, {blocked} AS restricted
+                                  {self._TITLE} AS title, {blocked} AS restricted, v.vectors
                                   FROM conversation_turns t JOIN conversations c ON c.id = t.conversation_id
+                                  LEFT JOIN conversation_turn_vectors v ON v.turn_id = t.id AND v.index_version = ?
                                   WHERE t.kind = 'cloud' AND c.archived_at IS NULL AND t.conversation_id != ?
                                   ORDER BY t.created_at DESC, t.id LIMIT ?""",
-                              (exclude_conversation or "", limit)).fetchall()
+                              (index_version, exclude_conversation or "", limit)).fetchall()
             return [{**dict(row), "restricted": bool(row["restricted"]), "refs": self._turn_refs(db, row["id"])}
                     for row in rows]
 
