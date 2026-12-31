@@ -275,7 +275,7 @@ def test_a_stopped_search_lists_its_queries_and_a_retry_honours_the_switch(page,
     expect(page.locator(".research-tasks .searching p").first).to_have_text("average lantern price")
     expect(page.locator(".research-tasks .searching p").first).to_have_text("average lantern price")
     page.get_by_role("button", name="Stop generation").first.click()
-    expect(page.locator(".msg.interrupted .web-query")).to_contain_text([f"Task: {TASK}", "average lantern price"])
+    expect(page.locator(".msg.interrupted .web-query")).to_contain_text([f"Task (did not finish): {TASK}", "average lantern price"])
     page.click("#web-toggle")
     page.get_by_role("button", name="Retry with fresh approval").click()
     expect(page.locator(".msg.review")).to_be_visible()
