@@ -44,7 +44,8 @@ function uid(){return globalThis.crypto?.randomUUID?crypto.randomUUID():Date.now
 // --- Conversations: saved by the server once a turn completes (ADR-0014); the tab shows and sends them -----------
 // The tab never writes a turn: /api/ask stores a completed one from the bundle the server compiled. The tab only asks
 // for titles, archiving and deletion, and loads saved conversations at start and when one is opened.
-const saveIds=(chat,turn)=>({conversation_id:chat.id,turn_id:turn.id,...(turn.replaces?{replaces:turn.replaces}:{})});
+// An exchange that was never saved is replaced only in this tab: the vault does not hold it and would refuse.
+const saveIds=(chat,turn)=>({conversation_id:chat.id,turn_id:turn.id,...(turn.replaces&&!chat.turns.find(t=>t.id===turn.replaces)?.unsaved?{replaces:turn.replaces}:{})});
 function sync(chat,path,options){
   if(chat.fixture)return Promise.resolve(null);
   return api(`/api/conversations/${encodeURIComponent(chat.id)}${path||""}`,options).catch(e=>{
@@ -196,7 +197,7 @@ async function openChat(chat){
       const data=await readConversation(chat.id);
       if(seq!==openSeq)return;
       chat.turns=savedTurns(chat,data);chat.customTitle=data.custom_title;
-      chat.loaded=true;
+      chat.loaded=true;chat.unsure=false;
     }catch(e){if(seq!==openSeq)return;$("composer-note").textContent=`This conversation could not be opened: ${e.message}`;return}
   }
   state.draftWeb=true;state.activeId=chat.id;showView("chat");drawChatList();drawChat();closeSidebar();
@@ -221,7 +222,7 @@ async function reloadChat(chat,keep=null,lost=0,reason="changed"){
   try{
     const data=await readConversation(chat.id);
     if(chat.reloadSeq!==seq||!state.chats.includes(chat))return false;
-    turns=savedTurns(chat,data);chat.customTitle=data.custom_title;chat.saved=true;chat.loaded=true;
+    turns=savedTurns(chat,data);chat.customTitle=data.custom_title;chat.saved=true;chat.loaded=true;chat.unsure=false;
     if(lost){const last=turns[turns.length-1];if(last?.status==="cleared"){last.count+=lost;last.reason="changed"}else turns.push(notice(lost,"changed"))}
   }catch(e){
     if(chat.reloadSeq!==seq||!state.chats.includes(chat))return false;
@@ -463,7 +464,7 @@ function invalidateFrom(chat,index,reason){
   // the title and the messages, and opening the conversation again reads the vault (ADR-0020).
   const vaultDecides=reason==="restore"||reason==="unknown";
   if(chat.customTitle){chat.customTitle=null;if(!vaultDecides)saveTitle(chat)}
-  if(vaultDecides&&chat.saved)chat.loaded=false;
+  if(vaultDecides&&chat.saved){chat.loaded=false;chat.unsure=reason==="unknown"}
   chat.turns=[...chat.turns.slice(0,index),{id:uid(),status:"cleared",count,reason,seq:0}];
 }
 // A turn keeps for display only what is still in the vault: forgotten items are removed from its context and preview,
@@ -493,6 +494,12 @@ function limitMessage(){
   return `This message is longer than ${max.toLocaleString()} characters, the limit for one message (count beside the box). Nothing was sent and your text is kept. Shorten or split it, or save the material as a text source in Memory (up to 10,000 characters per record) and pin it: eligible excerpts of pinned records are then offered in the usual context review, and sensitive records never leave this device.`;
 }
 async function send(){
+  // After a restore or a failed reading this tab does not hold the earlier messages: read them, so they are not left out.
+  // Before the box is read, because the person can go on typing meanwhile. Not after a deletion whose outcome is unknown.
+  const shown=activeChat();
+  if($("message").value.trim()&&shown?.saved&&!shown.loaded&&!shown.unsure&&!pendingTurn(shown)){
+    await openChat(shown);if(!shown.loaded||state.activeId!==shown.id)return;
+  }
   const text=$("message").value.trim();if(!text)return;
   if(overLimit(text)){updateComposer();$("message").focus();return}
   if(state.draftFiles.some(f=>f.status==="reading"))return;
@@ -500,8 +507,6 @@ async function send(){
   if(files.length&&$("provider").value==="local"){fileNotice("Local search reads your memory only. Choose a model to use these files, or remove them.");return}
   const chat=activeChat()||newChat();
   if(pendingTurn(chat)){updateComposer();return}
-  // After a restore or a failed reading this tab does not hold the earlier messages: read them, so they are not left out.
-  if(chat.saved&&!chat.loaded){await openChat(chat);if(!chat.loaded||state.activeId!==chat.id||pendingTurn(chat))return}
   // A failed regeneration can be retried only while it is the conversation's last exchange. Sending a new message
   // abandons it, so a later retry can never remove an exchange whose reply the new turns may repeat, together with
   // the record of what that exchange used (ADR-0008 §6.2).

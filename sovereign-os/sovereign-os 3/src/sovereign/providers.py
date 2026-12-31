@@ -326,11 +326,11 @@ def _configuration(provider: str):
         models.insert(0, default)
     if not default and models:
         default = models[0]
+    if provider == "openrouter" and any("online" in m.lower().split(":")[1:] for m in models):
+        raise ValueError("OpenRouter models ending in :online search the web and are excluded.")
     discovered=cached(provider).get("models",{})
     models=list(dict.fromkeys([*models,*discovered]))
     if provider == "openrouter":            # discovered names too: this suffix searches the web
-        if any("online" in m.lower().split(":")[1:] for m in (default or "", *models) if m not in discovered):
-            raise ValueError("OpenRouter models ending in :online search the web and are excluded.")
         models = [m for m in models if "online" not in m.lower().split(":")[1:]]
     if len(models)>2500 or any(not registry.MODEL_ID.fullmatch(m) for m in models):
         raise ValueError("Invalid model configuration")

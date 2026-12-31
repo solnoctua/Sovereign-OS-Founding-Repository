@@ -757,12 +757,12 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     async def running_replies():
         """Replies being written now, for a page that was closed or locked meanwhile. One that rests on something
         forgotten since is not named: it will not be saved either."""
-        return {"replies": [r.about for r in list(running.running.values()) if standing(r)]}
+        return {"replies": [r.about for r in list(running.running.values()) if await asyncio.to_thread(standing, r)]}
 
     @app.get("/api/replies/{turn_id}")
     async def follow_reply(turn_id: ConversationId):
         reply = running.running.get(turn_id)
-        if reply is None or not standing(reply):
+        if reply is None or not await asyncio.to_thread(standing, reply):
             raise HTTPException(404, "This reply is not being written.")
 
         def opening(line: str) -> str:

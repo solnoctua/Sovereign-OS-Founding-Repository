@@ -1072,6 +1072,12 @@ def _behind(lineage: _Lineage, refs: Mapping, bits: dict) -> dict[str, int]:
     return found
 
 
+def _decoded(address: str) -> str:
+    """A page address as a person reads it: `caf%C3%A9` is `café`. This file imports no network module, urllib included."""
+    raw = re.sub(rb"%([0-9A-Fa-f]{2})", lambda m: bytes.fromhex(m[1].decode()), address.encode("utf-8", "replace"))
+    return raw.decode("utf-8", "replace")
+
+
 def _missing_here(db: sqlite3.Connection, turn_ids: set[str], backup_turns: list[tuple], backup_refs: dict) -> dict[str, tuple[set, bool]]:
     """For these exchanges, held both here and in the backup: the references behind the backup's one that are not behind
     this one, and whether only the backup's one rests on a link that leads nowhere. Compared once for what disclosure
@@ -1590,7 +1596,7 @@ class Vault:
                    JOIN conversations c ON c.id = t.conversation_id WHERE t.id=?""", (turn_id,)).fetchone()
             # What the person attached and what was searched for belong to the exchange as much as its words (ADR-0025).
             held = [f"{r[0]}\n{r[1]}" for r in db.execute("SELECT name, text FROM conversation_turn_files WHERE turn_id=?", (turn_id,))]
-            held += [r[0] for r in db.execute("SELECT title || ' ' || coalesce(url, '') FROM conversation_turn_web WHERE turn_id=?", (turn_id,))]
+            held += [_decoded(r[0]) for r in db.execute("SELECT title || ' ' || coalesce(url, '') FROM conversation_turn_web WHERE turn_id=?", (turn_id,))]
             candidates[turn_id, None] = "\n".join([message, reply, *held])
             if title:
                 candidates[None, conversation] = str(title)

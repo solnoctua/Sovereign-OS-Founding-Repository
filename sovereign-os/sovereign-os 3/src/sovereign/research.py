@@ -121,7 +121,9 @@ def _plain(text: str, grouped=_GROUPED) -> str:
     def expanded(zeros):
         return lambda m: m[1] + (m[2] or "").ljust(zeros, "0")
     text = re.sub(r"(?<![\d.,])(\d{1,6})[.,](\d{1,3})\s?k(?![^\W_])", expanded(3), text)          # 48.2k
-    text = re.sub(r"(?<=\$)\s?(\d{1,6})(?:[.,](\d{1,6}))?\s?mn?(?![^\W_])", expanded(6), text)     # $1.2m
+    for before, after in ((_MONEY + r"\s?", ""), ("", r"(?=\s?" + _MONEY + ")")):                   # $1.2m, eur 1.2m, 1.2m eur
+        text = re.sub(rf"({before})(?<![\d.,])(\d{{1,6}})(?:[.,](\d{{1,6}}))?\s?mn?(?![^\W_]){after}",
+                      lambda m: m[1] + m[2] + (m[3] or "").ljust(6, "0"), text)
     text = re.sub(r"(?<=\d)(?<!\b401)\s?k(?![^\W_])", "000", text)        # not the pension plan
     return grouped.sub(lambda m: re.sub(r"\D", "", m[0]), text)
 
@@ -148,7 +150,7 @@ def _streets(words: list[str]) -> set[tuple[str, ...]]:
             for size in (1, 2, 3):
                 for name in (words[i + 1:i + 1 + size], words[max(i - size, 0):i]):
                     if len(name) == size and (
-                            _STREET_LAST.fullmatch(name[-1]) and (size > 1 or _COMPOUND.fullmatch(name[0])) and not any(w in _COMMON - {"the"} or w in _UNITS or w.isdigit() for w in name[:-1])
+                            _STREET_LAST.fullmatch(name[-1]) and (size > 1 or _COMPOUND.fullmatch(name[0])) and not any(w in _COMMON - {"the"} or w in _UNITS or w.isdigit() for w in name[:-1]) and name != ["the", "way"]
                             or size > 1 and _STREET_FIRST.fullmatch(name[0]) and name[-1] not in _COMMON and not name[-1].isdigit()):
                         out.add((*name, number))
     return out
@@ -242,7 +244,7 @@ class Guard:
                 self.figures[number] = self.figures.get(number, False) or money
             self.long.update(found.long)
         self.figures = {n: m for n, m in self.figures.items() if n not in self.own.exact}
-        self.long = {n: m for n, m in self.long.items() if n not in self.own.long}
+        self.long = {n: m for n, m in self.long.items() if n not in self.own.long and n not in self.own.loose}
         self.addresses = self._addresses(private + "\n" + replies) - self._addresses(own)
 
     @staticmethod

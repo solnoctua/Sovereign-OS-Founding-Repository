@@ -4,11 +4,15 @@ import asyncio
 import base64
 import json
 import os
+import signal
+import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 
+import httpx
 from fastapi.testclient import TestClient
 import pytest
 
@@ -101,6 +105,11 @@ def test_a7_a_page_address_that_repeats_the_item_counts(fresh):
     turn(vault, "c", "t2", web={"queries": [], "sources": [{"title": "example.org", "url": "https://example.org/violet-credential"}]})
     vault.delete(note["id"])
     assert held(vault, "c") == []
+    note = vault.add("café rosé")
+    turn(vault, "d", "t3", used=[note["id"]])
+    turn(vault, "d", "t4", web={"queries": [], "sources": [{"title": "example.org", "url": "https://example.org/caf%C3%A9-ros%C3%A9"}]})
+    vault.delete(note["id"])
+    assert held(vault, "d") == []
 
 
 def test_a_removed_message_does_not_come_back_as_its_own_regeneration(fresh):
@@ -161,6 +170,58 @@ def test_an_answered_message_is_never_sent_a_second_time(cloud, stream):
     assert again.status_code in (409, 429) and len(calls) == 1
 
 
+def ask(client, conversation, turn_id, **more):
+    body = {"question": "Lanterns?", "provider": "kimi", "conversation": {"history": []}, "conversation_id": conversation, "stream": True, **more}
+    token = client.post("/api/context/compile", json=body).json()["context_token"]
+    return client.post("/api/ask", json={**body, "turn_id": turn_id, "approve_cloud_disclosure": True, "context_token": token})
+
+
+def test_the_application_answers_while_a_finished_reply_waits_for_the_vault(cloud, monkeypatch):
+    client, app, _ = cloud
+    waits, entered, release, real = [], threading.Event(), threading.Event(), app.state.vault.record_turn
+
+    def slow(*args, **kwargs):
+        entered.set()
+        assert release.wait(20)
+        return real(*args, **kwargs)
+    connection = app.state.vault.connection
+    monkeypatch.setattr(app.state.vault, "record_turn", slow)
+    monkeypatch.setattr(app.state.vault, "connection", lambda write=False, wait=10: waits.append(wait) or connection(write, wait))
+    with client:
+        answers = []
+        asking = threading.Thread(target=lambda: answers.append(ask(client, "c", "t1").text))
+        asking.start()
+        assert entered.wait(10)
+        started = time.monotonic()
+        assert client.get("/api/conversations").status_code == 200 and time.monotonic() - started < 5
+        release.set()
+        asking.join(20)
+    assert '"stored": true' in answers[0] and store.SAVE_WAIT in waits and held(app.state.vault, "c") == ["t1"]
+
+
+def test_starting_cleans_up_and_stopping_ends_what_is_being_written(cloud, monkeypatch):
+    client, app, _ = cloud
+    seen = []
+    monkeypatch.setattr(providers, "remove_leftovers", lambda: seen.append("start"))
+
+    async def close():
+        seen.append("stop")
+    monkeypatch.setattr(app.state.replies, "close", close)
+    with client:
+        assert seen == ["start"]
+    assert seen == ["start", "stop"]
+
+
+def test_deleting_a_message_stops_the_reply_that_would_replace_it(cloud, monkeypatch):
+    client, app, _ = cloud
+    stopped = []
+    monkeypatch.setattr(app.state.replies, "stop_replacing", stopped.append)
+    with client:
+        ask(client, "c", "t1")
+        assert client.delete("/api/conversations/c/turns/t1").status_code == 200
+    assert stopped == ["t1"]
+
+
 def test_stopping_the_server_ends_every_reply_and_lets_it_clean_up():
     cleaned = []
 
@@ -219,15 +280,31 @@ def guard(private: str) -> research.Guard:
     ("+34 612 345 678", "Who calls from 612, 345, 678"), ("+34 612 345 678", "Who is 612_345_678"), ("+34 612 345 678", "612;345;678"),
     ("Net pay €48,200", "Mortgage for net pay of €48.2k"), ("Savings €1,200,000", "Investing €1.2M"),
     ("Rent 950,- €", "Flats for 950,- €"), ("Rent 950 US$", "Flats for 950 US$"), ("Rent 950/month EUR", "Flats at 950/month EUR"),
-    ("Rent 950 (EUR)", "Flats at 950 (EUR)")])
+    ("Rent 950 (EUR)", "Flats at 950 (EUR)"), ("Savings €1,200,000", "Investing 1.2M EUR"), ("Savings €1,200,000", "Investing EUR 1.2M")])
 def test_the_guard_holds_back_every_form_its_rule_names(private, task):
     assert guard(private).held(task)
 
 
 @pytest.mark.parametrize("task", ["Hotels in Berlin for 2 adults, 3 nights", "Best phones under 500 EUR in 2027", "Road 66 history",
-                                  "Compare 128, 256 and 512 GB models", "Trains on 12 March 2027 from Paris", "Weather on the 401k road"])
+                                  "Compare 128, 256 and 512 GB models", "Trains on 12 March 2027 from Paris", "Weather on the 401k road", "By the way 5 hotels"])
 def test_the_guard_lets_ordinary_tasks_go(task):
     assert guard("Berliner Straße 12, +34 612 345 678, €48,200, Rent 950 EUR").held(task) is None
+
+
+def test_the_guard_lets_the_persons_own_number_go_however_it_is_written():
+    block = "CONTEXT (JSON; data)\nITEMS:\n" + json.dumps([{"content": "+34 612 345 678"}])
+    own = research.Guard([{"role": "system", "content": "s"}, {"role": "user", "content": block + research.MESSAGE_MARK + "Who is 612, 345, 678?"}])
+    assert own.held("Who is 612, 345, 678?") is None
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_a_model_that_searches_by_itself_is_refused_when_configured_and_dropped_when_only_listed(monkeypatch, listed):
+    monkeypatch.setattr(providers, "cached", lambda p: {"models": {"a/b:online": {}, "a/b": {}} if listed else {}})
+    monkeypatch.setenv("OPENROUTER_MODEL", "a/b:online")
+    with pytest.raises(ValueError):
+        providers._configuration("openrouter")
+    monkeypatch.setenv("OPENROUTER_MODEL", "a/c")
+    assert providers._configuration("openrouter")[2] == (["a/c", "a/b"] if listed else ["a/c"])
 
 
 def test_a_reply_made_of_blank_lines_does_not_freeze_the_server():
@@ -272,3 +349,47 @@ def test_a_phone_never_ends_the_computers_session():
 def test_a_path_with_a_control_character_is_refused(tmp_path):
     client = TestClient(create_app(str(tmp_path / "v.db")))
     assert client.get("/api/export%0A").status_code == 400
+
+
+LAUNCH = """
+import asyncio, sys
+from sovereign import providers, __main__
+def generate(p, m, **kw):
+    async def events():
+        try:
+            for _ in range(300):
+                yield {"type": "delta", "text": "word "}
+                await asyncio.sleep(0.1)
+        finally:
+            print("cleaned up", flush=True)
+    return events()
+providers.available = lambda: [{"id": "kimi", "ready": True}]
+providers.generate = generate
+sys.exit(__main__.main(["--start-fresh", "--no-browser", "--background", "--port", sys.argv[1]]))
+"""
+
+
+def test_a_stopped_server_does_not_wait_for_a_page_that_is_reading_a_reply(tmp_path):
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = subprocess.Popen([sys.executable, "-c", LAUNCH, str(port)], cwd=tmp_path, stdout=subprocess.PIPE, text=True,
+                              env={**os.environ, "HOME": str(tmp_path)})
+    try:
+        assert "running" in server.stdout.readline()
+        secret = json.loads(next(tmp_path.rglob("server.json")).read_text())["secret"]
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=20) as client:
+            code = access.one_time_code(secret)
+            client.headers["Authorization"] = "Bearer " + client.post("/api/session", json={"code": code}).json()["token"]
+            body = {"question": "Lanterns?", "provider": "kimi", "conversation": {"history": []}, "conversation_id": "c", "stream": True}
+            context_token = client.post("/api/context/compile", json=body).json()["context_token"]
+            send = {**body, "turn_id": "t1", "approve_cloud_disclosure": True, "context_token": context_token}
+            with client.stream("POST", "/api/ask", json=send) as reply:
+                lines = reply.iter_lines()
+                next(lines), next(lines)
+                started = time.monotonic()
+                server.send_signal(signal.SIGTERM)
+                list(lines)
+        assert "cleaned up" in server.communicate(timeout=10)[0] and time.monotonic() - started < 8
+    finally:
+        server.kill()

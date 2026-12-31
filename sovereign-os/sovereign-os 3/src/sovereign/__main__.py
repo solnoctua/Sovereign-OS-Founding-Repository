@@ -67,6 +67,7 @@ def start(args) -> int:
         async def shutdown(self, sockets=None):
             with contextlib.suppress(private_files.Refused, OSError):
                 private_files.clear_run()
+            await config.app.state.replies.close()      # or it would wait until every reply being read has ended
             await super().shutdown(sockets)
 
     # No access log: it would print search words, which are part of a request's address.

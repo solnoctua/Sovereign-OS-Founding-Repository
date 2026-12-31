@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import sqlite3
 import threading
 import time
 
@@ -2438,3 +2439,36 @@ def test_a_formula_in_a_reply_cannot_lie_over_the_next_review(page, server, monk
     assert page.evaluate(covered) == 0
     page.add_style_tag(content=".mixed-response{contain:none !important}")                # the formula would reach it
     assert page.evaluate(covered) > 0
+
+
+def test_regenerating_a_reply_that_was_never_saved_keeps_the_new_one(page, server, monkeypatch):
+    vault = server["app"].state.vault
+    real = vault.record_turn
+
+    def full(*args, **kwargs):
+        raise sqlite3.OperationalError("disk is full")
+    monkeypatch.setattr(vault, "record_turn", full)
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    expect(page.locator("#messages")).to_contain_text("This exchange was not saved")
+    monkeypatch.setattr(vault, "record_turn", real)
+    page.get_by_role("button", name="Regenerate").click()
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from")
+    page.wait_for_timeout(300)
+    expect(page.locator("#messages")).to_contain_text("Reply 2 from")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+    assert len(vault.get_conversation(vault.list_conversations()[0]["id"])["turns"]) == 1
+
+
+def test_what_is_typed_while_the_conversation_is_read_again_is_what_is_sent(page, server):
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    page.evaluate("activeChat().loaded=false; activeChat().turns=[]; drawChat()")
+    held = []
+    page.route("**/api/conversations/*", lambda route: held.append(route))
+    page.fill("#message", "And what")
+    page.press("#message", "Enter")
+    page.wait_for_timeout(200)
+    page.fill("#message", "And what follows from it?")
+    held[0].continue_()
+    expect(page.locator(".msg.review")).to_be_visible()
+    assert page.evaluate("activeChat().turns.at(-1).message") == "And what follows from it?"

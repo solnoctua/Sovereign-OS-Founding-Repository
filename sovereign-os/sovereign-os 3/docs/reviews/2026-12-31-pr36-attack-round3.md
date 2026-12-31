@@ -28,6 +28,12 @@ Result: no P0, two P1, thirteen P2 and about twenty P3. Regressions are in `test
 | D6 Deleting did not reach other tabs | P2 | They are told |
 | A4 to A7, C7 to C10, D7 to D10, P3-1, P3-5 | P3 | Repaired; for C10, models that search without saying so in their name remain |
 
+## Review of the repairs
+
+A fifth fresh session reviewed the repairs at `768891f` and found one P2 (regenerating a reply that was never saved lost both
+replies) and nine P3. The P2 and the P3 defects are repaired and the missing regressions added. Among them: stopping Sovereign no longer
+waits for a page that is reading a reply. That session did not see these last changes.
+
 ## Open, all P3
 
 - **A8:** a claim with the id `.` or `..`, possible only from a hand-made backup, cannot be opened or deleted by its address.
