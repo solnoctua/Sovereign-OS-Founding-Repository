@@ -297,3 +297,16 @@ def test_a_reply_that_rests_on_nothing_a_forget_reached_is_saved_after_it(vault)
     assert saved["stored"] and ids(vault, "e") == ["apart", "late"]
     fence = dict(items=[], recalled=[{"turn_id": "quotes", "label": "C1"}], rests_on=[])
     assert vault.reply_stands(conversation_id="e", revision=vault.conversation_revision("e"), **fence)   # asked after the Forget
+
+
+def test_a_reply_requested_while_a_forget_is_being_written_is_older_than_it(vault, monkeypatch):
+    item, seen, remove = scenario(vault), [], vault._remove_turns
+
+    def meanwhile(*args, **kwargs):
+        seen.append(vault.conversation_revision("e"))                          # its own connection: the vault as it was
+        return remove(*args, **kwargs)
+    monkeypatch.setattr(vault, "_remove_turns", meanwhile)
+    vault.delete(item)
+    fence = dict(items=[], recalled=[{"turn_id": "quotes", "label": "C1"}], rests_on=[])
+    assert seen and not vault.reply_stands(conversation_id="e", revision=seen[0], **fence)
+    assert vault.reply_stands(conversation_id="e", revision=vault.conversation_revision("e"), **fence)
