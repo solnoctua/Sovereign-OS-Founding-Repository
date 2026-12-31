@@ -284,24 +284,20 @@ def test_a_backup_of_turns_saved_by_the_application_restores_and_keeps_recall_an
 TURN = dict(kind="cloud", provider="anthropic", model="m", reported_model=None, usage=None)
 
 
-def test_a_quoted_exchange_is_judged_on_the_history_it_was_written_from(client):
+def test_a_quoted_exchange_brings_the_dependencies_of_the_history_it_was_written_from(client):
     # A1 retrieves a record. A2 follows it and repeats it from history without retrieving anything. B1 quotes only
-    # A2. Forgetting the record deletes A2 for its position; B1 stays on the device and never leaves it again, and the
-    # preview says so (ADR-0015, decision 6; how far Forget follows is founder decision D-3).
+    # A2. Forgetting the record must still reach B1, and until then A2 counts as depending on the record.
     record = note(client, "Helios Orbital leases its launch pads from the port authority.")
     vault = client.app.state.vault
     item = [{"id": record, "type": "record", "role": "evidence", "label": "E1"}]
     vault.record_turn("a", "a1", message="Who owns the Helios launch pads?", reply="The port authority.", items=item, **TURN)
     vault.record_turn("a", "a2", message="Helios launch pads again?", reply="Helios leases its launch pads.", items=[], **TURN)
     (quoted,) = [t for t in vault.recall_turns("b", 10) if t["id"] == "a2"]
-    assert quoted["restricted"] is False
+    assert quoted["refs"] == [f"record:{record}"] and quoted["restricted"] is False
     assert vault.record_turn("b", "b1", message="Compare.", reply="Helios leases them.", items=[],
                              recalled=[{"turn_id": "a2", "label": "C1"}], **TURN)["stored"]
-    plan = vault.forget_preview(record)
-    assert (plan["exchanges_forgotten"], plan["exchanges_restricted"]) == (2, 1)
     vault.delete(record)
-    assert client.get("/api/conversations/a").json()["turns"] == []
-    assert {t["id"]: t["restricted"] for t in vault.recall_turns("c", 10)} == {"b1": True}
+    assert client.get("/api/conversations/b").json()["turns"] == []
 
 
 def test_an_exchange_after_one_that_used_non_private_memory_never_leaves_the_device(client):
@@ -346,6 +342,6 @@ def test_a_quoted_conversation_is_named_by_its_first_message_never_by_a_title_th
                       items=[{"id": record, "type": "record", "role": "evidence", "label": "E1"}], **TURN)
     assert client.patch("/api/conversations/a", json={"title": "Helios leases pads from the port authority"}).status_code == 200
     (quoted,) = [t for t in vault.recall_turns("b", 10) if t["id"] == "a1"]
-    assert quoted["title"] == "Tell me about Helios Orbital." and vault.exchange_refs(["a1"]) == {"a1": []}
+    assert quoted["title"] == "Tell me about Helios Orbital." and quoted["refs"] == []
     vault.record_turn("b", "b1", message="Compare.", reply="A launch company.", items=[], recalled=[{"turn_id": "a1", "label": "C1"}], **TURN)
     assert client.get("/api/conversations/b").json()["turns"][0]["recalled"][0]["title"] == "Tell me about Helios Orbital."

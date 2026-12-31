@@ -140,7 +140,7 @@ def suffix_scenario(vault):
     turn(vault, "c1", "a3")
     vault.set_conversation("c1", title="Repeats the used text")
     turn(vault, "c2", "b1")
-    turn(vault, "c2", "b2", recalled=["a2"])       # only an inherited reference
+    turn(vault, "c2", "b2", recalled=["a3"])       # rests on `used` only through a3's place after a2
     turn(vault, "c3", "d1", claims=[claim["id"]])
     turn(vault, "c4", "e1", records=[keep["id"]])
     return used, claim
@@ -191,8 +191,8 @@ def test_an_item_tombstoned_in_the_backup_withholds_the_turns_that_used_it(fresh
 
 
 @pytest.mark.parametrize("written_out", [False, True])
-def test_an_inherited_reference_is_derived_again_and_does_not_escape_forget(fresh, written_out):
-    """A backup leaves out a reference held only through a quotation; one that has it restores the same."""
+def test_forget_reaches_a_restored_quotation_with_or_without_a_copied_reference(fresh, written_out):
+    """Earlier versions also stored, in the quoting turn, the references of what it quotes."""
     vault = fresh()
     used, _ = suffix_scenario(vault)
     backup = vault.export()
@@ -202,7 +202,7 @@ def test_an_inherited_reference_is_derived_again_and_does_not_escape_forget(fres
         quoting["refs"] = [["record", used["id"]]]
     target = fresh()
     target.restore_trusted(backup)
-    assert rows(target) == rows(vault)
+    assert digest(target.export()) == digest(backup)
     target.delete(used["id"])
     assert turns_of(target, "c2") == ["b1"]
 
@@ -273,7 +273,7 @@ def test_a_restored_exchange_never_binds_to_another_item_with_the_same_id(fresh,
     assert same.restore_trusted(backup)["conversation_turns_restored"] == 2
 
 
-def test_deriving_references_follows_each_quotation_once():
+def test_what_rests_on_an_exchange_is_followed_once_per_link():
     """F-7: a chain in which each exchange quotes the next took one full pass per exchange."""
     class Counted(dict):
         reads = 0
@@ -282,10 +282,9 @@ def test_deriving_references_follows_each_quotation_once():
             self.reads += 1
             return super().get(*args)
     n = 3000
-    refs = {k: set() for k in range(n)} | {n: {("record", "R")}}
-    quoted_by = Counted({k + 1: [k] for k in range(n)})
-    store._spread(dict(refs), refs, quoted_by)
-    assert all(refs.values()) and quoted_by.reads <= 2 * n + 1
+    lineage = store._Lineage((f"t{k}", f"c{k}", "cloud", json.dumps([{"id": f"t{k + 1}", "type": "recall"}] if k < n else [])) for k in range(n + 1))
+    lineage.dependents = Counted(lineage.dependents)
+    assert len(lineage.reach([f"t{n}"])) == n + 1 and lineage.dependents.reads == n + 1
 
 
 # --- A target that already has conversations -----------------------------------------------------------------

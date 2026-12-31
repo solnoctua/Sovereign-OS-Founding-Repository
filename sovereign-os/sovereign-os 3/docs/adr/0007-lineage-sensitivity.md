@@ -770,17 +770,21 @@ disclosure was chosen. These additions need the same review and ratification as 
   effectively `private`, if it names an exchange that no longer exists or cannot be read, or if it rests on a restricted
   one: the cloud exchange before it in its conversation (ADR-0008 §6.2), or one it quotes, however many steps back.
   `store._Lineage` computes this when it is read, from positions and the stored `recall` entries, so exchanges saved by
-  earlier versions and restored ones follow the same rule. Recall, history and the Forget preview all use it.
-- **References are not copied along a conversation.** An exchange holds its own items and those held by the exchanges it
-  quotes (ADR-0015 §6). An earlier draft also copied everything before it. That made backups grow about elevenfold and
-  let one Forget remove most chats, without the preview saying so.
+  earlier versions and restored ones follow the same rule. Recall, history, Forget and restore all use it.
+- **References are not copied.** An exchange stores references to its own items only. What it rests on otherwise is always
+  followed through `_Lineage`. Earlier drafts copied references along conversations and quotations, which made the vault
+  or the backup several times larger and gave no further guarantee.
 - **Deleting an exchange frees nothing.** Before it goes, it hands its references, and the names of what it rested on, to
   the exchanges that quote it and to the next one in its conversation. Without that, deleting an exchange would hide what
   later text rests on. What was cloud-eligible stays so.
-- **Forget** removes what ADR-0014 and ADR-0015 promise: exchanges that used an item, exchanges that quote those, and
-  everything after either in the same conversation. **It does not remove an exchange that quotes one removed only for its
-  position.** Such an exchange may repeat forgotten text. It stays on this device and is never cloud-eligible again. The
-  preview counts both groups, the impact token binds them, and the dialog shows them.
+- **Forget removes everything that rests on the item:** the exchanges that used it, those that quote one of these, and
+  everything after any of them in the same conversation, repeated until nothing more is found. Here local exchanges count
+  as a place in the conversation too (the suffix rule of ADR-0008 §6.2). Deleting a claim, and the tombstones a trusted
+  restore applies, do the same. The preview runs the same code in the same transaction as the deletion, the impact token
+  binds the exact set, and a claim now has a preview and token too.
+- **Kept but restricted** therefore no longer results from a Forget. It remains where a link cannot be followed: an
+  exchange quoted one that a version before this deleted, its stored `items` cannot be read, or its list of links outgrew
+  the storage bound. Forget cannot know what those rest on, so it cannot count or remove them; they never leave the device.
 - **History (ADR-0008, ADR-0016).** Earlier turns were resent without any sensitivity check. When a request names its
   conversation, every exchange in its history must now be a saved exchange of that conversation, matched by exact message
   and reply (by the first 1,000 characters when the reply is longer than the 16,000 one message may carry, because the

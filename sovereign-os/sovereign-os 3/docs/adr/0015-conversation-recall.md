@@ -39,24 +39,28 @@ question. That is the single largest gap between this application and the produc
    and is effectively private under ADR-0007's rule, lineage and evidence-set integrity included, and nothing it rests on
    is restricted: the exchanges before it, those it quotes, and so on back (ADR-0007 §20). Otherwise it is listed as `sensitive_cloud` and never sent. The recall read is a second snapshot; the token is recomputed on send and saving
    re-checks that every quoted exchange exists.
-6. **Forget.** A saved turn inherits the vault references held by every exchange it quoted, so the existing Forget triggers
-   remove it with the item, in the same transaction. No schema change (schema stays 6). It does not inherit those of
-   the exchanges *before* the one it quoted. If that one is removed only because it came later in its conversation, the
-   quoting turn stays on this device, restricted: it is never sent to a cloud model again (ADR-0007 §20).
-   - **Known cost.** Quotations of quotations carry references on without end. In a synthetic vault (1,000 records, 25
-     topics, three same-topic quotations per turn, one turn in five also quoting another topic), one Forget removed a
-     median 8% and at most 71% of 2,000 saved exchanges, and 22% and 88% of 4,000. Without cross-topic quotation: 3% and
-     5% of 2,000. The Forget dialog says how many before anything is removed.
-     References also fill the vault file: 780 MiB for 14,600 exchanges, against 84 MiB with the alternative.
-   - **Another alternative (D-3).** An earlier repair (PR 35) also copied the references of the exchanges *before* the
-     quoted one, so Forget removed the quoting turn as well. This decision replaces it. Copying everything before the
-     quoted and the new exchange was measured: a median 23% and at most 80% of 2,000 removed, and a 216 MiB backup for 4,000.
-   - **Alternative for the founder (D-3).** Inherit only the quoted turn's own items: at most 5% of 2,000. Turns two quotations away would then stay, restricted, instead of being removed.
+6. **Forget removes everything that rests on the forgotten item**, in one transaction: exchanges that used it, exchanges
+   that quote those, everything after either in the same conversation, and so on to any depth (`Vault._resting_on`). The
+   same holds for deleting a claim and for tombstones that a trusted restore applies. The preview counts exactly what
+   goes, and the impact token binds it. No references are copied and the schema stays 6. A tombstone written by raw SQL
+   reaches only direct references (ADR-0014).
+   - **Known cost.** Conversations that quote across topics become one connected web, and one Forget can remove much of
+     it. Measured in a synthetic vault: 1,000 records, 25 topics, three same-topic quotations per exchange.
+
+     | Saved exchanges | One in five also quotes another topic | Full reach (as built): median / most | One step: median / most |
+     | --- | --- | --- | --- |
+     | 2,000 | no | 3% / 5% | 2% / 4% |
+     | 2,000 | yes | 23% / 80% | 2% / 5% |
+     | 4,000 | yes | **54% / 92%** | 2% / 5% |
+
+     "One step" removes exchanges that used the item, those that quote one of them directly, and what follows in the same
+     conversation. The model quotes in every exchange, so real use should lie lower; that has not been measured. It grows
+     with the vault: at 14,600 exchanges with mixed topics, the largest of six sampled Forgets removed 14,092. Preview and
+     Forget took 0.3 s and 1.1 s there.
 7. **Correction by the person.** Deleting a conversation or an exchange removes it from recall; archiving a
    conversation removes it from recall until it is unarchived. Deleting a conversation does not remove later turns
    that already quoted it: those are the person's own conversations, and unlike Forget, deletion makes no such promise. They take over the deleted
-   exchange's references, so they stay usable, and a later Forget or restriction still reaches them. A reopened turn reports the references it holds (`refs`), so
-   the tab can follow a Forget even when what it quoted is no longer there to show.
+   exchange's references and links, so they stay usable, and a later Forget or restriction still reaches them.
 
 ## What this does not do (known limits)
 
@@ -72,12 +76,17 @@ question. That is the single largest gap between this application and the produc
 
 - D-1: accept recall as described (conversation text may be quoted across conversations and providers, with review).
 - D-2: archive excludes a conversation from recall (chosen here as the simplest correction control), or does not.
-- D-3: how far Forget follows quotations (decision 6): quotations of quotations, all the way (as built) or one step; and
-  whether it also removes a turn that quotes an exchange removed only for its position (not as built: it stays, restricted).
+- D-3: how far Forget follows quotations (decision 6). The choice is between:
+  - **Full reach (as built).** Nothing that rests on a forgotten item stays in the vault. The price is that one Forget
+    can remove a large part of the saved conversations: in the model above a median 54% and at most 92% of 4,000 when
+    topics are mixed, 3% and 5% of 2,000 when they are not. The dialog gives the number before anything is removed.
+  - **One step.** At most 5% goes. Exchanges further away stay on this device and are never sent to a cloud model again,
+    but they may repeat what was forgotten, so the promise of Forget would be narrower and the dialog would have to say so.
 
 ## Evidence
 
 `tests/test_conversation_recall.py` (acceptance scenario, token binding, opt-out, Forget through recall, sensitivity,
 budgets, marker quoting). Rollback: remove `recall.py` and its call sites; stored turns stay readable because a
 `recall` entry in a turn's `items` is ignored by older readers only after that removal is paired with the one-line
-filter in `Vault.get_conversation`.
+filter in `Vault.get_conversation`. Forget in a version before this one follows stored references only, so after a
+rollback it would miss exchanges that quote.

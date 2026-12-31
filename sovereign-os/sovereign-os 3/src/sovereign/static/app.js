@@ -199,7 +199,9 @@ function remember(turn){
   const quoted=(ctx?.recall?.included||[]).flatMap(r=>r.refs||[]);
   // `refs`: a reopened turn's durable dependencies as the server holds them. They stand even when an item or a quoted
   // conversation can no longer be shown, so a later Forget still clears this turn in the tab as it does on the server.
-  turn.used=[...new Set([...(ctx?.included||[]).map(itemKey),...quoted,...(turn.refs||[])])];turn.listed=[...turn.used,...(ctx?.excluded||[]).map(itemKey)];
+  // The server names every saved exchange a Forget removes, so the turn also answers to its own id and to those it quotes.
+  const exchanges=[turn.id,...(ctx?.recall?.included||[]).map(r=>r.turn_id)].map(i=>"exchange:"+i);
+  turn.used=[...new Set([...(ctx?.included||[]).map(itemKey),...quoted,...exchanges,...(turn.refs||[])])];turn.listed=[...turn.used,...(ctx?.excluded||[]).map(itemKey)];
 }
 const usesForgotten=turn=>(turn.used||[]).some(k=>state.forgotten.has(k));
 const listsForgotten=turn=>(turn.listed||[]).some(k=>state.forgotten.has(k));
@@ -446,13 +448,7 @@ function purgeForgotten(keys,reason="forget"){
   for(const chat of state.chats){
     const index=chat.turns.findIndex(t=>t.status!=="cleared"&&usesForgotten(t));
     if(index>=0)invalidateFrom(chat,index,reason);
-    for(const turn of chat.turns){
-      scrub(turn);
-      // A card about an earlier conversation shows text Forget may just have removed there (ADR-0015, decision 6). The tab
-      // cannot tell, so it drops them all and keeps what they depended on; opening the conversation anew reads the vault.
-      const recall=turn.context?.recall;
-      if(recall?.included?.length){turn.refs=[...(turn.used||[])];turn.context={...turn.context,recall:{...recall,included:[]}}}
-    }
+    for(const turn of chat.turns)scrub(turn);
   }
   invalidateReviews("Your memory changed since this preview. Review the updated context before sending.");
   refreshUnopened();
@@ -868,13 +864,12 @@ function validForgetResult(plan,result){
     result.records_forgotten===plan.records.length&&result.claims_forgotten===plan.claims.length&&
     ["exchanges_forgotten","conversations_affected"].every(k=>Number.isInteger(plan[k])&&result[k]===plan[k]);
 }
-// What Forget does to saved conversations, in the server's own numbers.
+// What Forget or deleting a claim does to saved conversations, in the server's own numbers.
 function conversationImpact(plan){
-  const n=plan.exchanges_forgotten,c=plan.conversations_affected,k=plan.exchanges_restricted;
-  if(!n)return "No saved conversation used them.";
-  return `${n} saved exchange(s) in ${c} conversation(s) will be deleted: every exchange that used or quoted them, and everything after it in the same conversation.`+
-    (k?` ${k} more exchange(s) rest on those less directly and may repeat them. They stay on this computer and are never sent to a cloud model again; delete them yourself if you want them gone.`:"");
+  if(!plan.exchanges_forgotten)return "No saved conversation used it.";
+  return `${plan.exchanges_forgotten} saved exchange(s) in ${plan.conversations_affected} conversation(s) will be deleted: every exchange that used it, every one that quotes such an exchange, directly or not, and everything after either in the same conversation.`;
 }
+const exchangeKeys=plan=>plan.exchange_ids.map(i=>"exchange:"+i);
 async function refresh(){
   const q=$("search").value.trim();
   const data=await api("/api/memories"+(q?"?q="+encodeURIComponent(q):""));
@@ -929,7 +924,10 @@ function drawClaims(){
     const foot=el("div","record-foot");const actions=el("div","record-actions");
     for(const action of CLAIM_ACTIONS[c.status]){const btn=el("button","",action[0].toUpperCase()+action.slice(1));btn.addEventListener("click",()=>claimAction(c,action));actions.append(btn)}
     if(c.integrity==="unconfirmed"&&CLAIM_ACTIONS[c.status].length){const btn=el("button","","Revalidate");btn.addEventListener("click",()=>openRevalidation(c));actions.append(btn)}
-    const del=el("button","","Delete");del.addEventListener("click",async()=>{if(!confirm("Delete this claim and its history? Its evidence is not affected."))return;try{await vaultChange(`/api/claims/${encodeURIComponent(c.id)}`,{method:"DELETE"},()=>purgeForgotten(["claim:"+c.id],"unknown"));purgeForgotten(["claim:"+c.id],"claim");await refreshClaims()}catch(e){alert(e.unknown?`The deletion's outcome is unknown (${e.message}): conversations in this tab that used this claim were cleared.`:e.message)}});
+    const del=el("button","","Delete");del.addEventListener("click",async()=>{try{
+      const plan=await api(`/api/claims/${encodeURIComponent(c.id)}/forget-preview`),planned=["claim:"+c.id,...exchangeKeys(plan)];
+      if(!confirm(`Delete this claim and its history? Its evidence is not affected.\n\n${conversationImpact(plan)}`))return;
+      await vaultChange(`/api/claims/${encodeURIComponent(c.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"));purgeForgotten(planned,"claim");await refreshClaims()}catch(e){alert(e.unknown?`The deletion's outcome is unknown (${e.message}): conversations in this tab that used this claim were cleared.`:e.message)}});
     const why=el("button","","Provenance");why.addEventListener("click",()=>openProvenance("claim",c.id));
     actions.append(why,del);foot.append(el("span","",displayDate(c.created_at)),actions);wrapper.append(foot);container.append(wrapper)
   }
@@ -975,9 +973,9 @@ function drawRecords(){
         const shown=plan.claims.slice(0,5).map(c=>`  • [${c.status}] ${c.text}`).join("\n");
         const rest=plan.claims_forgotten>5?`\n  …and ${plan.claims_forgotten-5} more`:"";
         if(!confirm(`Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\n${conversationImpact(plan)}\n\nThey are removed from the active vault and will not return on import or restore. Backups and copies already sent to a provider may retain them. Later revisions of what you forget, and claims that replaced the claims it removes, stay restricted to this device.`))return;
-        const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id)];
+        const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id),...exchangeKeys(plan)];
         const r=await vaultChange(`/api/memories/${encodeURIComponent(record.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"),result=>validForgetResult(plan,result));
-        state.selected.delete(record.id);purgeForgotten([...r.record_ids.map(i=>"record:"+i),...r.claim_ids.map(i=>"claim:"+i)]);
+        state.selected.delete(record.id);purgeForgotten(planned);
         const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s), and ${r.exchanges_forgotten} saved exchange(s) from ${r.conversations_affected} conversation(s); conversations in this tab no longer show them. Backups and provider copies are not covered.`;
         try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}).`,true);return}
         setStatus(done);

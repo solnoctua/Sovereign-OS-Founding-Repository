@@ -857,7 +857,7 @@ def compile_context(vault, question: str, provider: str, pinned: list[str],
     if recall and conversation is not None:
         # A second read snapshot (ADR-0015 §5): the token is recomputed when the message is sent, and saving the turn
         # checks again that every quoted exchange still exists.
-        earlier = vault.recall_turns(conversation_id, recalling.POLICY.scan_limit, policy.max_lineage_depth)
+        earlier = vault.recall_turns(conversation_id, recalling.POLICY.scan_limit, policy.max_lineage_depth, refs=False)
     state = (vault.history_state(conversation, conversation_id, policy.max_lineage_depth)
              if conversation and provider != "local" else None)
     bundle = build_bundle(question, provider, pinned, facts, policy, conversation, earlier=earlier, history_state=state)

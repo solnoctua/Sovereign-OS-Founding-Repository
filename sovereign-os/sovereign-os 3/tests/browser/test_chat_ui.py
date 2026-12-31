@@ -1812,17 +1812,26 @@ def test_forget_clears_the_cached_title_and_first_message_of_a_conversation_that
     assert page.errors == []
 
 
-def test_a_forget_drops_the_cards_of_quoted_conversations_it_cannot_check(page, server):
+def test_forget_and_claim_deletion_clear_what_quotes_a_later_exchange_in_the_tab_too(page, server):
     vault, turn = server["app"].state.vault, dict(kind="cloud", provider="kimi", model="m", reported_model=None, usage=None)
-    item = [{"id": server["storage"]["id"], "type": "source", "role": "evidence", "label": "E1", "pinned": False}]
-    vault.record_turn("a", "a1", message="Where are readings?", reply="In SQLite.", items=item, **turn)
-    vault.record_turn("a", "a2", message="QUOTED-QUESTION", reply="As before.", items=[], **turn)
-    vault.record_turn("b", "b1", message="Compare.", reply="Quoting reply.", items=[], recalled=[{"turn_id": "a2", "label": "C1"}], **turn)
+    for n, (kind, used) in enumerate((("source", server["storage"]["id"]), ("claim", server["claim"]["id"]))):
+        item = [{"id": used, "type": kind, "role": "evidence", "label": "E1", "pinned": False}]
+        vault.record_turn(f"a{n}", f"a{n}1", message="Where are readings?", reply="In SQLite.", items=item, **turn)
+        vault.record_turn(f"a{n}", f"a{n}2", message=f"QUOTED-{n}", reply="As before.", items=[], **turn)
+        vault.record_turn(f"b{n}", f"b{n}1", message=f"Compare {n}.", reply=f"Quoting reply {n}.", items=[],
+                          recalled=[{"turn_id": f"a{n}2", "label": "C1"}], **turn)
     page.reload()
-    page.locator(".chat-open", has_text="Compare.").click()
-    expect(page.locator("#messages")).to_contain_text("Earlier conversations used (1)")
-    forget(page, STORAGE)                                                     # deletes a1 and a2; b1 stays, restricted
-    page.locator(".chat-open", has_text="Compare.").click()
-    expect(page.locator("#messages")).to_contain_text("Quoting reply.")
-    expect(page.locator("#messages")).not_to_contain_text("Earlier conversations used")
-    assert "QUOTED-QUESTION" not in page.evaluate("JSON.stringify(state.chats)")
+    for n in (0, 1):
+        page.locator(".chat-open", has_text=f"Compare {n}.").click()
+        expect(page.locator("#messages")).to_contain_text(f"Quoting reply {n}.")
+        page.click("button[data-view=memory]")
+        seen = []
+        page.once("dialog", lambda dialog: (seen.append(dialog.message), dialog.accept()))
+        row, name = (page.locator(".record", has_text=STORAGE), "Forget") if n == 0 else (page.locator(".claim", has_text="about two weeks"), "Delete")
+        row.get_by_role("button", name=name, exact=True).click()
+        expect(row).to_have_count(0)
+        assert "3 saved exchange(s) in 2 conversation(s)" in seen[0]
+        page.click("button[data-view=chat]")
+        expect(page.locator(".msg.cleared")).to_have_count(1)
+        assert f"QUOTED-{n}" not in held_state(page) and f"Quoting reply {n}" not in held_state(page)
+        assert vault.get_conversation(f"b{n}")["turns"] == []

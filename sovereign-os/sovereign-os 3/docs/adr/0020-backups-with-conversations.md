@@ -15,15 +15,14 @@
 1. **Format 4 is format 3 plus `conversations`** (`sovereign.v0.records.4`). Each conversation holds its turns in order,
    and each turn its vault references, every column as stored. Export then restore into an empty vault gives back every
    row of every table. Formats 1 to 3 restore as before. No schema change (schema stays 6).
-2. **Tombstones dominate.** A turn that depends on an item the target does not hold after the merge (forgotten in the
-   backup, forgotten here, not restored, or here under the same id with another identity) stays out, with every later turn of that conversation and its manual title:
-   ADR-0008's suffix rule. `cleared` counts them, so the conversation says so. "Identity" is the record's evidence
-   fingerprint, or the claim's text, evidence links and predecessor: an imported file cannot plant an item that a
-   restored exchange then takes for its own. References inherited through recall (ADR-0015) are left out of the file when
-   an older quoted exchange holds them, and derived again on restore, so a backup that omits one does not escape a later
-   Forget. A turn that quotes one left out is restored, restricted to this device (ADR-0007 §20).
-3. **Conversations already in the target are kept.** The Forget triggers still remove the turns that the backup's
-   tombstones reach. Founder decision 2026-11-29 cleared everything because a restore's effect could not be traced
+2. **Tombstones dominate.** A turn that uses an item the target does not hold after the merge (forgotten in the backup,
+   forgotten here, not restored, or here under the same id with another identity) stays out, and so does everything that
+   rests on it: later turns of that conversation, turns that quote any of these, and so on (ADR-0015, decision 6). Those
+   conversations lose their manual title, and `cleared` counts the turns, so the conversation says so. "Identity" is the
+   record's evidence fingerprint, or the claim's text, evidence links and predecessor: an imported file cannot plant an
+   item that a restored exchange then takes for its own. References are written and restored exactly as stored.
+3. **Conversations already in the target are kept.** The backup's tombstones still remove every turn
+   that rests on what they name. Founder decision 2026-11-29 cleared everything because a restore's effect could not be traced
    through conversation text; since ADR-0014 every saved reply names what it was compiled with, so it can be traced as
    far as Forget itself traces it. This applies to every format.
 4. **Local wins.** A conversation id (or turn id) already here leaves the local conversation as it is; two versions are
@@ -40,15 +39,14 @@
 
    | Use | Assumption | Backup after one year | Export | Restore | Peak memory |
    | --- | --- | --- | --- | --- | --- |
-   | Typical | 40 exchanges a day, 4,000 characters each | 75 MiB | 6 s | 5 s | 0.3 GiB |
-   | Typical, much quotation across topics | the same | 75 MiB | 63 s | 68 s | 1.6 GiB |
-   | Heavy | 100 exchanges a day, 9,000 characters each | **360 MiB** | 31 s | 21 s | 1.4 GiB |
+   | Typical | 40 exchanges a day, 4,000 characters each | 75 MiB | 3 s | 2 s | 0.3 GiB |
+   | Heavy | 100 exchanges a day, 9,000 characters each | **360 MiB** | 6 s | 5 s | 1.4 GiB |
 
    Measured on a Linux machine with synthetic Latin text, 14,600 and 36,500 exchanges, three memory items and up to four
-   quotations each. The size no longer depends on how much is quoted, because inherited references are not written
-   (decision 2). The vault file does: 130 MiB in the first case, 780 MiB in the second (ADR-0015, decision 6). Heavy use
-   reaches the limit after about a year, sooner with text that is not Latin. 384 MiB also stays under the longest string a
-   browser can hold (about 512 MiB in Chrome), which the Restore button needs.
+   quotations each; quotation across topics makes no difference to the typical row, because references are not copied
+   (ADR-0015, decision 6). The vault files were 71 and 462 MiB. Heavy use reaches the limit after about a year, sooner
+   with text that is not Latin. 384 MiB also stays under the longest string a browser can hold (about 512 MiB in
+   Chrome), which the Restore button needs.
    Over the limit, `/api/export?conversations=false` (and `encrypted_backup.sh backup --without-conversations`) still
    exports everything else as format 3; the refusal says so. Conversations are then not backed up, so a vault that
    approaches the limit needs a segmented backup, not a higher number.
@@ -82,9 +80,8 @@
   old image into an *empty* vault brings back what was forgotten after it was made.
 - **Backups are now more sensitive.** They hold full transcripts, and so does the plain file the Export button downloads.
 - If a conversation here is older than the one in the backup, the local one still wins; the count says it was skipped.
-- Forget reaches a turn that quoted another through the vault items the quoted turn held. A quoted turn removed only by
-  the suffix rule does not take the quoting turn with it: that one stays, restricted to this device (ADR-0015, decision
-  6). Restore matches it.
+- What rests on a withheld or forgotten turn is found through the quotations and order in the file and in the vault. A turn
+  whose quoted exchange is in neither keeps its own references and is restricted to this device.
 - **Memory.** Export, import and restore hold the whole file in memory. A real backup needs a few times its size. A file
   made of tiny values needs about 24 times (measured: 48 MiB took 1.1 GiB), so a hostile 384 MiB file could take about 9
   GiB and end the process. Nothing is written in that case. Import only files whose origin you know.
@@ -101,7 +98,7 @@
 ## Validation
 
 - `tests/test_backup_conversations.py`: every row of every table round-trips; formats 1 to 3; Forget before, in and after
-  the backup, directly and through recall; a non-empty target, items planted under a backup's ids included; references left out and derived; about 50 malformed inputs refused with nothing written;
+  the backup, directly and through recall; a non-empty target, items planted under a backup's ids included; references written out by an earlier version; about 50 malformed inputs refused with nothing written;
   the size limit.
 - `tests/test_conversation_recall.py`: the same round trip for turns the application itself saved.
 - `tests/test_backup_scripts.py`: both scripts end to end between real local instances, with stand-ins for `hdiutil`,

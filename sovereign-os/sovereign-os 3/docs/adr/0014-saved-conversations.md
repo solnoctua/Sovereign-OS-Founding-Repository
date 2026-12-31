@@ -28,7 +28,7 @@ conversation tables, one index and two triggers. The migration is additive and r
 | Classification of model output | Replies stay model output, attributed to provider and model. They become memory only through a governed contribution workflow (PR E), never by being saved |
 | Sensitivity and retention | Transcripts are kept until the person deletes them or Forget removes them; there is no automatic expiry yet. They live in the same vault file under the same Security Gate limits: non-sensitive data only, no at-rest encryption |
 | Who writes a turn | **Only the server**, inside `/api/ask`, after a reply completes, from the bundle it compiled. A client cannot submit a turn or its dependencies, so it cannot leave out a dependency that Forget must reach. Nothing pending, under review, interrupted or failed is stored. A streamed reply is stored after the provider's `done` event, before the browser receives it |
-| Atomic deletion of known dependencies | `conversation_turn_refs` names every record and claim a stored reply was compiled with (`included` only). The triggers `conversations_forget_record` (on `tombstones`) and `conversations_forget_claim` (on `claim_tombstones`) run in the same transaction as Forget, claim deletion and any tombstone written by restore |
+| Atomic deletion of known dependencies | `conversation_turn_refs` names every record and claim a stored reply was compiled with (`included` only). Forget, claim deletion and a trusted restore delete every exchange that rests on the item, quotations included, in the transaction that writes the tombstone (`Vault._forget_exchanges`, ADR-0015 decision 6). The triggers `conversations_forget_record` (on `tombstones`) and `conversations_forget_claim` (on `claim_tombstones`) stay as the storage layer's own guard. **Their limit:** a tombstone written by raw SQL reaches only exchanges that hold a direct reference, and the later ones of the same conversation; not exchanges in other conversations that quote them |
 | Indirectly derived content (§6.2 suffix rule) | It carries over. The earliest turn of each conversation that used a forgotten item, and **every later turn**, is deleted. The conversation's manual title is cleared and `cleared` counts the removed turns, so the interface can say what happened. Turns that only *listed* a forgotten item were never stored with it, because item text is not stored |
 | Fence for a change during a call | Before storing, in the write transaction, the server checks everything the reply was written from (*Repairs*, 2). If any of it is gone, nothing is stored (`saved: {stored: false, reason: "forgotten"}` or `"history_changed"`) |
 | Export and restore | **Backups never contain conversations**: the backup format names its tables, and format 3 is unchanged. A trusted restore **deletes every saved conversation** in its own transaction (founder decision of 2026-11-29). An untrusted import adds no tombstones and leaves conversations alone |
@@ -103,9 +103,8 @@ From the reviews of PR 35 and PR 36 and of the lineage work, each reproduced by 
    Forget clears part of the conversation, when the conversation is created or deleted, and when a trusted restore runs.
 3. **A tab with old history cannot send it.** A request that names its conversation may carry only exchanges saved in it
    (`unsaved_history`, ADR-0007 §20).
-4. **After a Forget the tab drops cached text it cannot check:** titles and first messages of conversations that are not
-   open, and cards of quoted conversations. The first two are read again at once and stay blank if that fails. The
-   cards return when the page is loaded again.
+4. **After a Forget the tab clears the same exchanges as the vault,** because the server names each one it removes. Titles
+   and first messages of conversations that are not open are dropped, read again at once, and stay blank if that fails.
 
 **Limit:** the restore counter lives in the running server. A second process that writes the same vault file is outside it.
 

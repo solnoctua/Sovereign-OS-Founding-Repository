@@ -437,9 +437,21 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
         reviewed = [item.model_dump() for item in body.evidence]
         return claim_errors(lambda: vault.revalidate_claim(claim_id, reviewed, body.note, body.expected_status))
 
+    @app.get("/api/claims/{claim_id:path}/forget-preview")
+    def claim_forget_preview(claim_id: str):
+        # What deleting the claim would remove from saved conversations now (same plan, same code path as DELETE).
+        plan = vault.claim_forget_preview(claim_id)
+        if plan is None:
+            raise HTTPException(status_code=404, detail="Claim not found")
+        return plan
+
     @app.delete("/api/claims/{claim_id:path}")
-    def remove_claim(claim_id: str):
-        if not vault.delete_claim(claim_id):
+    def remove_claim(claim_id: str, expected_impact: str | None = None):
+        try:
+            removed = vault.delete_claim(claim_id, expected_impact)
+        except ForgetImpactChanged as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        if not removed:
             raise HTTPException(status_code=404, detail="Claim not found")
         return {"removed": True}
 

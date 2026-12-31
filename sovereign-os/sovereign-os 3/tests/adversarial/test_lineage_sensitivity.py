@@ -527,7 +527,7 @@ def test_row15_authority_and_support_are_untouched(client, vault):
         assert x["authoritative"] == rules.is_authoritative(x["status"], x["support"], x["integrity"])
         assert "effective_sensitivity" not in x
     assert set(vault.forget_preview("b")) == {"record_id", "impact_token", "records_forgotten", "claims_forgotten", "records", "claims",
-                                              "exchanges_forgotten", "conversations_affected", "exchanges_restricted"}
+                                              "exchanges_forgotten", "conversations_affected", "exchange_ids"}
     assert vault.forget_preview("b")["claims"][0]["id"] == c["id"]
 
 
@@ -863,13 +863,13 @@ def test_a_restricted_reply_is_never_sent_again_as_history(client, vault, calls,
     assert (blocked and blocked["code"]) == ("unsaved_history" if named else None)     # unnamed, it is text the person supplied
 
 
-def rests_on(turns, bad):
+def rests_on(turns, bad, forget=False):
     """Independent reference: `turns` is id -> (conversation, cloud, quoted ids), in the order they were saved."""
     def restricted(t):
         conversation, _, quoted = turns[t]
-        before = [o for o in list(turns)[:list(turns).index(t)] if turns[o][0] == conversation and turns[o][1]]
-        return t in bad or any(restricted(q) for q in quoted) or (turns[t][1] and bool(before) and restricted(before[-1]))
-    return {t: restricted(t) for t in turns if turns[t][1]}
+        before = [o for o in list(turns)[:list(turns).index(t)] if turns[o][0] == conversation and (turns[o][1] or forget)]
+        return t in bad or any(restricted(q) for q in quoted) or ((turns[t][1] or forget) and bool(before) and restricted(before[-1]))
+    return {t: restricted(t) for t in turns if turns[t][1] or forget}
 
 
 @pytest.mark.parametrize("seed", range(25))
@@ -895,6 +895,8 @@ def test_deleting_exchanges_neither_frees_nor_restricts_what_rested_on_them(vaul
     assert json.loads(json.dumps(vault.export()))["conversations"] is not None        # and the vault still backs up
     vault.delete("old")                                                               # `item` is now unverifiable
     assert restricted(vault) == {t: r for t, r in rests_on(turns, bad).items() if t in survivors}
+    plan, expected = vault.forget_preview("item"), {t for t, r in rests_on(turns, bad, forget=True).items() if r and t in survivors}
+    assert set(plan["exchange_ids"]) == expected and plan["exchanges_forgotten"] == len(expected)    # Forget's reach is kept
     shown = [q["turn_id"] for c in vault.list_conversations() for t in vault.get_conversation(c["id"])["turns"] for q in t["recalled"]]
     assert set(shown) <= {q for _, _, quoted in turns.values() for q in quoted}       # what was handed on is not shown as quoted
 
@@ -948,26 +950,49 @@ def test_a_link_that_cannot_be_followed_restricts(vault, damage):
         assert restricted(vault)["b2"]
 
 
-def test_forget_says_which_exchanges_go_and_what_stays_is_restricted(client, vault):
+@pytest.mark.parametrize("kind", ["record", "claim"])
+@pytest.mark.parametrize("how", ["forget", "restore"])
+def test_forget_removes_everything_that_rests_on_the_item_and_nothing_else(client, vault, kind, how):
     a, other = note(client), note(client, "Unrelated")
+    item = approve(client, [a]) if kind == "claim" else a
     turn(vault, "one", "a0", [("source", other["id"])])
-    turn(vault, "one", "a1", [("source", a["id"])])
+    turn(vault, "one", "a1", [("claim" if kind == "claim" else "source", item["id"])], kind="local")
     turn(vault, "one", "a2")
-    turn(vault, "two", "b1", recalled=[{"turn_id": "a1", "label": "C1"}])             # quotes it: goes too
-    turn(vault, "three", "c1", recalled=[{"turn_id": "a2", "label": "C1"}])           # rests on it further back: stays
-    turn(vault, "three", "c2")
-    url = f"/api/memories/{a['id']}"
+    turn(vault, "two", "b1", recalled=[{"turn_id": "a2", "label": "C1"}])
+    turn(vault, "two", "b2")
+    turn(vault, "three", "c0", recalled=[{"turn_id": "a0", "label": "C1"}])           # quotes what stays
+    turn(vault, "three", "c1", recalled=[{"turn_id": "b2", "label": "C1"}])
+    vault.set_conversation("three", title="May repeat it")
+    with raw(vault) as db:
+        assert db.execute("SELECT count(*) FROM conversation_turn_refs").fetchone()[0] == 2      # no copies
+    url = f"/api/{'claims' if kind == 'claim' else 'memories'}/{item['id']}"
+    before = client.get(url + "/forget-preview").json()
+    turn(vault, "three", "c2")                                                        # the effect changed since the preview
+    assert client.delete(url, params={"expected_impact": before["impact_token"]}).status_code == 409
     plan = client.get(url + "/forget-preview").json()
-    counts = {"exchanges_forgotten": 3, "conversations_affected": 2, "exchanges_restricted": 2}
-    assert {k: plan[k] for k in counts} == counts
-    turn(vault, "two", "b2")                                                          # the effect changed since the preview
-    assert client.delete(url, params={"expected_impact": plan["impact_token"]}).status_code == 409
-    plan = client.get(url + "/forget-preview").json()
-    assert plan["exchanges_forgotten"] == 4
-    result = client.delete(url, params={"expected_impact": plan["impact_token"]}).json()
-    assert {k: result[k] for k in counts} == {**counts, "exchanges_forgotten": 4}
-    assert restricted(vault) == {"a0": False, "c1": True, "c2": True}
-    assert client.get(f"/api/memories/{other['id']}/forget-preview").json()["exchanges_restricted"] == 0
+    assert (before["exchanges_forgotten"], plan["exchanges_forgotten"], plan["conversations_affected"]) == (5, 6, 3)
+    assert plan["exchange_ids"] == ["a1", "a2", "b1", "b2", "c1", "c2"]
+    if how == "forget":
+        assert client.delete(url, params={"expected_impact": plan["impact_token"]}).status_code == 200
+    else:
+        tombs = [{"id": item["id"], "deleted_at": T}]
+        result = vault.restore_trusted({"schema": store.MEMORY_EXPORT_SCHEMA, "records": [], "claims": [],
+                                        "tombstones": tombs if kind == "record" else [], "claim_tombstones": tombs if kind == "claim" else []})
+        assert result["conversation_turns_cleared"] == 6
+    assert restricted(vault) == {"a0": False, "c0": False}
+    found = {c["id"]: (c["turns"], c["cleared"], c["custom_title"]) for c in vault.list_conversations()}
+    assert found == {"one": (1, 2, None), "two": (0, 2, None), "three": (1, 2, None)}
+
+
+def test_forgetting_a_record_reaches_what_rests_on_a_claim_made_from_it(client, vault):
+    a = note(client)
+    c = approve(client, [a])
+    turn(vault, "one", "a1", [("claim", c["id"])])
+    turn(vault, "two", "b1", recalled=[{"turn_id": "a1", "label": "C1"}])
+    backup = {"schema": store.MEMORY_EXPORT_SCHEMA, "records": [], "claims": [], "claim_tombstones": [],
+              "tombstones": [{"id": a["id"], "deleted_at": T}]}
+    assert vault.forget_preview(a["id"])["exchange_ids"] == ["a1", "b1"]
+    assert vault.restore_trusted(backup)["conversation_turns_cleared"] == 2 and restricted(vault) == {}
 
 
 # --- History is what was saved, and stays so until the reply is saved ------------------------------------
