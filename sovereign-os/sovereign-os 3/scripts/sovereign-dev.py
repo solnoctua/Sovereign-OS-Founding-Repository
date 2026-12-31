@@ -29,6 +29,7 @@ PROVIDERS = ("openai", "anthropic", "kimi")
 MODEL_KEYS = {p.upper() + suffix for p in PROVIDERS for suffix in ("_MODEL", "_MODELS")}
 MODEL_VALUE = re.compile(r"[a-zA-Z0-9._:/, -]{1,1000}\Z")
 PORT = 8765
+LOCAL_SETTINGS = ("SOVEREIGN_LOCAL_ONLY", "SOVEREIGN_LOCAL_CONTEXT", "SOVEREIGN_OLLAMA_ENABLED")
 
 
 class LaunchError(Exception):
@@ -110,6 +111,8 @@ def base_environment() -> dict:
     # No inherited credentials, proxies, PYTHONPATH, provider endpoints or vault settings.
     env = {key: os.environ[key] for key in ("HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE") if key in os.environ}
     env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    # ADR-0028: dropping a request for local-only mode would start the application with cloud routes available.
+    env.update({key: os.environ[key] for key in LOCAL_SETTINGS if key in os.environ})
     return env
 
 
@@ -185,17 +188,22 @@ def is_managed(record: dict) -> bool:
 
 
 def ready(record: dict) -> bool:
+    data = answer(record, "/api/health")
+    return data.get("status") == "ok" and data.get("build_id") == record["build_id"]
+
+
+def answer(record: dict, path: str) -> dict:
     # No proxy inherited for loopback probes, no redirects, no provider request.
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
-        with opener.open(f"http://127.0.0.1:{record['port']}/api/health", timeout=0.5) as response:
-            data = json.loads(response.read(4096))
-            return data.get("status") == "ok" and data.get("build_id") == record["build_id"]
-    except (OSError, ValueError, AttributeError):
-        return False
+        with opener.open(f"http://127.0.0.1:{record['port']}{path}", timeout=0.5) as response:
+            data = json.loads(response.read(4 * 1024 * 1024))
+            return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def python_path(args, state: Path) -> Path:
@@ -245,6 +253,9 @@ def start(args, state: Path, prepared: tuple | None = None):
             raise LaunchError("A different source build is running. Stop it before starting this build.")
         if not ready(previous):
             raise LaunchError("Managed process is running but not ready; use status, then stop or restart.")
+        if os.environ.get("SOVEREIGN_LOCAL_ONLY", "").strip() not in ("", "0") and \
+                not (answer(previous, "/api/status").get("local_only") or {}).get("enabled"):
+            raise LaunchError("Already running with cloud providers available. Use restart for local-only mode.")
         print(f"Already running: http://127.0.0.1:{previous['port']}/")
         return
     if previous and process_identity(previous["pid"]):

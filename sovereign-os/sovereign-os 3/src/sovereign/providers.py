@@ -13,6 +13,7 @@ import os
 import time
 from . import registry
 from . import chatgpt
+from . import local
 from . import subscription
 import re
 from typing import AsyncIterator
@@ -46,7 +47,7 @@ PROVIDERS = {
 }
 PROVIDERS.update({
  "openrouter":{"name":"OpenRouter","api_key":"OPENROUTER_API_KEY","model":"OPENROUTER_MODEL","models":"OPENROUTER_MODELS","transport":"chat_completions","endpoint":"https://openrouter.ai/api/v1/chat/completions"},
- "ollama":{"name":"Ollama (local inference)","api_key":"SOVEREIGN_OLLAMA_ENABLED","model":"OLLAMA_MODEL","models":"OLLAMA_MODELS","transport":"chat_completions","endpoint":"http://127.0.0.1:11434/v1/chat/completions"}
+ "ollama":{"name":"Ollama (local inference)","api_key":"SOVEREIGN_OLLAMA_ENABLED","model":"OLLAMA_MODEL","models":"OLLAMA_MODELS","transport":"ollama_chat","endpoint":"http://127.0.0.1:11434/api/chat"}
 })
 # ADR-0017 (PROPOSED): Claude through the person's own subscription, in Anthropic's own runtime. Enabled by a flag, not
 # a key: Sovereign holds no credential for it. No catalog; the runtime resolves the model names.
@@ -59,11 +60,111 @@ CHATGPT_TRANSPORT = "responses_chatgpt"
 PROVIDERS["chatgpt-subscription"] = {"name": "ChatGPT (your subscription)", "api_key": "SOVEREIGN_CHATGPT_SUBSCRIPTION",
     "model": "CHATGPT_SUBSCRIPTION_MODEL", "models": "CHATGPT_SUBSCRIPTION_MODELS", "transport": CHATGPT_TRANSPORT,
     "endpoint": chatgpt.RESPONSES}
+# ADR-0028 (PROPOSED): Ollama's own API, because only it can set the context size and refuse to shorten a prompt silently.
+OLLAMA = "http://127.0.0.1:11434"
+LOCAL_TIMEOUT_SECONDS = 1800       # a long answer from a model on a laptop
+LOCAL_READ_TIMEOUT_SECONDS = 600   # loading the weights and reading a long prompt both come before the first word
+MAX_LOCAL_STREAM_BYTES = 32 * 1024 * 1024
+MAX_LOCAL_EVENTS = 100_000         # one line per token, reasoning included; the byte bound applies as well
+LOCAL_REFRESH_SECONDS = 15
 SUBSCRIPTIONS = frozenset({"claude-subscription", "chatgpt-subscription"})
 FLAG_ENABLED = frozenset({"ollama"}) | SUBSCRIPTIONS              # enabled with "1"; there is no API key to hold
-CATALOG_URLS={"openai":"https://api.openai.com/v1/models", "anthropic":"https://api.anthropic.com/v1/models", "kimi":"https://api.moonshot.ai/v1/models", "openrouter":"https://openrouter.ai/api/v1/models", "ollama":"http://127.0.0.1:11434/api/tags"}
+CATALOG_URLS={"openai":"https://api.openai.com/v1/models", "anthropic":"https://api.anthropic.com/v1/models", "kimi":"https://api.moonshot.ai/v1/models", "openrouter":"https://openrouter.ai/api/v1/models", "ollama":OLLAMA+"/api/tags"}
 CATALOGS={}
 CATALOG_ERRORS={}
+
+def _refused(provider):
+    """Local-only mode: every route that is not on this computer is refused before anything is prepared for it."""
+    return local.active() and provider not in local.ROUTES
+
+
+def _local_context(metadata) -> int:
+    """Tokens the local model may hold at once. Bigger needs more memory; never more than the model itself supports."""
+    raw = os.getenv("SOVEREIGN_LOCAL_CONTEXT", "")
+    wanted = int(raw) if raw.isascii() and raw.isdigit() and 2048 <= int(raw) <= 1_048_576 else 32_768
+    limit = (metadata or {}).get("context_window")
+    return min(wanted, int(limit)) if limit and limit >= 1 else wanted
+
+
+async def _small_json(client, method, path, body=None):
+    """One bounded metadata answer from Ollama on this computer."""
+    chunks = bytearray()
+    async with client.stream(method, OLLAMA + path, json=body) as response:
+        if response.status_code != 200:
+            raise ValueError("Unexpected status")
+        async for chunk in response.aiter_bytes():
+            chunks.extend(chunk)
+            if len(chunks) > 4 * 1024 * 1024:
+                raise ValueError("Answer exceeds size limit")
+    found = json.loads(chunks)
+    if not isinstance(found, dict):
+        raise ValueError("Invalid answer")
+    return found
+
+
+async def _cloud_disabled(client) -> bool:
+    """Whether Ollama reports its own cloud features off. An answer it cannot give (an old version) counts as on."""
+    try:
+        cloud = (await _small_json(client, "GET", "/api/status")).get("cloud")
+        return isinstance(cloud, dict) and cloud.get("disabled") is True
+    except ValueError:
+        return False
+
+
+async def _discover_local():
+    """The chat models installed on this computer. Sends no content; models that run elsewhere are left out."""
+    fingerprint = credential_fingerprint("ollama")
+    try:
+        async with asyncio.timeout(20):
+            async with httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False) as client:
+                rows = (await _small_json(client, "GET", "/api/tags")).get("models", [])
+                if not isinstance(rows, list) or len(rows) > 500:
+                    raise ValueError("Invalid catalog")
+                found = {}
+                for raw in rows:
+                    if not isinstance(raw, dict):
+                        raise ValueError("Invalid catalog entry")
+                    name, able = raw.get("name"), raw.get("capabilities")
+                    if not isinstance(name, str) or not registry.MODEL_ID.fullmatch(name):
+                        continue
+                    if re.search(r"[-:]cloud(?:$|:)", name) or raw.get("remote_host") or raw.get("remote_model"):
+                        continue
+                    if isinstance(able, list) and "completion" not in able:      # for example an embedding model
+                        continue
+                    details = raw.get("details") if isinstance(raw.get("details"), dict) else {}
+                    meta = {"name": name, "context_length": details.get("context_length"), "digest": raw.get("digest")}
+                    if isinstance(able, list) and "thinking" in able:
+                        try:
+                            meta["thinking"] = (await _small_json(client, "POST", "/api/show", {"model": name})).get("thinking")
+                        except ValueError:
+                            pass                                                  # unknown controls: offer none
+                    found[name] = registry.model("ollama", name, meta, "provider_catalog")
+                cloud_off = await _cloud_disabled(client) if local.active() else None
+    except (httpx.HTTPError, TimeoutError):
+        CATALOG_ERRORS["ollama"] = MESSAGES["local_unavailable"]
+        raise ValueError(CATALOG_ERRORS["ollama"]) from None
+    except (ValueError, TypeError, AttributeError):
+        CATALOG_ERRORS["ollama"] = "Ollama's model list could not be read. The previous list is kept."
+        raise ValueError(CATALOG_ERRORS["ollama"]) from None
+    CATALOGS["ollama"] = {"credential": fingerprint, "models": found, "fetched_at": time.time(), "cloud_disabled": cloud_off}
+    CATALOG_ERRORS.pop("ollama", None)
+    return {"provider": "ollama", "count": len(found), "fetched_at": CATALOGS["ollama"]["fetched_at"], "verified_generation": False}
+
+
+_local_attempt = 0.0
+
+
+def refresh_local() -> None:
+    """Keep the installed-model list current without a button: it only asks this computer. Failure is shown, not raised."""
+    global _local_attempt
+    if os.getenv(PROVIDERS["ollama"]["api_key"]) != "1" or time.monotonic() - _local_attempt < LOCAL_REFRESH_SECONDS:
+        return
+    _local_attempt = time.monotonic()
+    try:
+        asyncio.run(_discover_local())
+    except ValueError:
+        pass
+
 
 def credential_fingerprint(provider):
     # For ChatGPT the approval is also bound to which sign-in would be used (an opaque value, never a token).
@@ -78,10 +179,12 @@ def cached(provider):
 async def discover(provider):
     """Explicit metadata-only refresh, no context or question; atomic cache replacement."""
     if provider not in CATALOG_URLS: raise ValueError("Unknown provider" if provider not in PROVIDERS else "This connection has no model catalog")
+    if _refused(provider): raise ValueError(local.REFUSED)
     key=os.getenv(PROVIDERS[provider]["api_key"],"")
     if not key or (provider=="ollama" and key!="1"): raise ValueError("Connection is not configured")
+    if provider=="ollama": return await _discover_local()
     fingerprint=credential_fingerprint(provider)
-    headers={"Authorization":f"Bearer {key}","anthropic-version":"2026-10-21"} if provider=="anthropic" else ({"Authorization":f"Bearer {key}"} if provider!="ollama" else {})
+    headers={"Authorization":f"Bearer {key}","anthropic-version":"2026-10-21"} if provider=="anthropic" else {"Authorization":f"Bearer {key}"}
     found={}; params={}; total=0
     try:
         async with asyncio.timeout(20):
@@ -95,13 +198,12 @@ async def discover(provider):
                             if total>4*1024*1024: raise ValueError("Catalog exceeds size limit")
                             chunks.extend(chunk)
                     body=json.loads(chunks)
-                    rows=body.get("models" if provider=="ollama" else "data",[])
+                    rows=body.get("data",[])
                     if not isinstance(rows,list): raise ValueError("Invalid catalog")
                     for raw in rows:
                         if not isinstance(raw,dict): raise ValueError("Invalid catalog entry")
-                        identifier=raw.get("name" if provider=="ollama" else "id")
+                        identifier=raw.get("id")
                         if not isinstance(identifier,str) or not registry.MODEL_ID.fullmatch(identifier): continue
-                        if provider=="ollama" and (re.search(r"[-:]cloud(?:$|:)",identifier) or raw.get("remote_host") or raw.get("remote_model")): continue
                         found[identifier]=registry.model(provider,identifier,raw,"provider_catalog")
                         if len(found)>2500: raise ValueError("Catalog has too many models")
                     if not body.get("has_more"): break
@@ -130,6 +232,11 @@ MESSAGES = {
     "incomplete": "Generation ended before a complete reply. Any partial reply is excluded from history.",
     "refusal": "The provider declined to complete this reply. Partial text was discarded and excluded from history.",
     "output_limit": "Generation exceeded the local output limit. Partial text is excluded from history.",
+    "local_only": local.REFUSED,
+    "local_unavailable": "Ollama is not running on this computer. Open the Ollama app, or run: ollama serve. No other provider was called.",
+    "local_model_missing": "This model is not installed on this computer. Install it with: ollama pull, or choose another model.",
+    "local_cloud_on": "Ollama's own cloud features are on, so local-only mode will not use it. Run: python3 scripts/local_model.py setup, then restart Ollama.",
+    "context_limit": "This message, with its history and memory, is longer than the local model can hold at once. Nothing was shortened silently. Start a new conversation, send less, or raise SOVEREIGN_LOCAL_CONTEXT.",
     "protocol": "Provider returned an unsupported or malformed response. Partial text is excluded from history.",
 }
 
@@ -173,15 +280,22 @@ def resolve_profile(provider: str, model: str | None = None, stream: bool = Fals
         if model is not None or stream or options or visuals:
             raise ValueError("Local evidence has no model or streaming generation.")
         return None
+    if provider in PROVIDERS and _refused(provider):
+        raise ValueError(local.REFUSED)
     config, default, models = _configuration(provider)
     selected = model if model is not None else default
     if model is not None and model not in models:
         raise ValueError("Selected model is not in the configured provider allowlist.")
     metadata=cached(provider).get("models",{}).get(selected) or (registry.model(provider,selected) if selected else None)
     configuration = json.dumps({"default": default, "models": models,"selected_metadata":metadata}, sort_keys=True, separators=(",", ":"))
+    bounds = {"max_output_tokens": MAX_OUTPUT_TOKENS, "timeout_seconds": TIMEOUT_SECONDS}
+    if provider == "ollama":
+        context_tokens = _local_context(metadata)
+        bounds = {"max_output_tokens": min(MAX_OUTPUT_TOKENS, context_tokens // 2), "timeout_seconds": LOCAL_TIMEOUT_SECONDS,
+                  "context_tokens": context_tokens, "local_only": local.active()}
     return {"version": VERSION, "provider": provider, "model": selected, "transport": config["transport"],
-            "endpoint": config["endpoint"], "stream": stream, "max_output_tokens": MAX_OUTPUT_TOKENS,
-            "max_output_chars": MAX_OUTPUT_CHARS, "timeout_seconds": TIMEOUT_SECONDS,
+            "endpoint": config["endpoint"], "stream": stream, **bounds,
+            "max_output_chars": MAX_OUTPUT_CHARS,
             "credential_sha256": credential_fingerprint(provider),
             "history": provider != "kimi" or selected is None,
             "options": registry.options(provider, selected, options, metadata), "visuals": visuals, "registry_version": registry.VERSION,
@@ -192,6 +306,12 @@ def available() -> list[dict]:
     options = [{"id": "local", "name": "Local evidence (no AI)", "cloud": False, "ready": True,
                 "configured": True, "verified": False, "status": "local_evidence", "default_model": None, "models": []}]
     for provider, config in PROVIDERS.items():
+        if _refused(provider):        # nothing about the route is looked up, so nothing can be requested for it
+            options.append({"id": provider, "name": config["name"], "cloud": True, "ready": False, "configured": False,
+                            "verified": False, "default_model": None, "status": "off_local_only", "error": local.REFUSED,
+                            "local_inference": False, "billing": "subscription" if provider in SUBSCRIPTIONS else "api",
+                            "discovery": {"fetched_at": None, "generation_verified": False}, "models": []})
+            continue
         error = None
         try:
             _, default, models = _configuration(provider)
@@ -203,6 +323,8 @@ def available() -> list[dict]:
             error = "The Claude Agent SDK is not installed (pip install 'sovereign-os[subscriptions]')."
         if provider == "chatgpt-subscription" and has_key and not error and not chatgpt.identity():
             error = "Not signed in with ChatGPT. Run: python -m sovereign.chatgpt login"
+        if provider == "ollama" and local.active() and cached(provider).get("cloud_disabled") is False:
+            error = MESSAGES["local_cloud_on"]
         ready = bool(has_key and models and not error)
         options.append({"id": provider, "name": config["name"], "cloud": True, "ready": ready,
                         "configured": ready, "verified": False, "default_model": default,
@@ -233,6 +355,14 @@ def payload(profile: dict, messages: list[dict]) -> dict:
         return {"model": profile["model"], "instructions": messages[0]["content"],
                 "input": [{"role": m["role"], "content": m["content"]} for m in messages[1:]], "store": False,
                 "stream": True, **({"reasoning": {"effort": settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
+    if profile["provider"] == "ollama":
+        # `:local` makes Ollama itself refuse a model that runs elsewhere, even one renamed to look local. Without
+        # truncate and shift it would drop the start of a long prompt and answer as if nothing were missing.
+        effort = settings.get("reasoning_effort")
+        return {"model": profile["model"].removesuffix(":local") + ":local", "messages": messages, "stream": profile["stream"],
+                "truncate": False, "shift": False,
+                "options": {"num_ctx": profile["context_tokens"], "num_predict": profile["max_output_tokens"]},
+                **({"think": {"none": False, "on": True}.get(effort, effort)} if effort else {})}
     common = {"model": profile["model"], "stream": profile["stream"]}
     if profile["provider"] == "openai":
         return {**common, "input": messages, "max_output_tokens": profile["max_output_tokens"], "store": False, **({"reasoning":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
@@ -243,7 +373,7 @@ def payload(profile: dict, messages: list[dict]) -> dict:
                 "max_tokens": profile["max_output_tokens"], **({"output_config":{"effort":settings["reasoning_effort"]}} if "reasoning_effort" in settings else {})}
     if not profile["history"] and any(m["role"] == "assistant" for m in messages):
         raise ValueError("Kimi K3 continuation requires a separately approved reasoning-state contract. Start a new conversation.")
-    result = {**common, "messages": messages, "max_tokens" if profile["provider"]=="ollama" else "max_completion_tokens": profile["max_output_tokens"]}
+    result = {**common, "messages": messages, "max_completion_tokens": profile["max_output_tokens"]}
     if profile["provider"]=="kimi": result["reasoning_effort"]=settings.get("reasoning_effort","low")
     if profile["provider"]=="openrouter": result["provider"]={"only":[settings["upstream"]],"allow_fallbacks":False,"require_parameters":True}
     if profile["stream"]:
@@ -257,8 +387,8 @@ def _integer(value):
 
 def _usage(raw: dict | None, provider: str) -> dict:
     raw = raw if isinstance(raw, dict) else {}
-    return {"input_tokens": _integer(raw.get("prompt_tokens" if provider in {"kimi","openrouter","ollama"} else "input_tokens")),
-            "output_tokens": _integer(raw.get("completion_tokens" if provider in {"kimi","openrouter","ollama"} else "output_tokens")),
+    return {"input_tokens": _integer(raw.get("prompt_tokens" if provider in {"kimi","openrouter"} else "input_tokens")),
+            "output_tokens": _integer(raw.get("completion_tokens" if provider in {"kimi","openrouter"} else "output_tokens")),
             "total_tokens": _integer(raw.get("total_tokens")), "cost_usd": None}
 
 
@@ -362,7 +492,7 @@ async def _stream_events(response, provider: str):
             if isinstance(event.get("provider"),str) and re.fullmatch(r"[A-Za-z0-9 _./:-]{1,100}",event["provider"]):
                 if reported_provider is not None and reported_provider!=event["provider"]: raise ProviderError("protocol")
                 reported_provider=event["provider"]
-        if provider in {"kimi","openrouter","ollama"}:
+        if provider in {"kimi","openrouter"}:
             if event == "[DONE]":
                 if reason != "stop":
                     raise ProviderError("incomplete")
@@ -429,7 +559,112 @@ async def _stream_events(response, provider: str):
     yield {"type": "done", "usage": usage, "finish_reason": reason, "complete": True, "reported_model":reported_model, "reported_upstream":reported_provider}
 
 
+async def _local_events(response, model: str):
+    """Ollama's reply: one JSON object per line, or a single object when not streaming. Reasoning is not relayed."""
+    buffer, total, events = b"", 0, 0
+
+    def read(line):
+        nonlocal events
+        events += 1
+        if events > MAX_LOCAL_EVENTS:
+            raise ProviderError("output_limit")
+        event = json.loads(line)
+        if not isinstance(event, dict):
+            raise ProviderError("protocol")
+        if "error" in event:
+            raise ProviderError("unavailable")
+        message = event.get("message") or {}
+        # A model running elsewhere names its host. It must never appear here; if it does, this is not a local reply.
+        if event.get("remote_host") or event.get("remote_model") or message.get("tool_calls") or event.get("model") != model:
+            raise ProviderError("protocol")
+        return event, message.get("content") or ""
+
+    async def lines():
+        nonlocal buffer, total
+        async for chunk in response.aiter_bytes():
+            total += len(chunk)
+            if total > MAX_LOCAL_STREAM_BYTES:
+                raise ProviderError("output_limit")
+            buffer += chunk
+            while b"\n" in buffer:
+                line, buffer = buffer.split(b"\n", 1)
+                if line.strip():
+                    yield line
+            if len(buffer) > MAX_EVENT_BYTES * 4:
+                raise ProviderError("output_limit")
+        if buffer.strip():
+            yield buffer
+
+    done = None
+    async for line in lines():
+        if done is not None:
+            raise ProviderError("protocol")
+        event, text = read(line)
+        if text:
+            yield _delta(text)
+        if event.get("done") is True:
+            if event.get("done_reason") != "stop":
+                raise ProviderError("incomplete")
+            sent, received = _integer(event.get("prompt_eval_count")), _integer(event.get("eval_count"))
+            done = {"type": "done", "finish_reason": "stop", "complete": True, "reported_upstream": None,
+                    "reported_model": model.removesuffix(":local"),
+                    "usage": {"input_tokens": sent, "output_tokens": received, "cost_usd": None,
+                              "total_tokens": sent + received if sent is not None and received is not None else None}}
+    if done is None:
+        raise ProviderError("incomplete")
+    yield done
+
+
+async def _execute_local(profile: dict, body: dict):
+    """The one request to Ollama on this computer. In local-only mode it is first asked whether its cloud is off."""
+    chars = 0
+    try:
+        async with asyncio.timeout(profile["timeout_seconds"]):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(LOCAL_READ_TIMEOUT_SECONDS, connect=5.0),
+                                         follow_redirects=False, trust_env=False) as client:
+                if local.active() and not await _cloud_disabled(client):
+                    raise ProviderError("local_cloud_on")
+                async with client.stream("POST", profile["endpoint"], json=body) as response:
+                    if response.status_code != 200:
+                        raise ProviderError(await _local_refusal(response))
+                    async for event in _local_events(response, body["model"]):
+                        if event["type"] == "delta":
+                            chars += len(event["text"])
+                            if chars > profile["max_output_chars"]:
+                                raise ProviderError("output_limit")
+                            yield event
+                        else:
+                            if not chars:
+                                raise ProviderError("incomplete")
+                            yield {**event, "provider": profile["provider"], "model": profile["model"], "request_id": None,
+                                   "configuration": profile.get("options", {}), "transport": profile["transport"]}
+    except httpx.ConnectError:
+        raise ProviderError("local_unavailable") from None
+    except (TimeoutError, httpx.TimeoutException):
+        raise ProviderError("timeout") from None
+    except httpx.HTTPError:
+        raise ProviderError("unavailable") from None
+    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError):
+        raise ProviderError("protocol") from None
+
+
+async def _local_refusal(response) -> str:
+    """Which fixed message fits. Ollama's own words are read to choose it and are never relayed."""
+    detail = b""
+    async for chunk in response.aiter_bytes():
+        detail = (detail + chunk)[:4096]
+        if len(detail) == 4096:
+            break
+    if response.status_code == 404:
+        return "local_model_missing"
+    if response.status_code == 400:
+        return "context_limit" if b"context length" in detail else "invalid_request"
+    return "invalid_request" if response.status_code < 500 else "unavailable"
+
+
 async def _execute(provider: str, messages: list[dict], profile: dict):
+    if _refused(provider):
+        raise ProviderError("local_only")
     # Compare immediately before egress, including allowlist/default changes. Never consult a new model silently.
     try:
         current = resolve_profile(provider, profile.get("model"), profile.get("stream", False), profile.get("options"), profile.get("visuals",False))
@@ -464,10 +699,16 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
             raise ProviderError("authentication") from None
         parser = "openai"                       # the same Responses stream
     body = payload(profile, messages)
+    if provider == "ollama":
+        if key != "1":
+            raise ProviderError("configuration")
+        async for event in _execute_local(profile, body):
+            yield event
+        return
     headers = {"content-type": "application/json"}
     if provider == "anthropic":
         headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
-    elif provider!="ollama":
+    else:
         headers["Authorization"] = f"Bearer {key}"
     chars = 0
     try:

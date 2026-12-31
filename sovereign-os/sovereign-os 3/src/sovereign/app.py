@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import builder_view, context, provenance, providers, store, usage
+from . import builder_view, context, local, provenance, providers, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
 
@@ -159,6 +159,8 @@ class ConversationPatch(BaseModel):
 
 
 def create_app(db_path: str | None = None) -> FastAPI:
+    if local.active():      # before the vault opens or a route exists
+        local.activate({name: config["api_key"] for name, config in providers.PROVIDERS.items()})
     app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
     vault = Vault(db_path or os.getenv("SOVEREIGN_DB_PATH", "./data/sovereign.db"))
@@ -245,8 +247,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
     @app.get("/api/status")
     def status():
+        providers.refresh_local()       # asks Ollama on this computer only, and only when that route is on
         # `conversation`: the bounds a client must respect when it sends earlier turns (ADR-0008); nothing is stored.
-        return {"mode": "prototype", "local": True, "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
+        return {"mode": "prototype", "local": True, "local_only": local.describe(), "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
                 "application_identity": context.identity.describe(),
                 "providers": providers.available(),
                 "conversation": {"policy_version": context.CONVERSATION.version,

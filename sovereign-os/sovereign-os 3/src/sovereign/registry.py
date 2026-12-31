@@ -47,7 +47,13 @@ def model(provider, identifier, raw=None, source="configured"):
         efforts=DOCUMENTED["openai"].get(identifier,{}).get("reasoning_efforts") or ["low","medium","high"]
         capability_source="https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference"
 
-    return {"id":identifier,"name":str(raw.get("display_name") or raw.get("name") or identifier)[:200],
+    # Ollama (ADR-0028): the model's own thinking controls. `false` is shown as "none" and a plain `true` as "on".
+    if provider=="ollama" and isinstance(raw.get("thinking"),dict) and isinstance(raw["thinking"].get("values"),list):
+        named=[v for v in raw["thinking"]["values"] if isinstance(v,str) and re.fullmatch(r"[a-z]{1,20}",v) and v not in {"none","on"}]
+        efforts=(["none"] if False in raw["thinking"]["values"] else [])+(named or (["on"] if True in raw["thinking"]["values"] else []))
+        capability_source="ollama /api/show"
+
+    found={"id":identifier,"name":str(raw.get("display_name") or raw.get("name") or identifier)[:200],
       "registry_version":VERSION,"discovery_source":source,"verified":False,
       "capabilities":{"text":None,"streaming":True,"history":provider!="kimi", "tools":False,"attachments":False,
                       "visualization":"sovereign.ui.v1", "reasoning_efforts":efforts},
@@ -56,6 +62,10 @@ def model(provider, identifier, raw=None, source="configured"):
                  "output_usd_million":out*1e6 if out is not None else doc.get("output_usd_million"),
                  "source":"provider_catalog" if price else doc.get("source"),"as_of":doc.get("as_of")},
       "metadata_source":capability_source,"supported_parameters":raw.get("supported_parameters",[])[:40] if isinstance(raw.get("supported_parameters"),list) else []}
+    # The exact weights are part of the approved plan: replacing a local model under the same name needs a new approval.
+    if provider=="ollama" and isinstance(raw.get("digest"),str) and re.fullmatch(r"[a-f0-9]{64}",raw["digest"]):
+        found["digest"]=raw["digest"]
+    return found
 
 def options(provider, identifier, value, metadata=None):
     value=value or {}

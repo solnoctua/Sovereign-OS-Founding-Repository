@@ -16,6 +16,7 @@ The [Constitution v0.3](CONSTITUTION.md) is **NOT RATIFIED**. The [Security Gate
 - [Builder capability matrix and implementation roadmap](docs/engineering/BUILDER-CAPABILITY-MATRIX.md), [complete Builder history](docs/engineering/BUILDER-HISTORY.md), [original Builder 1 archive](docs/engineering/history/builder1-11affa3/README.md), [execution guide](docs/engineering/BUILDER-RUN.md).
 - [VELA design system, usability findings and open founder decisions](docs/design/VELA-DESIGN-SYSTEM.md) (branch `vela/wp01-identity-usability`; display identity only, codename unchanged).
 - [Generative UI/model registry integration](docs/engineering/GENERATIVE-UI-INTEGRATION.md), [study starters and exact prompts](docs/engineering/STUDY-STARTERS.md).
+- [Run with a local model only](docs/engineering/LOCAL-MODELS.md).
 - [Build and integration plan](docs/engineering/BUILD-AND-INTEGRATION-PLAN.md), [development governance](docs/DEVELOPMENT.md), [agent instructions](AGENTS.md).
 
 ## Implemented operational candidate
