@@ -740,7 +740,6 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 @media (max-width:600px){
   .reply-model{margin-left:7px;flex-basis:100%}
   .md h3{font-size:22px}.md h4{font-size:19px}
-  .source-cards{grid-template-columns:1fr}
 }
 .context-item.recalled .recalled-via{display:block;margin-top:6px}
 .local-only{padding:2px 9px;border:1px solid var(--border-default);border-radius:999px;font-size:12px;white-space:nowrap}

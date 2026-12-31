@@ -79,7 +79,8 @@ def test_an_ended_session_locks_in_place_and_keeps_the_draft(browser, server):
     expect(page.locator("#usage-body")).not_to_contain_text("Locked")
 
     before = len(server["app"].state.vault.search("", 60))
-    page.evaluate("showView('memory')")
+    with page.expect_response(lambda r: r.url.endswith("/api/claims")):  # the view's last read: a later one would lock first
+        page.evaluate("showView('memory')")
     page.fill("#note", "A synthetic note")
     quiet(page)
     server["app"].state.access._sessions.clear()

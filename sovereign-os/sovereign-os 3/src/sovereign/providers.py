@@ -75,7 +75,7 @@ MAX_LOCAL_STREAM_BYTES = 32 * 1024 * 1024
 MAX_LOCAL_EVENTS = 100_000         # one line per token, reasoning included; the byte bound applies as well
 LOCAL_REFRESH_SECONDS = 15
 # What a vendor's runtime would read from the environment besides its own flag: removed in local-only mode.
-RUNTIME_CREDENTIALS = ("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "XAI_API_KEY")
+RUNTIME_CREDENTIALS = ("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK", "XAI_API_KEY")
 # ADR-0030 (PROPOSED): Grok through the person's own plan, in xAI's own program. A flag, not a key, as for Claude.
 PROVIDERS["grok-subscription"] = {"name": "Grok (your subscription)", "api_key": "SOVEREIGN_GROK_SUBSCRIPTION",
     "model": "GROK_SUBSCRIPTION_MODEL", "models": "GROK_SUBSCRIPTION_MODELS", "transport": grok.TRANSPORT,

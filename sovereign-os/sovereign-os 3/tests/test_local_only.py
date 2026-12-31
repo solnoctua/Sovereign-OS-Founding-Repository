@@ -148,7 +148,7 @@ refused(lambda: socket.getnameinfo(("192.0.2.1", 443), 0))
 refused(lambda: subprocess.Popen([sys.argv[1]]))
 refused(lambda: os.posix_spawn(sys.argv[1], [sys.argv[1]], {}))
 refused(lambda: os.system("true"))
-assert "ANTHROPIC_AUTH_TOKEN" not in os.environ
+assert "ANTHROPIC_AUTH_TOKEN" not in os.environ and "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ
 async def http():
     async with httpx.AsyncClient(trust_env=False) as client: await client.get("https://192.0.2.1/")
 try: asyncio.run(http())
@@ -180,7 +180,8 @@ def test_the_process_cannot_open_a_connection_that_leaves_this_computer(value, t
     vendor.write_text("#!/bin/sh\n")
     vendor.chmod(0o755)
     env = {**os.environ, "PYTHONPATH": str(PROJECT / "src"), "SOVEREIGN_LOCAL_ONLY": value, "OPENAI_API_KEY": "synthetic-key",
-           "SOVEREIGN_CLAUDE_SUBSCRIPTION": "1", "ANTHROPIC_AUTH_TOKEN": "synthetic-token"}
+           "SOVEREIGN_CLAUDE_SUBSCRIPTION": "1", "ANTHROPIC_AUTH_TOKEN": "synthetic-token",
+           "CLAUDE_CODE_OAUTH_TOKEN": "synthetic-token"}
     done = subprocess.run([sys.executable, "-c", CHILD, str(vendor)], env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.strip() == "{'enabled': True, 'network_guard': True}"
