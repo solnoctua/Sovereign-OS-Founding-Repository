@@ -34,7 +34,7 @@ Not every change needs every stage as a separate session; the amount of review i
 9. **Founder approval.** The founder approves consequential architecture, scope, security, provider, schema and governance changes. Routine changes can merge after their required checks and review.
 10. **Merge.** Short-lived branches, comprehensible commits, no force-push to `main`, no autonomous merges.
 
-Resolve disagreement by, in order: Constitution candidate and accepted ADRs; observable requirements and tests; security and reliability evidence; the simpler reversible design; explicit founder judgment. Model confidence or prestige is not evidence.
+Resolve disagreement by, in order: Constitution and accepted ADRs; observable requirements and tests; security and reliability evidence; the simpler reversible design; explicit founder judgment. Model confidence or prestige is not evidence.
 
 ## Review tiers
 

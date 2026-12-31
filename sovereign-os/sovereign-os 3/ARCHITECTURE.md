@@ -286,7 +286,7 @@ Human authority; epistemic integrity; personal-state governance; correction and 
 ### 14.2 Sovereign Enforcement Kernel: K1, K2, K3
 
 ```text
-Human authority and approved governance (Constitution candidate, ADRs, founder decisions)
+Human authority and approved governance (Constitution v1.0, ADRs, founder decisions)
                     |
                     v
           Sovereign Enforcement:  K1 canonical store  ·  K2 governed context and disclosure  ·  K3 action gate (future)

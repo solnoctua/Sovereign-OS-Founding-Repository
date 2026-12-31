@@ -29,7 +29,7 @@
 
 ### M0 — Birth / governance
 
-**Deliverable:** candidate Constitution v0.3 + documented architecture + Git feature branch and tested proof-of-concept. Ratification is a separate explicit decision.
+**Deliverable:** candidate Constitution v0.3 + documented architecture + Git feature branch and tested proof-of-concept. Ratification is a separate explicit decision, taken on 2026-12-31 (v1.0).
 
 Acceptance: user can explain what must remain invariant, what can change, and what counts as unauthorized power.
 

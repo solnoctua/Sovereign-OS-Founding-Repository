@@ -8,7 +8,7 @@
 
 **Current status (2026-12-01):** remote `main` is `f8457a4`; this branch includes operational candidate `d59c1c8` and its documentation reconciliation. The running local application, this candidate and the separate generative UI branch are different artifacts. See the [reconciliation report](docs/engineering/REPOSITORY-RECONCILIATION-2026-12-01.md) for exact commits, tests, review scopes, provider results and publication state.
 
-The [Constitution v0.3](CONSTITUTION.md) is **NOT RATIFIED**. The [Security Gate](docs/SECURITY-GATE.md) is **NOT PASSED**. Use synthetic or explicitly authorized non-sensitive content only. There is no authenticated private-data boundary, encrypted vault or reviewed production recovery setup. Localhost alone provides no such guarantee.
+The [Constitution v1.0](CONSTITUTION.md) was ratified on 31 December 2026. The [Security Gate](docs/SECURITY-GATE.md) is **NOT PASSED**. Use synthetic or explicitly authorized non-sensitive content only. There is no authenticated private-data boundary, encrypted vault or reviewed production recovery setup. Localhost alone provides no such guarantee.
 
 ## Canonical navigation
 
