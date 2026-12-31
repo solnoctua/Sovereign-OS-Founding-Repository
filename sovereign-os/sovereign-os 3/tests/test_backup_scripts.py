@@ -212,13 +212,13 @@ def test_the_drill_fails_when_something_does_not_come_back(tmp_path, env, instan
     seed(vault)
     whole = type(vault).export
 
-    def tampered(self, conversations=True):    # a backup whose own claim is that one item was forgotten: a restore drops more
+    def tampered(self, conversations=True, pictures=True):    # a backup whose own claim is that one item was forgotten: a restore drops more
         backup = whole(self, conversations)
         return {**backup, "tombstones": backup["tombstones"] + [{"id": backup["records"][0]["id"], "deleted_at": "x"}]}
     monkeypatch.setattr(type(vault), "export", tampered)
     result = drill(env, url, *authorized)
     assert result.returncode == 1 and "FAIL: the counts differ." in result.stdout
-    monkeypatch.setattr(type(vault), "export", lambda self, conversations=True: whole(self, False))
+    monkeypatch.setattr(type(vault), "export", lambda self, conversations=True, pictures=True: whole(self, False))
     assert "without conversations" in drill(env, url, *authorized).stdout
     assert "FAIL" in drill(env, "http://127.0.0.1:9").stdout            # nothing is listening
     assert "FAIL" in drill(env, url, *authorized, "--python", "/bin/false").stdout
@@ -230,7 +230,7 @@ def test_an_interrupted_drill_cleans_up(tmp_path, env, instance, authorized, mon
     seed(vault)
     whole, asked = type(vault).export, threading.Event()
 
-    def slow(self, conversations=True):
+    def slow(self, conversations=True, pictures=True):
         asked.set()
         time.sleep(2)
         return whole(self, conversations)

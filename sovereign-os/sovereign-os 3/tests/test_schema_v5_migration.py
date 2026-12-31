@@ -144,7 +144,7 @@ def test_genuine_v4_vault_migrates_preserving_every_row_rule_and_export(tmp_path
     assert {n: t for n, t in triggers_v5.items() if n in triggers_v4 and n != "claim_tombstones_forget"} == \
         {n: t for n, t in triggers_v4.items() if n != "claim_tombstones_forget"}       # identical text
     assert "DELETE FROM claim_evidence_sets WHERE claim_id = NEW.id" in triggers_v5["claim_tombstones_forget"]
-    assert {n: s for n, s in schema(path, "index").items() if not n.startswith("conversation")} == indexes_v4
+    assert {n: s for n, s in schema(path, "index").items() if not n.startswith("conversation") and n != "ix_records_lineage"} == indexes_v4   # that one: Issue #16
     tables_v5 = schema(path, "table")
     for table in store.ROWID_FREE_TABLES:              # exact definitions, plus WITHOUT ROWID only
         # ALTER TABLE ... RENAME stores the new name quoted; that token is the only other difference.

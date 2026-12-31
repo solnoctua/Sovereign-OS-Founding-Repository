@@ -16,7 +16,7 @@ uvicorn = pytest.importorskip("uvicorn")
 expect = sync_api.expect
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sovereign import providers   # noqa: E402
+from sovereign import access, providers   # noqa: E402
 from sovereign.app import create_app   # noqa: E402
 from test_attachments import DOCX, pdf   # noqa: E402
 
@@ -79,14 +79,14 @@ def server(tmp_path, monkeypatch):
         sent.append(json.loads(request.content))
         return httpx.Response(200, stream=Upstream(sent[-1], release))
     monkeypatch.setattr(providers.httpx, "AsyncClient", lambda **k: CLIENT(transport=httpx.MockTransport(handler), **k))
-    srv = uvicorn.Server(uvicorn.Config(create_app(str(tmp_path / "vault.db")), host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
+    srv = uvicorn.Server(uvicorn.Config(app := create_app(str(tmp_path / "vault.db")), host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
     thread = threading.Thread(target=srv.run, daemon=True)
     thread.start()
     deadline = time.time() + 10
     while not srv.started:
         assert time.time() < deadline
         time.sleep(.05)
-    yield {"url": f"http://127.0.0.1:{PORT}", "sent": sent, "release": release}
+    yield {"link": lambda: access.link(app.state.access.secret, PORT), "sent": sent, "release": release}
     release.set()
     srv.should_exit = True
     thread.join(timeout=10)
@@ -100,11 +100,17 @@ def page(request, server):
         errors, page.size = [], request.node.callspec.id
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
-        page.goto(server["url"])
+        page.goto(server["link"]())
         expect(page.locator(".empty-state")).to_be_visible()
         yield page
         browser.close()
     assert errors == []
+
+
+def reopen(page, server):
+    page.reload()                                                  # a reload locks the page (ADR-0019)
+    expect(page.locator("#locked")).to_be_visible()
+    page.goto(server["link"]())
 
 
 def shot(page, name):
@@ -173,7 +179,7 @@ def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
     again = sent[3]["input"][-1]["content"]
     assert "earlier in this conversation" in again[0]["text"] and "Lantern battery lasts 14 days" in again[0]["text"] and again[2] == content[2]
 
-    page.reload()                                                                # saved with the conversation
+    reopen(page, server)                                                                # saved with the conversation
     if page.size == "phone":
         page.click("#toggle-sidebar")
     page.locator(".chat-open").first.click()
@@ -239,7 +245,7 @@ def test_edit_remove_and_cancel_keep_each_message_with_its_own_files(page, serve
     expect(page.locator("#draft-files .file-open")).to_have_text(["two.txt", "draft.txt"])
     page.get_by_role("button", name="Remove draft.txt").press("Enter")
     expect(page.get_by_role("button", name="Remove two.txt")).to_be_focused()
-    page.reload()
+    reopen(page, server)
     expect(page.locator(".chat-open")).to_have_count(1)
     page.locator(".chat-open").first.click()
     expect(page.locator(".msg.assistant")).to_have_count(0)                      # the edited exchange does not return

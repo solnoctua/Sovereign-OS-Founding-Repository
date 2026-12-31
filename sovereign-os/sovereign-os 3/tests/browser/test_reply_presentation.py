@@ -7,7 +7,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
-from test_chat_ui import browser, page, server   # noqa: E402,F401  (shared fixtures)
+from test_chat_ui import browser, page, quiet, server   # noqa: E402,F401  (shared fixtures)
 
 REPLY = r"""**The answer comes first.** It costs $35 or $129, and $\tfrac12\sigma^2$ is small [E1].
 
@@ -36,6 +36,7 @@ See [a page](https://example.com/x) and \(x\).
 
 
 def render(page, text, call="renderMarkdown"):
+    quiet(page)              # the page draws its own messages when it has started, which would replace these
     page.evaluate("([t,f])=>document.getElementById('messages').replaceChildren(f==='mixed'?SovereignUI.mixed(t):renderMarkdown(t))", [text, call])
     return page.locator("#messages")
 

@@ -57,7 +57,7 @@ const USAGE_ROWS={"claude-subscription":["five_hour","seven_day"],"chatgpt-subsc
 const USAGE_WINDOW={five_hour:"Current session",seven_day:"Weekly · all models",seven_day_opus:"Weekly · Opus",seven_day_sonnet:"Weekly · Sonnet",overage:"Extra usage"};
 const CHATGPT_WINDOW={plan:"Plan limit",five_hour:"5-hour limit",seven_day:"Weekly limit"};
 const USAGE_NAME={"claude-subscription":"Claude","chatgpt-subscription":"ChatGPT","grok-subscription":"Grok"};
-const NO_FIGURE={runtime:["Not reported yet","Claude reports this when it changes."],not_offered:["Not shared","OpenAI does not give apps this figure."],
+const NOT_REPORTED={runtime:["Not reported yet","Claude reports this when it changes."],not_offered:["Not shared","OpenAI does not give apps this figure."],
   not_read:["Not read","VELA does not read your Grok plan. Its usage page has the figure."]};
 const compact=n=>n>=1e6?`${(n/1e6).toFixed(1)}M`:n>=1e3?`${(n/1e3).toFixed(1)}k`:String(n);
 const clock=iso=>{const d=new Date(iso);return Number.isNaN(d.getTime())?"":d.toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"})};
@@ -88,7 +88,7 @@ function usageAccount(a){
       const r=said.get(w),label=(a.vendor_figure==="runtime"?USAGE_WINDOW:CHATGPT_WINDOW)[w]||USAGE_WINDOW[w]||w;
       if(r&&typeof r.utilization==="number")box.append(usageRow(label,`${Math.round(r.utilization*100)}% used`,[resetsIn(r.resets_at),`reported ${ago(r.at)}`].filter(Boolean).join(" · "),r.utilization,r.status!=="allowed"));
       else if(r)box.append(usageRow(label,r.status==="rejected"?"Limit reached":r.status==="allowed_warning"?"Close to limit":"Within limit",[resetsIn(r.resets_at),`reported ${ago(r.at)}`].filter(Boolean).join(" · "),null,false));
-      else box.append(usageRow(label,...NO_FIGURE[a.vendor_figure]||NO_FIGURE.not_offered,null,false));
+      else box.append(usageRow(label,...NOT_REPORTED[a.vendor_figure]||NOT_REPORTED.not_offered,null,false));
     }
     if(a.limit_reached_at)box.append(el("small","usage-limit",`A request was refused for a usage limit ${ago(a.limit_reached_at)}. No reset time was given.`));
   }
