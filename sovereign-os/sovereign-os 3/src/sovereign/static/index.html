@@ -35,8 +35,8 @@
         <div class="side-divider"></div>
         <button class="nav active" data-view="chat" type="button"><span aria-hidden="true">✳</span> Conversations</button>
         <button class="nav" data-view="memory" type="button"><span aria-hidden="true">▤</span> Memory</button>
+        <button class="nav" data-view="usage" type="button"><span aria-hidden="true">◐</span> Usage</button>
         <button class="nav" data-view="builder" type="button"><span aria-hidden="true">◇</span> Builder <em>read-only</em></button>
-        <details class="usage" id="usage"><summary>Model usage</summary><div id="usage-body" class="usage-body" aria-live="polite"></div></details>
         <div class="status-row"><span class="green-dot"></span><span>Local vault connected</span></div>
         <dl class="continuity" aria-label="What VELA remembers">
           <div><dt>Conversations</dt><dd>Saved on this computer · Forget reaches them</dd></div>
@@ -122,6 +122,14 @@
             <p class="lede">What the Builder ledger records: approved tasks, their phase, what they wait on, and the latest evidence events. VELA only reads the ledger. It cannot start, approve, accept or merge anything.</p>
           </header>
           <div id="builder-body" aria-live="polite"></div>
+        </div>
+      </section>
+      <section class="usage-view" id="usage-view" aria-label="Usage" hidden>
+        <div class="content">
+          <header class="usage-intro"><p class="eyebrow">ON THIS COMPUTER · USAGE</p><h1>Usage</h1>
+            <p class="lede">Where each plan stands, which models you have used, and in which conversations. Plan bars come only from what the provider reports. Everything else is counted from conversations saved here.</p>
+          </header>
+          <div id="usage-body" aria-live="polite"></div>
         </div>
       </section>
     </main>

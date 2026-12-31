@@ -39,17 +39,37 @@ question. That is the single largest gap between this application and the produc
    and is effectively private under ADR-0007's rule, lineage and evidence-set integrity included, and nothing it rests on
    is restricted: the exchanges before it, those it quotes, and so on back (ADR-0007 §20). Otherwise it is listed as `sensitive_cloud` and never sent. The recall read is a second snapshot; the token is recomputed on send and saving
    re-checks that every quoted exchange exists.
-6. **Forget removes everything that rests on the forgotten item**, in one transaction: exchanges that used it, exchanges
-   that quote those, everything after either in the same conversation, and so on to any depth (`Vault._resting_on`). The
-   same holds for deleting a claim and for tombstones that a trusted restore applies. The preview counts exactly what
-   goes, and the impact token binds it. References are copied only where a link would be lost (ADR-0007 §20) and the schema stays 6.
-   An exchange whose link was already lost, by an older version or because nothing here or in the backup holds what it
-   quoted, is reached only through the references it holds itself. A tombstone written by raw SQL
-   reaches only direct references (ADR-0014).
-   - **Known cost.** Conversations that quote across topics become one connected web, and one Forget can remove much of
+6. **Forget removes what is necessary** (founder's direction of 2026-12-31: "we should try to delete only whats
+   essential/neccessary to delete"), in one transaction (`Vault._exchanges_to_forget`):
+   - every exchange that used the forgotten item, because its reply was written with the text in view;
+   - every exchange that rests on such a one, however indirectly (it quotes it, or comes after it in its conversation),
+     **if its own text repeats the item** (`_repeating`). The comparison is by words and errs towards deleting: a word of the
+     item that fewer than three other places of the vault hold (two such words for a long item, four for a very long one),
+     any such number, or half of the item's words. Case, accents, width, invisible characters, `_`, and the marks inside a
+     number make no difference, and a word of four letters or more also counts inside a longer one. An item without
+     comparable words, or in Korean or a script written without spaces, counts as repeated everywhere.
+
+   An exchange that only took over a reference when another was removed did not use the item itself, so it is compared too.
+   A manual title goes when an exchange of its conversation goes, or when it repeats the item.
+
+   The others stay and can still be continued and quoted. They keep every other reference and restriction that reached
+   them; one that was restricted to this device before stays restricted for good, whatever the
+   reason was. The preview says how many stay, and the person can have those deleted too (`everything=true`), which is the full reach built first. The impact
+   token binds the choice, what goes and what stays. The same rule holds for deleting a claim and for tombstones that a
+   trusted restore applies, which cannot ask and so keep the default.
+   - One exception: removing a local search that also used a sensitive item restricts the cloud exchange directly after it.
+   - **What this gives up.** A rewording, a translation, another form of a word, a word split in two (`am-ber`) or a hint that shares no telling word
+     is kept, and may later be sent to a cloud model. The dialog and the notice in the conversation say so.
+   - Restoring an older backup still withholds everything that rests on an item forgotten here: that is a copy coming
+     back, not a deletion.
+   - An exchange whose link was lost, by an older version or because nothing here or in the backup holds what it quoted,
+     is reached only through the references it holds itself. A tombstone written by raw SQL reaches direct references and
+     what follows them in the same conversation (ADR-0014).
+   - References are copied only where a link would be lost (ADR-0007 §20) and the schema stays 6.
+   - **Cost of the full reach**, which is why it is no longer the default. Conversations that quote across topics become one connected web, and one Forget can remove much of
      it. Measured in a synthetic vault: 1,000 records, 25 topics, three same-topic quotations per exchange.
 
-     | Saved exchanges | One in five also quotes another topic | Full reach (as built): median / most | One step: median / most |
+     | Saved exchanges | One in five also quotes another topic | Full reach: median / most | One step: median / most |
      | --- | --- | --- | --- |
      | 2,000 | no | 3% / 5% | 2% / 4% |
      | 2,000 | yes | 23% / 80% | 2% / 5% |
@@ -58,7 +78,8 @@ question. That is the single largest gap between this application and the produc
      "One step" removes exchanges that used the item, those that quote one of them directly, and what follows in the same
      conversation. The model quotes in every exchange, so real use should lie lower; that has not been measured. It grows
      with the vault: at 14,600 exchanges with mixed topics, the largest of six sampled Forgets removed 14,092. Preview and
-     Forget took 0.3 s and 1.1 s there.
+     Forget took 0.3 s and 1.1 s there. The default compares text and takes longer: about 4 s for the preview and 4.5 s for
+     the deletion in 14,600 exchanges when most of them rest on the item.
 7. **Correction by the person.** Deleting a conversation or an exchange removes it from recall; archiving a
    conversation removes it from recall until it is unarchived. Deleting a conversation does not remove later turns
    that already quoted it: those are the person's own conversations, and unlike Forget, deletion makes no such promise. They take over the deleted
@@ -78,12 +99,8 @@ question. That is the single largest gap between this application and the produc
 
 - D-1: accept recall as described (conversation text may be quoted across conversations and providers, with review).
 - D-2: archive excludes a conversation from recall (chosen here as the simplest correction control), or does not.
-- D-3: how far Forget follows quotations (decision 6). The choice is between:
-  - **Full reach (as built).** Nothing that rests on a forgotten item stays in the vault. The price is that one Forget
-    can remove a large part of the saved conversations: in the model above a median 54% and at most 92% of 4,000 when
-    topics are mixed, 3% and 5% of 2,000 when they are not. The dialog gives the number before anything is removed.
-  - **One step.** At most 5% goes. Exchanges further away stay on this device and are never sent to a cloud model again,
-    but they may repeat what was forgotten, so the promise of Forget would be narrower and the dialog would have to say so.
+- D-3: **direction given on 2026-12-31**, "delete only whats essential/neccessary". Decision 6 is the implementation; accept
+  its rule for what counts as repeating, and that a rewording can remain.
 
 ## Evidence
 

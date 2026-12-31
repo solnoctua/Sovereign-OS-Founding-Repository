@@ -210,6 +210,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     guard = app.state.access = access.Access(secret, phones=phones)
     running = app.state.replies = replies.Replies()
     vault = Vault(db_path or str(private_files.prepare_vault()))
+    usage.configure(vault.path)
     app.state.vault = vault
 
     @app.exception_handler(store.VaultTextUnreadable)
@@ -417,19 +418,20 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
             raise HTTPException(status_code=422, detail=str(e))
 
     @app.get("/api/memories/{record_id:path}/forget-preview")
-    def forget_preview(record_id: str):
-        # Server-authoritative: exactly what DELETE would remove now (same plan, same code path).
-        plan = vault.forget_preview(record_id)
+    def forget_preview(record_id: str, everything: bool = False):
+        # Server-authoritative: exactly what DELETE would remove now (same plan, same code path). `everything` also
+        # removes the exchanges that rest on a removed one but do not repeat what is forgotten (ADR-0015).
+        plan = vault.forget_preview(record_id, everything)
         if plan is None:
             raise HTTPException(status_code=404, detail="Record not found")
         return plan
 
     @app.delete("/api/memories/{record_id:path}")
-    def remove(record_id: str, expected_impact: str | None = None):
+    def remove(record_id: str, expected_impact: str | None = None, everything: bool = False):
         # Forget: the record, its earlier revisions and every claim derived from them. With the
         # preview's token the request fails (409) if the effect changed since it was confirmed.
         try:
-            result = vault.delete(record_id, expected_impact)
+            result = vault.delete(record_id, expected_impact, everything)
         except ForgetImpactChanged as e:
             raise HTTPException(status_code=409, detail=str(e))
         if result is None:
@@ -500,17 +502,17 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         return claim_errors(lambda: vault.revalidate_claim(claim_id, reviewed, body.note, body.expected_status))
 
     @app.get("/api/claims/{claim_id:path}/forget-preview")
-    def claim_forget_preview(claim_id: str):
+    def claim_forget_preview(claim_id: str, everything: bool = False):
         # What deleting the claim would remove from saved conversations now (same plan, same code path as DELETE).
-        plan = vault.claim_forget_preview(claim_id)
+        plan = vault.claim_forget_preview(claim_id, everything)
         if plan is None:
             raise HTTPException(status_code=404, detail="Claim not found")
         return plan
 
     @app.delete("/api/claims/{claim_id:path}")
-    def remove_claim(claim_id: str, expected_impact: str | None = None):
+    def remove_claim(claim_id: str, expected_impact: str | None = None, everything: bool = False):
         try:
-            removed = vault.delete_claim(claim_id, expected_impact)
+            removed = vault.delete_claim(claim_id, expected_impact, everything)
         except ForgetImpactChanged as e:
             raise HTTPException(status_code=409, detail=str(e))
         if not removed:

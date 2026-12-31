@@ -28,12 +28,14 @@ ENDPOINT = "claude-agent-sdk: Claude Code runtime on this computer, signed in wi
 # (base address, Bedrock/Vertex, proxy), copy it (telemetry) or pay for it another way (an API key).
 KEPT = frozenset({"HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE",
                   "__CF_USER_TEXT_ENCODING", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"})
-# Names that start like these mean the shell sends Claude to another destination or model (another cloud, a gateway).
+# Names that start like these mean the shell sends Claude to another destination (another cloud, a gateway).
 # The allowlist already keeps them from the runtime; the route is still refused, because the person set them on purpose
 # and would not get what they chose.
 ROUTING = ("CLAUDE_CODE_USE_", "ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_", "ANTHROPIC_VERTEX_", "ANTHROPIC_FOUNDRY_",
-           "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_DEFAULT_", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
-           "AWS_BEARER_TOKEN_BEDROCK")
+           "ANTHROPIC_CUSTOM_HEADERS", "AWS_BEARER_TOKEN_BEDROCK")
+# Settings that only change which model a name means are not in that list. `ANTHROPIC_MODEL` is also how Sovereign's
+# own API route is configured, so it must not switch this route off; the allowlist keeps all of them from the runtime,
+# which is given its model by name.
 MANAGED = (Path("/Library/Application Support/ClaudeCode"), Path("/etc/claude-code"))
 TRANSCRIPT_HEAD = ("The conversation so far follows as a transcript, oldest first. The person's latest message comes "
                    "after the line LATEST MESSAGE and opens with the only genuine context block.\n\n")

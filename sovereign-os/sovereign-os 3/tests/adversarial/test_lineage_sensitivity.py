@@ -527,7 +527,7 @@ def test_row15_authority_and_support_are_untouched(client, vault):
         assert x["authoritative"] == rules.is_authoritative(x["status"], x["support"], x["integrity"])
         assert "effective_sensitivity" not in x
     assert set(vault.forget_preview("b")) == {"record_id", "impact_token", "records_forgotten", "claims_forgotten", "records", "claims",
-                                              "exchanges_forgotten", "conversations_affected", "exchange_ids"}
+                                              "exchanges_forgotten", "conversations_affected", "exchange_ids", "exchanges_kept"}
     assert vault.forget_preview("b")["claims"][0]["id"] == c["id"]
 
 
@@ -895,7 +895,7 @@ def test_deleting_exchanges_neither_frees_nor_restricts_what_rested_on_them(vaul
     assert json.loads(json.dumps(vault.export()))["conversations"] is not None        # and the vault still backs up
     vault.delete("old")                                                               # `item` is now unverifiable
     assert restricted(vault) == {t: r for t, r in rests_on(turns, bad).items() if t in survivors}
-    plan, expected = vault.forget_preview("item"), {t for t, r in rests_on(turns, bad, forget=True).items() if r and t in survivors}
+    plan, expected = vault.forget_preview("item", everything=True), {t for t, r in rests_on(turns, bad, forget=True).items() if r and t in survivors}
     assert set(plan["exchange_ids"]) == expected and plan["exchanges_forgotten"] == len(expected)    # Forget's reach is kept
     shown = [q["turn_id"] for c in vault.list_conversations() for t in vault.get_conversation(c["id"])["turns"] for q in t["recalled"]]
     assert set(shown) <= {q for _, _, quoted in turns.values() for q in quoted}       # what was handed on is not shown as quoted

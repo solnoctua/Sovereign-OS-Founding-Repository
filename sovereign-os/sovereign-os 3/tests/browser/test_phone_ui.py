@@ -330,6 +330,40 @@ def test_a_forget_meanwhile_does_not_turn_a_removal_into_a_retry(iphone, streame
     assert len(slow.calls) == 2 and page.errors == []
 
 
+def test_a_change_in_another_tab_while_a_saved_regeneration_is_checked_shows_it_once(iphone, streamed, phones, slow):
+    page = iphone
+    slow.set()
+    open_paired(page, streamed)
+    say(page, "A slow synthetic question")
+    approve(page)
+    expect(page.locator(".msg.assistant .md")).to_contain_text("And its end.")
+    page.get_by_role("button", name="Regenerate").click()
+    approve(page)
+    page.wait_for_load_state("networkidle")
+    expect(page.locator(".msg.assistant .md")).to_contain_text("And its end.")
+    expect(page.locator(".streaming")).to_have_count(0)
+    saved = saved_turns(streamed)
+    # The page missed that the regeneration was saved, and Remove checks it while another tab says the vault changed.
+    page.evaluate("""()=>{const c=activeChat(),t=c.turns.at(-1);Object.assign(t,{status:'interrupted',replaces:'an-older-one',sent:true,stream:true});
+        cancel(c,t);vaultChangedElsewhere()}""")
+    page.wait_for_timeout(600)
+    assert page.evaluate("activeChat().turns.map(t=>[t.id,t.status])") == [[saved[0], "done"]]
+    assert saved_turns(streamed) == saved and len(slow.calls) == 2 and page.errors == []
+
+
+def test_usage_fits_the_phone_and_has_a_way_back(iphone, streamed, phones):
+    page = iphone
+    open_paired(page, streamed)
+    page.evaluate("showView('usage')")
+    expect(page.locator("#usage-body")).to_contain_text("Conversations")
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    shot(page, "phone-usage")
+    page.locator("#usage-view").get_by_role("button", name="Menu").click()
+    page.locator("#sidebar").get_by_role("button", name="Conversations", exact=False).last.click()
+    expect(page.locator("#message")).to_be_visible()
+    assert page.errors == []
+
+
 def test_retry_after_an_unheard_stop_shows_the_saved_reply_instead_of_paying_twice(iphone, streamed, phones, tunnel, slow):
     page = iphone
     ask_slowly(page, streamed)

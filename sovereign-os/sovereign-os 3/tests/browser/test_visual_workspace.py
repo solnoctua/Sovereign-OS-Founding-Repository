@@ -102,7 +102,7 @@ def test_arbitrary_mock_response_uses_default_visual_contract(stream_page,stream
     page.evaluate('purgeForgotten(["record:mock-source"])')
     # Purge unrelated memory must not invent a dependency or mutate outbound representation.
     expect(page.locator('.v-value')).to_have_text('51')
-    page.evaluate('activeChat().turns[0].used=["record:mock-source"]; purgeForgotten(["record:mock-source"])')
+    page.evaluate('activeChat().saved=false; activeChat().turns[0].used=["record:mock-source"]; purgeForgotten(["record:mock-source"])')
     assert page.locator('.visual-surface').count()==0
     assert page.evaluate('historyBefore(activeChat(),{}).history')==[]
 
