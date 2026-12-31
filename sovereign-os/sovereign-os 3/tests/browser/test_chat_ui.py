@@ -1687,3 +1687,29 @@ def test_the_usage_board_separates_what_was_counted_here_from_what_a_vendor_repo
     expect(board.locator(".usage-vendor")).to_have_count(0)            # no vendor reported anything: no figure is shown
     expect(board.locator(".usage-meter")).to_have_count(0)
     expect(board).to_contain_text("Saved conversations in Sovereign only")
+
+
+def test_removing_the_exchange_that_used_a_memory_does_not_free_later_ones_from_forget_in_the_tab(page, server):
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")           # uses the record
+    cloud_turn(page, "Interesting, what follows from that?", 2)               # repeats reply 1 without retrieval
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Remove this message and its reply").first.click()
+    expect(page.locator("#messages")).not_to_contain_text("How does Lantern store readings?")
+    expect(page.locator("#messages")).to_contain_text("Reply 2 from")
+    forget(page, "Lantern stores readings in SQLite")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 2 from")     # cleared in the tab as on the server
+    expect(page.locator("#messages")).not_to_contain_text("Interesting, what follows")
+    assert page.errors == []
+
+
+def test_forget_clears_the_cached_title_and_first_message_of_a_conversation_that_is_not_open(page, server):
+    say(page, "Where does Lantern store readings?", "local")
+    expect(page.locator(".msg.local")).to_have_count(1)
+    page.reload()                                                             # the conversation is listed but not opened
+    expect(page.locator(".chat-item")).to_contain_text("Where does Lantern store readings?")
+    page.click("#new-chat")
+    forget(page, "Lantern stores readings in SQLite")
+    expect(page.locator("#chat-list")).not_to_contain_text("Where does Lantern store readings?")
+    page.fill("#chat-search", "Lantern store")
+    expect(page.locator(".chat-item", has_text="Lantern")).to_have_count(0)   # not findable by the forgotten words either
+    assert page.errors == []

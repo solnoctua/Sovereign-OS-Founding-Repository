@@ -230,7 +230,7 @@ function finish(chat,turn){
   if(usesForgotten(turn))return invalidateFrom(chat,chat.turns.indexOf(turn),"forget");  // a Forget committed meanwhile
   scrub(turn);                                   // and an item it only listed that was forgotten meanwhile is not kept
   if(turn.status==="done"&&turn.model){const provider=state.providers.find(p=>p.id===turn.provider);if(provider){provider.completedModels??={};provider.completedModels[turn.model]=new Date().toISOString()}}
-  if(turn.replaces){chat.turns=chat.turns.filter(t=>t.id!==turn.replaces);turn.replaces=null}
+  if(turn.replaces){const old=chat.turns.find(t=>t.id===turn.replaces);if(old)handDown(chat,old);chat.turns=chat.turns.filter(t=>t.id!==turn.replaces);turn.replaces=null}
   touch(chat);
 }
 function overLimit(text){return [...text].length>state.conversation.max_question_chars}
@@ -392,10 +392,31 @@ function removeButton(chat,turn){
   if(pendingTurn(chat)){b.disabled=true;b.title="Available once the current reply finishes or is stopped."}
   return b;
 }
+// Before one exchange leaves the tab, the exchange after it takes over what it depended on, as the server does
+// (ADR-0014 addendum): later replies were written with it as history, so a later Forget must still clear them.
+function handDown(chat,turn){
+  const next=chat.turns[chat.turns.indexOf(turn)+1];
+  if(!next||next.status==="cleared"||next===turn)return;
+  const join=(a,b)=>[...new Set([...(a||[]),...(b||[])])];
+  next.refs=join(next.refs,turn.used);next.used=join(next.used,turn.used);next.listed=join(next.listed,turn.used);
+}
+// A saved conversation that is not open holds only its title and first message. Forget can clear either on the
+// server, so both are dropped here at once and read again; if that fails they stay blank rather than stale.
+function refreshUnopened(){
+  const closed=state.chats.filter(c=>c.saved&&!c.loaded);if(!closed.length)return;
+  for(const c of closed){c.first="";c.customTitle=null}
+  drawChatList();
+  api("/api/conversations").then(data=>{
+    const now=new Map(data.conversations.map(c=>[c.id,c]));
+    for(const c of closed){const m=now.get(c.id);if(m&&!c.loaded)Object.assign(c,{first:m.first_message||"",customTitle:m.custom_title,cleared:m.cleared})}
+    drawChatList();
+  }).catch(()=>{});
+}
 function removeExchange(chat,turn){
   if(pendingTurn(chat))return;
   if(!confirm("Remove this message and its reply from the conversation? The rest stays. Later replies that quoted it are kept and can still be sent as earlier messages. Copies already sent to a provider are outside VELA's control."))return;
   SovereignModels.clearTransient();
+  handDown(chat,turn);
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);chat.customTitle=null;
   sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"});
   draw(chat);
@@ -420,6 +441,7 @@ function purgeForgotten(keys,reason="forget"){
     for(const turn of chat.turns)scrub(turn);
   }
   invalidateReviews("Your memory changed since this preview. Review the updated context before sending.");
+  refreshUnopened();
 }
 function clearAllConversations(reason){
   SovereignModels.clearTransient();
