@@ -121,7 +121,8 @@ NEW_TRIGGERS = {"claim_evidence_sets_write_once", "claim_evidence_sets_no_update
                 "records_no_nul", "claims_no_nul", "claim_sources_no_nul", "claim_events_no_nul", "claim_tombstones_no_nul"}
 # Schema 6 (ADR-0014) adds saved conversations on top, in the same migration transaction.
 SCHEMA6_TRIGGERS = {"conversations_forget_record", "conversations_forget_claim"}
-SCHEMA6_TABLES = {"conversations", "conversation_turns", "conversation_turn_refs"}
+SCHEMA6_TABLES = {"conversations", "conversation_turns", "conversation_turn_refs",
+                  "conversation_turn_files", "conversation_turn_web"}   # the last two: schema 7 (ADR-0025)
 
 
 def test_genuine_v4_vault_migrates_preserving_every_row_rule_and_export(tmp_path):
@@ -134,7 +135,7 @@ def test_genuine_v4_vault_migrates_preserving_every_row_rule_and_export(tmp_path
 
     v = Vault(path)
 
-    assert scalar(path, "PRAGMA user_version") == store.SCHEMA_VERSION == 6   # schema 6 (ADR-0014) is additive
+    assert scalar(path, "PRAGMA user_version") == store.SCHEMA_VERSION == 7   # schemas 6 and 7 (ADR-0014, ADR-0025) are additive
     assert rows(path) == rows_v4                                  # every row of every canonical table, byte for byte
     assert scalar(path, "SELECT count(*) FROM claim_evidence_sets") == 0   # no commitment invented for an old claim
     triggers_v5 = schema(path, "trigger")

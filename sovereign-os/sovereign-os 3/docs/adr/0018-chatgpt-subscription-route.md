@@ -8,6 +8,7 @@
 - Source: OpenAI's documentation for ChatGPT plan usage in open-source and locally hosted apps,
   `developers.openai.com/siwc/token-sharing-open-source` and its sub-pages, read on 2026-12-30. It states that for
   Plus the five-hour usage limit is shared across all such apps, "including private and open-source clients".
+- Amended by [ADR-0025](0025-web-search-and-files.md) (PROPOSED): web search is the one tool this route may name.
 
 ## Decision
 
@@ -44,6 +45,6 @@
   session is revoked in ChatGPT Settings.
 - OpenAI's interface guidelines for this flow (button wording, account picker, usage link) are not implemented:
   sign-in is a terminal command for one account.
-- No reasoning-effort control, files, images or web search on this route yet.
+- No reasoning-effort control or images on this route yet.
 - New dependency for sign-in: `pyjwt[crypto]` (extra `subscriptions`). Exit: remove `chatgpt.py`, the provider entry
   and the extra, and delete the state folder.

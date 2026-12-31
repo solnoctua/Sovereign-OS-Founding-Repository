@@ -5,6 +5,7 @@
 - Date: 2026-12-30.
 - Decision owner: founder. Directive of 2026-12-30 §3 (use the existing subscriptions through officially supported
   integrations) and "Let's test this" on the subscription research the same day. The founder holds Claude Max.
+- Amended by [ADR-0025](0025-web-search-and-files.md) (PROPOSED): while web search is on, `WebSearch` is the one tool.
 
 ## Decision
 

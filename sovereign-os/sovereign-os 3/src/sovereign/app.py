@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from importlib.resources import files
+import base64
+import binascii
 import json
 import asyncio
 from datetime import datetime, timezone
@@ -18,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import builder_view, context, provenance, providers, store, usage
+from . import attachments, builder_view, context, provenance, providers, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
 
@@ -87,6 +89,30 @@ class HistoryMessage(BaseModel):
     provider: Literal["kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription"] | None = None
 
 
+class FileIn(BaseModel):
+    """A file as it arrives from the picker. Read into text on this computer; nothing is stored or sent."""
+    model_config = ConfigDict(extra="forbid")
+    name: Text = Field(min_length=1, max_length=1000)
+    data: str = Field(min_length=1, max_length=(attachments.MAX_FILE_BYTES + 2) // 3 * 4)     # base64
+
+
+class AttachedFile(BaseModel):
+    # The extracted text of an attached file (ADR-0025). Like earlier messages, the open tab holds it and sends it
+    # with each request; the server shows it in the preview, binds it into the token and saves it with its turn.
+    model_config = ConfigDict(extra="forbid")
+    name: Text = Field(min_length=1, max_length=attachments.MAX_NAME)
+    kind: Literal[attachments.KINDS]
+    text: Text = Field(min_length=1, max_length=attachments.MAX_FILE_CHARS)
+    note: Text = Field(default="", max_length=attachments.MAX_NOTE)
+    earlier: bool = False           # attached to an earlier message of this conversation
+
+
+def _bounded_files(files: list[AttachedFile]) -> list[AttachedFile]:
+    if sum(len(f.text) for f in files) > attachments.MAX_REQUEST_CHARS:
+        raise ValueError("The attached files hold too much text for one request. Remove one of them.")
+    return files
+
+
 class ConversationIn(BaseModel):
     # The active conversation's earlier cloud exchanges (ADR-0008, PROPOSED). The browser tab holds them; the
     # server stores nothing, renders them only as the preview shows, and binds every one into the token.
@@ -132,6 +158,9 @@ class CompileIn(BaseModel):
     options: dict = Field(default_factory=dict)
     visuals: bool = False
     stream: bool = False
+    # ADR-0025: let the provider search the web for this message, and the files this conversation carries.
+    web: bool = False
+    files: Annotated[list[AttachedFile], AfterValidator(_bounded_files)] = Field(default_factory=list, max_length=attachments.MAX_FILES)
     # Pinned evidence: high-priority candidates that still pass every compiler policy.
     source_ids: list[Text] = Field(default_factory=list, max_length=8)
     # Present only for a conversation turn (ADR-0008). Absent, the request is ADR-0004's single question, unchanged.
@@ -254,6 +283,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                  "max_question_chars": MAX_QUESTION_CHARS,
                                  "retrieval_question_chars": context.POLICY.retrieval_question_chars,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
+                "files": {"max_file_bytes": attachments.MAX_FILE_BYTES, "max_files": attachments.MAX_FILES,
+                          "max_request_chars": attachments.MAX_REQUEST_CHARS},
                 "preferences": read_preferences(vault.path),
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
 
@@ -434,9 +465,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def compiled(body: CompileIn, previewed: bool = False):
         history = None if body.conversation is None else [m.model_dump() for m in body.conversation.history]
         try:
-            profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals)
+            profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals, body.web)
             bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history,
-                                             recall=body.recall, conversation_id=body.conversation_id)
+                                             recall=body.recall, conversation_id=body.conversation_id,
+                                             files=[f.model_dump() for f in body.files] or None)
             wire = providers.payload(profile, [dict(m) for m in bundle.messages]) if profile else None
             return context.bind_provider(bundle, profile, wire)
         except context.PinnedSourceForgotten as exc:
@@ -453,7 +485,17 @@ def create_app(db_path: str | None = None) -> FastAPI:
         # Read-only preview of exactly what a request would use and, for cloud, transmit (ADR-0004).
         return compiled(body).describe()
 
-    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage) -> dict:
+    @app.post("/api/files/read")
+    def read_file(body: FileIn):
+        # Extract a file's text for the open tab. Nothing is stored, and no model or network is involved.
+        try:
+            return attachments.extract(body.name, base64.b64decode(body.data, validate=True))
+        except binascii.Error:
+            raise HTTPException(422, "The file did not arrive intact. Attach it again.") from None
+        except attachments.FileError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage, web=None) -> dict:
         """Record a completed turn from the bundle the server compiled (ADR-0014). Never raises into the reply."""
         if not (question.conversation_id and question.turn_id):
             return {"stored": False, "reason": "not_requested"}
@@ -465,7 +507,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                      reported_model=reported_model if isinstance(reported_model, str) else None,
                                      usage=usage if isinstance(usage, dict) else None, items=items,
                                      replaces=question.replaces,
-                                     recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None)
+                                     recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None,
+                                     files=[f.model_dump() for f in question.files if not f.earlier],
+                                     web=web if isinstance(web, dict) else None)
         except (sqlite3.Error, ValueError, TypeError):
             return {"stored": False, "reason": "storage_error"}
 
@@ -543,6 +587,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
         if bundle.recall and bundle.recall["included"]:
             disclosed["earlier_conversations"] = [{"turn_id": r["turn_id"], "conversation_id": r["conversation_id"]}
                                                   for r in bundle.recall["included"]]
+        if bundle.files:
+            disclosed["files"] = [{k: f[k] for k in ("label", "name", "chars", "sent_chars")} for f in bundle.files["files"]]
+        if question.web:
+            disclosed["web_search"] = True          # the provider may search; the queries come back with the reply
         common = {"provider": question.provider, "model": bundle.provider_profile["model"], "sources": evidence,
                   "cloud_disclosure": True, "context": bundle.describe(),
                   "receipt": bundle.receipt(transmitted=True).describe(), "disclosed": disclosed}
@@ -581,7 +629,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                     completed["saved"] = save_turn(question, bundle, kind="cloud", reply="".join(reply),
                                                    provider=question.provider, model=bundle.provider_profile["model"],
                                                    reported_model=completed.get("reported_model"),
-                                                   usage=completed.get("usage"))
+                                                   usage=completed.get("usage"), web=completed.get("web"))
                     # Only publish completion after upstream iteration and resource cleanup succeeded.
                     yield json.dumps(completed) + "\n"
                 except asyncio.CancelledError:
@@ -600,7 +648,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         metadata = getattr(result, "metadata", {})
         saved = save_turn(question, bundle, kind="cloud", reply=answer, provider=question.provider,
                           model=bundle.provider_profile["model"], reported_model=metadata.get("reported_model"),
-                          usage=metadata.get("usage"))
+                          usage=metadata.get("usage"), web=metadata.get("web"))
         return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}, "saved": saved}
 
     return app

@@ -1,0 +1,99 @@
+# ADR-0025 — Web search and attached files in a conversation (schema 7)
+
+- Status: **PROPOSED.** Tier 2: a new disclosure path, a provider-contract change, a schema change and a new
+  dependency. It needs an independent review and the founder's approval before merge. Not yet run against a live
+  provider: that needs the founder's own signed-in accounts.
+- Date: 2026-12-31.
+- Decision owner: founder. Directives of 2026-12-30 (§3, an exceptional product) and 2026-12-31 ("continue with the
+  major builds").
+- Amends: ADR-0010 (tool events in the stream), ADR-0014 (two tables), ADR-0016 (what a conversation approval covers),
+  ADR-0017 decision 2 and ADR-0018 decision 4 (both said "no tools").
+
+## Context
+
+A conversation could not look anything up or read a document, the largest gap against ChatGPT and Claude. The
+constraints are ADR-0004 (one egress call, exact preview, a token that binds it), local mode never reaching the
+internet, and imported content being data, never instructions.
+
+## Decision
+
+### Web search
+
+1. **The provider runs the search, never Sovereign.** Sovereign names the provider's own search tool in the one approved
+   request. It fetches no page and contacts no search service, so no new network code, key or destination is added.
+2. **Four routes:** Claude API (`web_search_20250305`), OpenAI API (`web_search`), Claude subscription (the runtime's
+   `WebSearch`) and ChatGPT plan (`web_search`). Every other route refuses it: Kimi and OpenRouter would need a tool
+   loop or a second destination, and a local model must not reach the internet through a search.
+3. **Off by default**, per conversation, and off again after a reload. The setting is part of the previewed and
+   token-bound request. A conversation approval (ADR-0016) covers search only if search was on when it was given;
+   turning it on later brings the review back.
+4. **At most 8 searches** in one reply where the provider accepts a limit (16 calls on the OpenAI API, which counts
+   opening a page). The ChatGPT plan route rejects that field, so only the stream limits bound it there.
+5. **The model writes the queries**, and it can see the approved context while it does. It is told to keep private
+   details out of them. That is an instruction, not a control. The review says so before the first send; each query is
+   shown while it runs and listed with the reply.
+6. **Links:** an address in a reply is a live link only if the provider returned it as a source for that turn. Every
+   other address stays inert text. Links open a new tab with no opener and no referrer, and nothing is preloaded.
+7. **Claude subscription:** `WebSearch` is the only tool offered and only while search is on. The start-up report must
+   list exactly that tool, or the request is refused. With search off the list must still be empty.
+
+### Files
+
+8. **Read on this computer.** PDF (`pypdf`), Word, Excel and PowerPoint (standard library), and text or code become
+   plain text. The original is never sent and never kept. Office and PDF parsing runs in a separate process with an
+   empty environment, so no provider key is in reach, with a 60-second limit and size limits.
+9. **In the request:** the text travels in its own labelled block (`[F1]`, `[F2]`...), marked as untrusted data. It is
+   part of the exact preview and the token. It is not memory, not evidence and not authority.
+10. **Budget:** 200,000 characters of file text per request, 40,000 for Ollama. A larger file sends its opening and the
+    passages closest to the message. The review and the model are both told that it is partial.
+11. **Limits:** 25 MB and 1,000,000 characters per file, 20 files and 5,000,000 characters per request.
+12. **Local-only stays local:** in local mode nothing is sent, and there is no fallback to another route.
+
+### Storage
+
+**Versions** (`PRAGMA user_version`): 6 = the ADR-0014 schema; 7 = this schema. Schema 7 adds two tables and changes no
+existing one: `conversation_turn_files` (name, kind and extracted text) and `conversation_turn_web` (queries and
+sources). Both belong to a turn and are deleted with it by cascade, so Forget and conversation deletion reach them.
+
+## Sources
+
+Read on 2026-12-31: Anthropic's web search tool page and Agent SDK reference, OpenAI's Responses web search guide, and
+OpenAI's ChatGPT plan-usage pages. The Claude runtime's behaviour was observed by running the bundled runtime against a
+local stand-in for its API.
+
+## Alternatives considered
+
+- **Sovereign fetches pages or calls a search API.** Gives control over each query, and works on every route. It adds a
+  network client reading hostile pages, a second destination and a key. Revisit it with the permission broker.
+- **Provider file upload APIs.** Better PDF layout and images, but the original would be stored at the provider.
+- **Letting the model page through a file with a tool.** It would send text the preview never showed.
+
+## Consequences and risks
+
+- **A hostile page or file can try to steer the model** into putting private context into a query. The search provider
+  and, where the provider opens live pages, the sites themselves would receive it. Nothing here prevents that: the
+  approved context has already left for the model provider, and the queries are visible only as they run. Turning web
+  search off is the control. OpenAI's hosted search can open live pages.
+- The Claude runtime adds some environment text of its own to the system prompt; the preview does not show it.
+- Files are sent again with every later message of the conversation, which uses tokens each time.
+- No pictures, scans or OCR. Excel dates appear as day numbers. PDF tables lose their layout.
+- Claude API search is billed separately ($10 per 1,000 searches when read), beyond the token price shown.
+- The parser process has no keys and is limited in time and size, but it runs as the same user, with file and network
+  access. It is not a sandbox.
+- Extracted text is stored unencrypted in the vault, like the conversation. A copy at the provider cannot be recalled.
+
+## Migration and reversibility
+
+The migration from 6 to 7 is additive and runs in one transaction. Software at schema 6 refuses a schema 7 vault, so
+going back means restoring a copy made before the upgrade. To remove the feature: drop the two tables, `web.py`,
+`attachments.py` and `pypdf`; conversations and memory are unaffected. Conversation backups are owned by a separate
+change, which must include both tables.
+
+## Validation
+
+- `tests/test_attachments.py`: extraction, limits, hostile files, partial selection and the isolated parser.
+- `tests/test_web_search.py`: request shape per route, refusal elsewhere, approval binding, trails, storage and Forget.
+- `tests/test_claude_subscription.py`: the real bundled runtime offers only `WebSearch`, and its search call receives
+  the query and not the compiled context.
+- `tests/browser/test_files_and_web.py`: both features in the interface, on desktop and phone sizes.
+- Still open: one real search on each route the founder uses, and a repeat of the Security Gate checks.

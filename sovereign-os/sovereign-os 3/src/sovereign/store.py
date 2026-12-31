@@ -24,14 +24,16 @@ import sqlite3
 from typing import Iterator, Mapping
 from uuid import UUID, uuid4, uuid5
 
+from . import attachments
 from . import claims as rules
 
 # PRAGMA user_version. 0 = records-only vaults (ADR-0002). 1, 2, 3 = unreleased drafts (c847f9d, 708e9de, 36c9bbc).
 # 4 = ADR-0003 schema. 5 = the same tables, triggers and rules with the canonical tables below rebuilt
 # WITHOUT ROWID (ADR-0006, Issue #6), plus write-once evidence-set commitments (D-A) and the storage rejection
 # of embedded NUL in current canonical text and identifiers (D-C): SCHEMA5_ADDITIONS. 6 = schema 5 plus saved
-# conversations (ADR-0014, PROPOSED; founder decision 2026-12-05): SCHEMA6_ADDITIONS, purely additive.
-SCHEMA_VERSION = 6
+# conversations (ADR-0014, PROPOSED; founder decision 2026-12-05): SCHEMA6_ADDITIONS, purely additive. 7 = schema 6 plus
+# what a saved turn attached and which web pages it used (ADR-0025, PROPOSED): SCHEMA7_ADDITIONS, purely additive.
+SCHEMA_VERSION = 7
 # A hidden rowid let INSERT OR REPLACE / REPLACE naming an existing rowid, and UPDATE OR REPLACE ... SET rowid,
 # delete a row without firing its DELETE trigger whenever recursive_triggers is off (SQLite's default). Without a
 # rowid the only uniqueness constraint left is each table's primary key, which the BEFORE triggers guard.
@@ -393,6 +395,29 @@ SCHEMA6_ADDITIONS = f"""
     {_purge_conversations('claim', 'claim_tombstones')}
 """
 
+# Attached files and web sources of a saved turn (ADR-0025). Both hang off the turn, so whatever removes a turn (Forget's
+# suffix rule, Remove, deleting the conversation, a trusted restore) removes them in the same statement, by cascade.
+SCHEMA7_ADDITIONS = f"""
+    CREATE TABLE conversation_turn_files (
+        turn_id TEXT NOT NULL REFERENCES conversation_turns(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK(typeof(position) = 'integer' AND position >= 1),
+        name TEXT NOT NULL CHECK(typeof(name) = 'text' AND length(name) BETWEEN 1 AND {attachments.MAX_NAME}),
+        kind TEXT NOT NULL CHECK(typeof(kind) = 'text' AND length(kind) BETWEEN 1 AND 20),
+        text TEXT NOT NULL CHECK(typeof(text) = 'text' AND length(text) BETWEEN 1 AND {attachments.MAX_FILE_CHARS}),
+        note TEXT NOT NULL CHECK(typeof(note) = 'text' AND length(note) <= {attachments.MAX_NOTE}),
+        PRIMARY KEY (turn_id, position)
+    ) WITHOUT ROWID;
+    CREATE TABLE conversation_turn_web (
+        turn_id TEXT NOT NULL REFERENCES conversation_turns(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK(typeof(position) = 'integer' AND position >= 1),
+        kind TEXT NOT NULL CHECK(kind IN ('query', 'source')),
+        title TEXT NOT NULL CHECK(typeof(title) = 'text' AND length(title) <= 500),
+        url TEXT CHECK((kind = 'query' AND url IS NULL) OR (kind = 'source' AND typeof(url) = 'text'
+                       AND length(url) <= 2000 AND (url LIKE 'https://%' OR url LIKE 'http://%'))),
+        PRIMARY KEY (turn_id, position)
+    ) WITHOUT ROWID;
+"""
+
 
 class ForgetImpactChanged(Exception):
     """The effect of a Forget changed between its preview and its execution."""
@@ -544,9 +569,13 @@ class Vault:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
                 raise RuntimeError(f"Vault schema {version} is newer than this software supports ({SCHEMA_VERSION}).")
-            if version == SCHEMA_VERSION:
+            if version >= 6:
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_turn_refs'").fetchone():
-                    raise RuntimeError("Vault reports schema 6 but lacks its conversation tables; refusing rather than guessing.")
+                    raise RuntimeError(f"Vault reports schema {version} but lacks its conversation tables; refusing rather than guessing.")
+                if version == 6:
+                    self._migrate_to_7(db)                                                      # 6 -> 7
+                elif not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_turn_web'").fetchone():
+                    raise RuntimeError("Vault reports schema 7 but lacks its attachment tables; refusing rather than guessing.")
                 db.execute("COMMIT")
                 return
             if version == 5:
@@ -554,6 +583,7 @@ class Vault:
                     # Only a pre-release draft of schema 5 (before D-A) lacks it; refuse rather than guess.
                     raise RuntimeError("Vault was created by a pre-release schema 5 draft; export records and restore into a new vault.")
                 self._migrate_to_6(db)                                                          # 5 -> 6
+                self._migrate_to_7(db)                                                          # 6 -> 7
                 db.execute("COMMIT")
                 return
             has_claims = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='claims'").fetchone()
@@ -576,6 +606,7 @@ class Vault:
                 db.execute(statement)
             # One transaction: either the vault is fully at the new version or unchanged.
             self._migrate_to_6(db)                                                              # 5 -> 6
+            self._migrate_to_7(db)                                                              # 6 -> 7
             db.execute("COMMIT")
         except Exception:
             if db.in_transaction:
@@ -593,7 +624,17 @@ class Vault:
             raise RuntimeError("Vault reports an older schema but already holds conversation tables; refusing rather than guessing.")
         for statement in _statements(SCHEMA6_ADDITIONS):
             db.execute(statement)
-        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        db.execute("PRAGMA user_version = 6")
+
+    @staticmethod
+    def _migrate_to_7(db: sqlite3.Connection) -> None:
+        """Schema 6 -> 7 (ADR-0025): add the two tables of what a saved turn attached and which web pages it used.
+        Purely additive, inside the caller's transaction, like the step before it."""
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name IN ('conversation_turn_files', 'conversation_turn_web')").fetchone():
+            raise RuntimeError("Vault reports an older schema but already holds attachment tables; refusing rather than guessing.")
+        for statement in _statements(SCHEMA7_ADDITIONS):
+            db.execute(statement)
+        db.execute("PRAGMA user_version = 7")
 
     @contextmanager
     def connection(self, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -1058,13 +1099,17 @@ class Vault:
 
     def record_turn(self, conversation_id: str, turn_id: str, *, kind: str, message: str, reply: str, provider: str,
                     model: str | None, reported_model: str | None, usage: dict | None, items: list[dict],
-                    replaces: str | None = None, recalled: list[dict] | None = None) -> dict:
+                    replaces: str | None = None, recalled: list[dict] | None = None,
+                    files: list[dict] | None = None, web: dict | None = None) -> dict:
         """Store one completed turn. Refused, storing nothing, when an item it was compiled with no longer exists
         (forgotten while the reply was being written): the same fence the tab applies (ADR-0008 §6.2).
 
         `recalled` (ADR-0015) names the earlier exchanges this reply quoted. The same fence applies to them, and the
         turn inherits every vault reference they hold, so a later Forget of an item an earlier exchange used also
-        removes this turn: what was derived through recall does not outlive what it was derived from."""
+        removes this turn: what was derived through recall does not outlive what it was derived from.
+
+        `files` are the files attached with this message (never those of earlier turns, which keep their own) and `web`
+        the searches and pages the reply used (ADR-0025). Both are deleted with the turn."""
         recalled = recalled or []
         refs = {("claim" if i["type"] == "claim" else "record", i["id"]) for i in items}
         kept = [{k: i.get(k) for k in ("id", "type", "role", "label", "pinned")} for i in items]
@@ -1093,6 +1138,12 @@ class Vault:
                         json.dumps(usage) if usage else None, json.dumps(kept), at))
             db.executemany("INSERT INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
                            [(turn_id, k, i) for k, i in refs])
+            db.executemany("INSERT INTO conversation_turn_files(turn_id, position, name, kind, text, note) VALUES (?,?,?,?,?,?)",
+                           [(turn_id, n, f["name"], f["kind"], f["text"], f["note"]) for n, f in enumerate(files or [], 1)])
+            pages = [("query", q, None) for q in (web or {}).get("queries", [])]
+            pages += [("source", s["title"], s["url"]) for s in (web or {}).get("sources", [])]
+            db.executemany("INSERT INTO conversation_turn_web(turn_id, position, kind, title, url) VALUES (?,?,?,?,?)",
+                           [(turn_id, n, *page) for n, page in enumerate(pages, 1)])
             db.execute("UPDATE conversations SET updated_at=? WHERE id=?", (at, conversation_id))
         return {"stored": True, "seq": seq}
 
@@ -1183,8 +1234,16 @@ class Vault:
                 turns.append({k: t[k] for k in ("id", "seq", "kind", "message", "reply", "provider", "model",
                                                  "reported_model", "created_at")}
                              | {"usage": json.loads(t["usage"]) if t["usage"] else None, "included": items,
-                                "recalled": recalled})
+                                "recalled": recalled, "files": [dict(f) for f in db.execute(
+                                    "SELECT name, kind, text, note FROM conversation_turn_files WHERE turn_id=? ORDER BY position",
+                                    (t["id"],))], "web": self._turn_web(db, t["id"])})
         return {**dict(conv), "turns": turns}
+
+    @staticmethod
+    def _turn_web(db, turn_id: str) -> dict | None:
+        rows = db.execute("SELECT kind, title, url FROM conversation_turn_web WHERE turn_id=? ORDER BY position", (turn_id,)).fetchall()
+        return {"queries": [r["title"] for r in rows if r["kind"] == "query"],
+                "sources": [{"title": r["title"], "url": r["url"]} for r in rows if r["kind"] == "source"]} if rows else None
 
     def set_conversation(self, conversation_id: str, *, title: str | None = ..., archived: bool | None = None) -> bool:
         with self.connection(write=True) as db:

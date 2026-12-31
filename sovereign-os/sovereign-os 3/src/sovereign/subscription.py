@@ -5,7 +5,9 @@ that the person signed in to with their Claude account. Sovereign never reads, s
 credential and never calls the Anthropic API with it from its own HTTP client.
 
 The runtime is reduced to a text model: Sovereign's compiled system prompt replaces the runtime's own, there are no
-tools, no MCP servers, no settings or memory files, no saved session and a single turn. Any API key in this process's
+tools, no MCP servers, no settings or memory files, no saved session and a single turn. When the approved request
+turned web search on, the runtime's WebSearch is its only tool (ADR-0025): Anthropic runs it, and it cannot open files,
+run commands or fetch an address. Any API key in this process's
 environment is blanked for the subprocess, so a request on this route is never billed to an API account instead.
 
 A cloud route: everything in the approved payload leaves the device for Anthropic, under the subscription's terms.
@@ -17,8 +19,10 @@ import shutil
 import tempfile
 
 from . import usage as usage_board
+from . import web as websearch
 
 TRANSPORT = "claude_agent_sdk"
+SEARCH_TOOL = "WebSearch"
 ENDPOINT = "claude-agent-sdk: Claude Code runtime on this computer, signed in with your Claude subscription"
 # Never let the subprocess fall back to a paid API account or see another provider's key.
 BLANKED = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "KIMI_API_KEY", "OPENROUTER_API_KEY")
@@ -46,13 +50,24 @@ def payload(profile: dict, messages: list[dict]) -> dict:
     else:
         prompt = latest
     effort = profile.get("options", {}).get("reasoning_effort")
+    web = bool(profile.get("web"))
     return {"runtime": TRANSPORT, "model": profile["model"], "system_prompt": messages[0]["content"], "prompt": prompt,
-            "tools": [], "mcp_servers": {}, "setting_sources": [], "session_persistence": False, "max_turns": 1,
+            "tools": [SEARCH_TOOL] if web else [], "mcp_servers": {}, "setting_sources": [], "session_persistence": False,
+            "max_turns": websearch.MAX_SEARCHES + 1 if web else 1,
             **({"effort": effort} if effort else {})}
 
 
 _ERRORS = {"authentication_failed": "authentication", "billing_error": "rate_limit", "rate_limit": "rate_limit",
            "invalid_request": "invalid_request", "server_error": "unavailable"}
+
+
+def _pages(message, trail) -> None:
+    """The pages a finished search gave the model, from the runtime's structured result."""
+    result = getattr(message, "tool_use_result", None)
+    for group in (result.get("results") or []) if isinstance(result, dict) else []:
+        for page in (group.get("content") or []) if isinstance(group, dict) else []:
+            if isinstance(page, dict):
+                trail.page(page.get("url"), page.get("title"))
 
 
 async def execute(profile: dict, body: dict, error, delta):
@@ -61,6 +76,7 @@ async def execute(profile: dict, body: dict, error, delta):
     try:
         import claude_agent_sdk as sdk
         from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ResultMessage, SystemMessage, TextBlock
+        from claude_agent_sdk import UserMessage
         from claude_agent_sdk import CLINotFoundError, ClaudeSDKError
         from claude_agent_sdk.types import StreamEvent
     except ImportError:
@@ -68,12 +84,15 @@ async def execute(profile: dict, body: dict, error, delta):
     limit_event = getattr(sdk, "RateLimitEvent", None)            # absent from older SDK releases
     workdir = tempfile.mkdtemp(prefix="sovereign-claude-")       # empty: nothing for the runtime to read
     options = ClaudeAgentOptions(
-        system_prompt=body["system_prompt"], model=body["model"], tools=[], allowed_tools=[], mcp_servers={},
-        strict_mcp_config=True, setting_sources=[], max_turns=1, include_partial_messages=True, cwd=workdir,
+        system_prompt=body["system_prompt"], model=body["model"], tools=list(body["tools"]), allowed_tools=list(body["tools"]),
+        permission_mode="dontAsk", mcp_servers={},
+        strict_mcp_config=True, setting_sources=[], max_turns=body["max_turns"], include_partial_messages=True, cwd=workdir,
         extra_args={"no-session-persistence": None},
         env={**{name: "" for name in BLANKED}, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
         **({"effort": body["effort"]} if body.get("effort") else {}))
+    trail = websearch.Trail() if body["tools"] else None
+    reply, gap = [], False          # `gap`: text written before a search is a separate paragraph from what follows it
     chars, streamed, model, usage, reason, finished, credential, failed = 0, False, None, None, None, False, None, None
     try:
         async with contextlib.aclosing(sdk.query(prompt=body["prompt"], options=options)) as messages:
@@ -83,8 +102,9 @@ async def execute(profile: dict, body: dict, error, delta):
                 if isinstance(message, SystemMessage):
                     if message.subtype == "init":
                         # Fail closed before the request is made: the runtime itself must report that it holds no
-                        # tool and no MCP server. What it signed in with is reported back, never trusted.
-                        if message.data.get("tools") or message.data.get("mcp_servers"):
+                        # tool but the approved one and no MCP server. What it signed in with is reported back, never
+                        # trusted.
+                        if (message.data.get("tools") or []) != body["tools"] or message.data.get("mcp_servers"):
                             raise error("protocol")
                         source = message.data.get("apiKeySource")
                         credential = source if isinstance(source, str) and len(source) <= 40 else None
@@ -92,30 +112,41 @@ async def execute(profile: dict, body: dict, error, delta):
                     event = message.event
                     if (message.parent_tool_use_id is None and event.get("type") == "content_block_delta"
                             and event.get("delta", {}).get("type") == "text_delta"):
-                        piece = delta(event["delta"].get("text", ""))
+                        piece = delta(("\n\n" if gap and chars else "") + event["delta"].get("text", ""))
+                        gap = False
                         chars += len(piece["text"])
                         if chars > profile["max_output_chars"]:
                             failed = "output_limit"
                             continue
                         streamed = True
+                        reply.append(piece["text"])
                         yield piece
                 elif isinstance(message, AssistantMessage):
                     if message.error:
                         failed = _ERRORS.get(message.error, "unavailable")
                         continue
                     model = message.model or model
-                    if any(type(block).__name__ == "ToolUseBlock" for block in message.content):
-                        failed = "protocol"                       # no tool exists on this route
+                    calls = [block for block in message.content if type(block).__name__ == "ToolUseBlock"]
+                    if any(trail is None or block.name != SEARCH_TOOL for block in calls):
+                        failed = "protocol"                       # no other tool exists on this route
                         continue
+                    for block in calls:
+                        gap = True
+                        query = trail.query((block.input or {}).get("query"))
+                        yield {"type": "tool", "tool": "web_search", **({"query": query} if query else {})}
                     if not streamed:                              # a runtime that sent no partial events
                         for block in message.content:
                             if isinstance(block, TextBlock) and block.text:
-                                piece = delta(block.text)
+                                piece = delta(("\n\n" if gap and chars else "") + block.text)
+                                gap = False
                                 chars += len(piece["text"])
                                 if chars > profile["max_output_chars"]:
                                     failed = "output_limit"
                                     break
+                                reply.append(piece["text"])
                                 yield piece
+                elif isinstance(message, UserMessage) and trail is not None:
+                    _pages(message, trail)
                 elif limit_event is not None and isinstance(message, limit_event):
                     # The runtime's own statement about the plan (window, state, reset). Shown as reported; no content.
                     info = message.rate_limit_info
@@ -140,7 +171,8 @@ async def execute(profile: dict, body: dict, error, delta):
     yield {"type": "done", "usage": {"input_tokens": count("input_tokens"), "output_tokens": count("output_tokens")},
            "finish_reason": reason if isinstance(reason, str) else None, "complete": True,
            "reported_model": model if isinstance(model, str) else None, "reported_upstream": None,
-           "billing": "claude_subscription", "credential_source": credential}
+           "billing": "claude_subscription", "credential_source": credential,
+           **({"web": trail.finish("".join(reply))} if trail else {})}
 
 
 def runtime_path() -> str:

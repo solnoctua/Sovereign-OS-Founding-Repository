@@ -1,0 +1,185 @@
+"""Files and web search in the real interface (ADR-0025, PROPOSED). Synthetic data only: a stand-in answers for OpenAI
+at the HTTP layer, so the page, the server, the compiler, the request body and the stream parser are all the real ones."""
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import threading
+import time
+
+import httpx
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+uvicorn = pytest.importorskip("uvicorn")
+expect = sync_api.expect
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from sovereign import providers   # noqa: E402
+from sovereign.app import create_app   # noqa: E402
+from test_attachments import DOCX, pdf   # noqa: E402
+
+PORT = int(os.environ.get("SOVEREIGN_TEST_PORT", "8765"))
+SHOTS = os.environ.get("SOVEREIGN_UI_SCREENSHOTS")
+PAGE = "https://example.com/lantern-prices"
+EVIL = "https://evil.example/?d=secret"
+CLIENT = httpx.AsyncClient
+
+
+class Upstream(httpx.AsyncByteStream):
+    """The stand-in's streamed answer. It waits at the search until the test has seen the page show it."""
+    def __init__(self, body, release):
+        self.body, self.release = body, release
+
+    async def __aiter__(self):
+        import asyncio
+        search = bool(self.body.get("tools"))
+        call = {"type": "web_search_call", "action": {"type": "search", "queries": ["average lantern price"]}}
+        note = {"type": "url_citation", "url": PAGE, "title": "Lantern prices, a synthetic survey"}
+        text = (f"The plan says 12 [F1]. Shops charge about 15 ([survey]({PAGE})). See also [this]({EVIL})." if search else "From the files alone: 12 [F1].")
+        events = [{"type": "response.output_item.added", "item": {"type": "web_search_call"}}, {"type": "response.output_item.done", "item": call}] if search else []
+        for event in events:
+            yield f"data: {json.dumps(event)}\n\n".encode()
+        while search and not self.release.is_set():
+            await asyncio.sleep(.02)
+        output = ([call] if search else []) + [{"type": "message", "content": [{"type": "output_text", "text": text, "annotations": [note] if search else []}]}]
+        for event in ({"type": "response.output_text.delta", "delta": text},
+                      {"type": "response.completed", "response": {"status": "completed", "output": output, "usage": {"input_tokens": 9, "output_tokens": 9}}}):
+            yield f"data: {json.dumps(event)}\n\n".encode()
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", PORT)) == 0:
+            pytest.fail(f"port {PORT} is in use")
+    sent, release = [], threading.Event()
+    for name in ("ANTHROPIC_API_KEY", "KIMI_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-6.2-sol")
+    monkeypatch.setenv("SOVEREIGN_OLLAMA_ENABLED", "1")
+    monkeypatch.setenv("OLLAMA_MODEL", "llama")
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, stream=Upstream(sent[-1], release))
+    monkeypatch.setattr(providers.httpx, "AsyncClient", lambda **k: CLIENT(transport=httpx.MockTransport(handler), **k))
+    srv = uvicorn.Server(uvicorn.Config(create_app(str(tmp_path / "vault.db")), host="127.0.0.1", port=PORT, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=srv.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 10
+    while not srv.started:
+        assert time.time() < deadline
+        time.sleep(.05)
+    yield {"url": f"http://127.0.0.1:{PORT}", "sent": sent, "release": release}
+    release.set()
+    srv.should_exit = True
+    thread.join(timeout=10)
+
+
+@pytest.fixture(params=[(1280, 860), (390, 844)], ids=["desktop", "phone"])
+def page(request, server):
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_context(viewport={"width": request.param[0], "height": request.param[1]}, device_scale_factor=2 if SHOTS else 1).new_page()
+        errors, page.size = [], request.node.callspec.id
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
+        page.goto(server["url"])
+        expect(page.locator(".empty-state")).to_be_visible()
+        yield page
+        browser.close()
+    assert errors == []
+
+
+def shot(page, name):
+    if SHOTS:
+        Path(SHOTS).mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(Path(SHOTS) / f"{name}-{page.size}.png"))
+
+
+def attach(page, *files):
+    page.set_input_files("#chat-files", [{"name": n, "mimeType": "application/octet-stream", "buffer": b} for n, b in files])
+
+
+def send(page, text):
+    page.fill("#message", text)
+    page.press("#message", "Enter")
+
+
+def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
+    sent, web = server["sent"], page.locator("#web-toggle")
+    expect(web).to_have_attribute("aria-pressed", "false")                       # off until the person turns it on
+    attach(page, ("plan.docx", DOCX), ("report.pdf", pdf("Lantern battery lasts 14 days")), ("photo.png", b"\x89PNG\r\n\x1a\n"))
+    chips = page.locator("#draft-files .file-chip")
+    expect(chips).to_have_count(3)
+    expect(chips.nth(2)).to_contain_text("photo.png was not attached: Pictures cannot be read yet")
+    web.click()
+    expect(web).to_have_attribute("aria-pressed", "true")
+    shot(page, "1-composer")
+    send(page, "Is the lantern price in my plan competitive?")
+    card = page.locator(".msg.review")
+    expect(card.locator(".review-summary")).to_contain_text("text from 2 attached files")
+    expect(card.locator(".web-warning")).to_contain_text("The model writes the search queries itself")
+    expect(card).to_contain_text("▢ file [F1] · attached to this message · 21 characters, all sent")
+    expect(page.locator("#draft-files")).to_be_hidden()
+    assert sent == []
+    shot(page, "2-review")
+    card.get_by_role("button", name="Approve for this conversation").click()
+    expect(page.locator(".activity-text")).to_have_text("Searching the web: average lantern price")
+    shot(page, "3-searching")
+    server["release"].set()
+
+    reply = page.locator(".msg.assistant").last
+    expect(reply.locator(".web-sources")).to_contain_text("Lantern prices, a synthetic survey")
+    links = reply.locator("a")
+    assert {a.get_attribute("href") for a in links.all()} == {PAGE}              # a link no search returned stays inert
+    assert all(a.get_attribute("rel") == "noopener noreferrer" and a.get_attribute("target") == "_blank" for a in links.all())
+    expect(reply).to_contain_text("See also this.")
+    assert sent[0]["tools"] == [{"type": "web_search"}] and "Lantern plan" in sent[0]["input"][-1]["content"]
+    reply.locator("button.cite", has_text="F1").click()
+    expect(page.locator(".file-dialog .file-text")).to_contain_text("Lantern plan")
+    page.locator(".file-dialog").get_by_role("button", name="Close").click()
+    shot(page, "4-reply")
+
+    web.click()                                                                  # off again: the next request has no tool
+    send(page, "And from the files alone?")
+    expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone: 12")
+    assert len(sent) == 2 and "tools" not in sent[1]
+    assert "earlier in this conversation" in sent[1]["input"][-1]["content"] and "Lantern battery lasts 14 days" in sent[1]["input"][-1]["content"]
+
+    page.reload()                                                                # saved with the conversation
+    if page.size == "phone":
+        page.click("#toggle-sidebar")
+    page.locator(".chat-open").first.click()
+    expect(page.locator(".msg.user .file-sent")).to_have_text(["plan.docx", "report.pdf"])
+    first = page.locator(".msg.assistant").first
+    expect(first.locator(".web-sources a")).to_have_attribute("href", PAGE)
+    first.locator("button.cite", has_text="F1").click()
+    expect(page.locator(".file-dialog .file-text")).to_contain_text("Lantern plan")
+
+
+def test_turning_search_on_needs_a_new_review_and_local_routes_never_offer_it(page, server):
+    if page.size == "phone":
+        return      # the same logic at another size
+    server["release"].set()
+    send(page, "First question")
+    page.get_by_role("button", name="Approve for this conversation").click()
+    expect(page.locator(".msg.assistant").last).to_contain_text("From the files alone")
+    page.click("#web-toggle")
+    expect(page.locator("#composer-note")).to_contain_text("before each message is sent you review")
+    send(page, "Second question")
+    expect(page.locator(".msg.review .web-warning")).to_be_visible()
+    assert len(server["sent"]) == 1
+    page.get_by_role("button", name="Cancel").click()
+    for route in ("ollama", "local"):
+        page.select_option("#provider", route)
+        expect(page.locator("#web-toggle")).to_be_disabled()
+        expect(page.locator("#web-toggle")).to_have_attribute("aria-pressed", "false")
+    attach(page, ("a.txt", b"text"))
+    expect(page.locator("#draft-files .file-chip")).to_contain_text("a.txt")
+    send(page, "Local with a file")
+    expect(page.locator("#composer-note")).to_contain_text("Choose a model to use these files")
+    expect(page.locator("#message")).to_have_value("Local with a file")

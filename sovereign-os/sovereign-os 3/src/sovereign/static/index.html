@@ -54,6 +54,7 @@
           <button id="jump-latest" class="jump-latest" type="button" hidden>↓ Latest</button></div>
         <form id="composer" class="composer" autocomplete="off">
           <div id="pins" class="pins" hidden></div>
+          <div id="draft-files" class="pins draft-files" role="status" aria-label="Files attached to your next message" hidden></div>
           <details class="study-starters" id="study-starters">
             <summary>Study starters</summary>
             <p>Choose a starting question, then edit it in the message box. Nothing is sent until you send it and approve any cloud disclosure. Local mode searches records only; it cannot tutor.</p>
@@ -64,7 +65,8 @@
             <textarea id="message" rows="1" placeholder="Write, question, explore, or continue…" aria-label="Message" aria-describedby="composer-limit composer-note"></textarea>
             <div class="composer-bar">
               <div class="composer-left">
-                <label class="attachment-picker" title="Load a .txt or .md file as a source record draft in Memory"><span aria-hidden="true">＋</span><span class="attach-label">Text source</span><input id="text-file" type="file" accept=".txt,.md,.markdown" aria-label="Attach text or Markdown source" /></label>
+                <label class="attachment-picker" title="Attach documents, spreadsheets, text or code to your message. They are read on this computer."><span aria-hidden="true">＋</span><span class="attach-label">Files</span><input id="chat-files" type="file" multiple aria-label="Attach files to your message" /></label>
+                <button id="web-toggle" class="web-toggle" type="button" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" /><ellipse cx="8" cy="8" rx="2.7" ry="6.2" /><path d="M1.8 8h12.4" /></svg><span class="attach-label">Web</span></button>
                 <span id="composer-limit" class="composer-limit"></span>
               </div>
               <div class="composer-right">
@@ -92,6 +94,7 @@
               <label for="note">Thought or observation</label>
               <textarea id="note" rows="5" placeholder="Something you want your future self to remember..."></textarea>
               <div class="capture-footer"><label class="field-inline" for="sensitivity">Classification <select id="sensitivity"><option value="private">Private (local by default)</option><option value="sensitive">Sensitive (never sent to cloud in V0)</option></select></label><button id="save" class="primary" type="button">Save to vault <span>↗</span></button></div>
+              <label class="attachment-picker" title="Load a .txt or .md file into the box above as a draft record"><span aria-hidden="true">＋</span><span>Load a text file into this box</span><input id="text-file" type="file" accept=".txt,.md,.markdown" aria-label="Load a text or Markdown file as a draft record" /></label>
               <p id="capture-status" class="micro" aria-live="polite">Only original text is stored. No inference is automatically promoted as fact.</p>
             </section>
             <section class="panel" id="library">
