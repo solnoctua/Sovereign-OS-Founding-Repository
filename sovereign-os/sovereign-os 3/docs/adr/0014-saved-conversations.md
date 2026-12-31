@@ -86,3 +86,24 @@ All endpoints are same-origin, loopback only and unauthenticated (see the bounda
   - the additive 5 → 6 migration.
 - The schema 5 migration tests and `test_policy_invariants.py` are extended: 46 triggers, schema 6 documented here.
 - The browser tests exercise saving, reload, archive and delete through the real interface.
+
+## Addendum 2026-12-31: two Forget repairs from review of PR 36
+
+Both were reported by automated review, reproduced by a failing test, and repaired without a schema change.
+
+1. **Removing or regenerating one exchange freed later ones from Forget.** A later exchange is written with the
+   earlier ones in its history, so it can repeat a memory it never retrieved itself. Deleting the exchange that held
+   the reference cascaded the reference away, and a later Forget of that memory no longer found the conversation.
+   Before one exchange is removed or replaced, its references are now handed down to the exchange that followed it,
+   which keeps exactly the same suffix within Forget's reach.
+   Tests: `test_removing_an_exchange_does_not_free_later_ones_from_forget`,
+   `test_regenerating_an_exchange_does_not_free_later_ones_from_forget`.
+2. **The fence for a Forget during a call checked only the current question's items.** A follow-up whose question
+   retrieved nothing passed the fence even when Forget had just cleared the history its reply was written from, so
+   the late save could restore derived text. `/api/ask` now reads the conversation's `cleared` count before it
+   compiles anything and the save is refused if the count changed.
+   Tests: `test_a_reply_is_not_saved_when_forget_cleared_its_conversation_during_the_call`,
+   `test_the_ask_path_binds_the_save_to_the_conversation_as_it_was_when_the_request_began`.
+
+**Not covered:** a tab that still holds history from before a Forget in another tab. That is the tab's own fence
+(ADR-0008 §6.2) and is unchanged. **Rollback:** revert the commit; no stored data changes shape.
