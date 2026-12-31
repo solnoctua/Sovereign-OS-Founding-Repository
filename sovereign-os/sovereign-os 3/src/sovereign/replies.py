@@ -43,13 +43,13 @@ class Reply:
         self.ended = True
         self._wake()
 
-    async def read(self):
-        """Every line from the first one. Leaving stops this reader only."""
+    async def read(self, opening=lambda line: line):
+        """Every line from the first one, which passes through `opening` when it is sent. Leaving stops this reader only."""
         at = 0
         while True:
             while at < len(self.lines):
                 at += 1
-                yield self.lines[at - 1]
+                yield opening(self.lines[0]) if at == 1 else self.lines[at - 1]
             if self.ended:
                 return
             await self._changed.wait()

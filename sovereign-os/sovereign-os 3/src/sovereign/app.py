@@ -649,7 +649,13 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         reply = running.running.get(turn_id)
         if reply is None or not standing(reply):
             raise HTTPException(404, "This reply is not being written.")
-        return StreamingResponse(reply.read(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+        def opening(line: str) -> str:
+            event = json.loads(line)
+            if "context" in event:
+                event["context"] = vault.without_forgotten(event["context"])
+            return json.dumps(event) + "\n"
+        return StreamingResponse(reply.read(opening), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 
     @app.delete("/api/replies/{turn_id}")
     async def stop_reply(turn_id: ConversationId):

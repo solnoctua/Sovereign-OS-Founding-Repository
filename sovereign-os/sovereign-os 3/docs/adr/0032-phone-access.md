@@ -28,8 +28,10 @@
 7. **Export, import and restore are refused on the phone,** because each moves the whole vault at once.
 8. **A reply that will be saved belongs to the server, not to the page.** Closing, reloading or locking no longer
    cancels it. It is saved under the same conditions as before. A page can follow it again from its first word
-   (`GET /api/replies/{turn}`), unless something it rests on was forgotten meanwhile. Stop, Forget and deletion in the
-   page now tell the server to stop it (`DELETE`), and deleting a conversation stops every reply being written for it. At most 8 run at once. Its text is in memory only while it runs.
+   (`GET /api/replies/{turn}`), unless something it rests on was forgotten meanwhile. What was only considered for it
+   and forgotten since is left out of what a joining page gets. Stop, Forget and deletion in the page now tell the
+   server to stop it (`DELETE`), and deleting a conversation stops every reply being written for it. At most 8 run at
+   once. Its text is in memory only while it runs.
 9. **Starting by itself.** `python -m sovereign service install` writes one launch agent for this account. It holds
    switches and paths, never a key. `--keep-awake` stops a plugged-in Mac from idling to sleep while Sovereign runs.
 10. **Not tied to this Mac.** Pairings are not part of the vault or its backup. On another computer: restore the backup,

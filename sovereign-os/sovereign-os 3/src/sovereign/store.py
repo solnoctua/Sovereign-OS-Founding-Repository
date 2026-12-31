@@ -1582,6 +1582,23 @@ class Vault:
         with self.connection() as db:
             return self._fallen(db, conversation_id, items, recalled, rests_on, revision) is None
 
+    def without_forgotten(self, described: dict) -> dict:
+        """A bundle's description for a page that asks for it again. What was considered but not used does not decide
+        whether the reply stands, so what was forgotten since is taken out here: this would be a new copy of it."""
+        with self.connection() as db:
+            excluded = [e for e in described["excluded"] if not self._item_gone(db, e)]
+            out = {**described, "excluded": excluded,
+                   "removed": described.get("removed", 0) + len(described["excluded"]) - len(excluded)}
+            if described.get("recall"):
+                def named_as_now(exchanges):                # a name is a first message, and that can be removed too
+                    rows = [(r, db.execute(f"SELECT {self._TITLE} AS title FROM conversation_turns t "
+                                           "JOIN conversations c ON c.id = t.conversation_id WHERE t.id=?",
+                                           (r["turn_id"],)).fetchone()) for r in exchanges]
+                    return [{**r, "title": row["title"]} for r, row in rows if row is not None]
+                out["recall"] = {**described["recall"], **{k: named_as_now(described["recall"][k])
+                                                           for k in ("included", "excluded")}}
+        return out
+
     def _revision(self, db, conversation_id: str) -> str:
         row = db.execute("SELECT cleared FROM conversations WHERE id=?", (conversation_id,)).fetchone()
         return f"{self._generation}:{'none' if row is None else row[0]}"

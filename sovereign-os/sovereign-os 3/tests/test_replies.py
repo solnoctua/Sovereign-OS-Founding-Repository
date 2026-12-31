@@ -143,6 +143,34 @@ def test_a_running_reply_is_not_shown_again_after_what_it_rests_on_is_forgotten(
     assert live.state.vault.get_conversation("chat-1") is None
 
 
+def test_a_page_that_joins_later_does_not_get_what_was_only_considered_and_then_forgotten(live):
+    secret_note = live.state.vault.add("Synthetic private lanterns detail", sensitivity="sensitive")
+    kept = live.state.vault.add("Another synthetic private lanterns detail", sensitivity="sensitive")
+    connection, _, _ = start(live)
+    assert secret_note["id"] in {e["id"] for e in start.last["context"]["excluded"]}       # listed, never sent
+    connection.close()
+    assert live.state.vault.delete(secret_note["id"])
+    connection, response = call(live, "GET", "/api/replies/turn-1")
+    line = response.readline()
+    connection.close()
+    context = json.loads(line)["context"]
+    assert response.status == 200 and secret_note["content"].encode() not in line
+    assert [e["id"] for e in context["excluded"]] == [kept["id"]] and context["removed"] == 1
+
+
+def test_a_page_that_joins_later_sees_earlier_conversations_as_they_are_now(live):
+    vault = live.state.vault
+    for conversation, turn, message in (("a", "a1", "Removed synthetic words"), ("a", "a2", "Kept"), ("b", "b1", "Gone")):
+        vault.record_turn(conversation, turn, kind="cloud", message=message, reply="A reply", provider="openai",
+                          model=MODEL, reported_model=None, usage=None, items=[])
+    described = {"excluded": [], "recall": {"included": [{"turn_id": "a2", "title": "Removed synthetic words"}],
+                                            "excluded": [{"turn_id": "b1", "title": "Gone"}]}}
+    assert vault.without_forgotten(described)["recall"] == described["recall"]
+    vault.delete_turn("a", "a1")
+    vault.delete_conversation("b")
+    assert vault.without_forgotten(described)["recall"] == {"included": [{"turn_id": "a2", "title": "Kept"}], "excluded": []}
+
+
 def test_running_replies_are_bounded_and_unique(live):
     from sovereign import replies
     open_ones = [start(live, turn=f"t{n}", conversation_id=f"c{n}")[0] for n in range(replies.MAX_RUNNING)]
