@@ -15,6 +15,8 @@ Decision and limits: [ADR-0032](../adr/0032-phone-access.md). Synthetic or non-s
    ```
 
    In an environment made with `uv`, the first line is `uv pip install -e '.[subscriptions,phone]'`.
+   If it says that **an earlier vault exists**, Sovereign waits for your choice. Run `python -m sovereign --copy-existing`
+   (keeps your memory) or `python -m sovereign --start-fresh` once, stop it with Ctrl-C, and run the last three lines again.
    The first `phone on` may print a Tailscale link to approve HTTPS. If macOS asks for permissions, they are for Python.
 3. Scan the QR code with the iPhone's Camera, open the page in Safari, and tap **Pair with Face ID**.
 4. In Safari, tap Share, then **Add to Home Screen**, and leave **Open as Web App** on. From then on open **VELA** from its

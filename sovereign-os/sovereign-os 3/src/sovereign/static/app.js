@@ -194,13 +194,18 @@ async function openChat(chat){
 // a restore or a removal in another tab), the tab drops its copy and shows what is saved. `keep` is the person's
 // message that is not sent yet: it was never saved, so it stays. `lost` counts replies dropped that were never saved.
 // The conversation approval ends, because what it covered may be gone. If the vault cannot be read, nothing is kept.
+// A message that failed or was stopped stays too, without the part of a reply or the context it held. The person can go
+// on meanwhile: what they add stays, and what they remove does not come back.
 async function reloadChat(chat,keep=null,lost=0,reason="changed"){
   const seq=chat.reloadSeq=(chat.reloadSeq||0)+1;
   for(const t of chat.turns)if(t!==keep)retire(t);
+  const failed=chat.turns.filter(t=>t!==keep&&t.message&&["error","interrupted"].includes(t.status));
+  for(const t of failed)Object.assign(t,{status:"error",reply:"",context:null,plan:null,request:null,receipt:null,used:[],listed:[]});
   chat.grant=null;chat.stale=false;
   const notice=(count,reason)=>({id:uid(),status:"cleared",count,reason,seq:0});
   // Nothing of the old copy stays on screen while the vault is asked.
-  chat.turns=[notice(Math.max(1,lost),reason),...(keep?[keep]:[])];chat.first="";chat.customTitle=null;draw(chat);
+  const waiting=notice(Math.max(1,lost),reason);
+  chat.turns=[waiting,...failed,...(keep?[keep]:[])];chat.first="";chat.customTitle=null;draw(chat);
   let turns;
   try{
     const data=await readConversation(chat.id);
@@ -214,9 +219,11 @@ async function reloadChat(chat,keep=null,lost=0,reason="changed"){
   }
   // A regeneration repeats a saved message. Where that message is no longer shown, its copy goes too.
   // A message whose earlier attempt was saved after all is shown as that (ADR-0032).
-  if(keep&&turns.some(t=>t.id===keep.id)){retire(keep);keep=null}
-  if(keep?.replaces&&!turns.some(t=>t.id===keep.replaces)){retire(keep);keep=null}
-  chat.turns=keep?[...turns,keep]:turns;
+  const shown=new Set(turns.map(t=>t.id)),own=[];
+  for(const t of chat.turns)if(t!==waiting){if(shown.has(t.id)||t.replaces&&!shown.has(t.replaces))retire(t);else own.push(t)}
+  chat.turns=[...turns,...own];
+  // Compiled while the earlier messages were not here.
+  for(const t of own)if(t!==keep&&!t.settling&&t.provider!=="local"&&["review","blocked","preparing"].includes(t.status))prepare(chat,t,CHANGED_ELSEWHERE);
   draw(chat);return true;
 }
 function discardReply(chat,turn){
