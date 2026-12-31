@@ -4,7 +4,8 @@ from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
-REQUIRED = frozenset({"test_chat_ui", "test_operational_ui", "test_generative_ui", "test_visual_workspace"})
+REQUIRED = frozenset({"test_chat_ui", "test_operational_ui", "test_generative_ui", "test_visual_workspace",
+                      "test_files_and_web"})
 
 
 def verify(path: Path) -> dict[str, int]:
@@ -31,5 +32,5 @@ if __name__ == "__main__":
     try:
         counts = verify(Path(sys.argv[1]))
     except (IndexError, OSError, ET.ParseError, ValueError):
-        raise SystemExit("Browser evidence incomplete: all four browser suites must execute without skips.") from None
-    print(f"Browser evidence verified: {sum(counts.values())} executed tests across four modules.")
+        raise SystemExit("Browser evidence incomplete: every required browser suite must execute without skips.") from None
+    print(f"Browser evidence verified: {sum(counts.values())} executed tests across {len(counts)} modules.")

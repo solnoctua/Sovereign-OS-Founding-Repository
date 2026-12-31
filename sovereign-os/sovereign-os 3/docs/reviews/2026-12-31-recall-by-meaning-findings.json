@@ -1,0 +1,187 @@
+{
+  "reviewer": "Claude Opus 5.6 subagent (Claude Code), separate context from the builder but the same model family; not a human or cross-vendor review",
+  "date": "2026-12-31",
+  "subject": "ADR-0022 recall by meaning (schema 8, sovereign.recall.v1, local embedding model)",
+  "base_commit": "343aed081dd8dbc95707f49f056de140870e036a",
+  "head_commit": "02aea11c8ed9663a66df505787023f6b7fa58d32",
+  "scope": "Read: the diff of embedding.py, recall.py, context.py, store.py, app.py, app.js, the installer, the launcher and the tests, with the code around them. Ran: tests/test_recall_meaning.py (23 passed) and the conversation evaluation, whose held-out output matches every figure in the ADR table; recall.py is unchanged since the freeze commit 45221d8. Also ran: the installer into a new directory (hashes verified, exit 0); a download of the locked macOS wheels against their hashes; schema 8 to 6 rollback and re-migration; repeat embedding under 4 threads (identical). No path in the application was found where a vector survives Forget, deletion, regenerate or restore, and no new data leaving the device was found. Not checked: the full test suite, a Mac, the browser UI in use, a full `setup` run, the merge with schema 7, sensitivity logic being changed elsewhere, label quality in the evaluation sets, and whether the held-out set was really independent and opened once.",
+  "verdict": "CONDITIONAL PASS",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P2",
+      "title": "The documented off switch does nothing under the supported launcher",
+      "summary": "ADR-0022 'Reversal' says to set SOVEREIGN_RECALL_MODEL= (empty) to turn recall by meaning off without a code change. scripts/sovereign-dev.py, the documented way to run the app, builds the server's environment from an allow-list that drops this variable, and models.json refuses it. The server then uses the default directory, which `setup` now fills automatically. A person who follows the ADR still gets vectors made and used. The remaining way out is to move or delete ~/.sovereign/recall-model, which is not documented, and the next `setup` installs it again.",
+      "evidence": [
+        "scripts/sovereign-dev.py:109-113 (base_environment allow-list), 123-125 (child_environment), 29 and 102 (MODEL_KEYS)",
+        "scripts/sovereign-dev.py:365-374 (setup installs the model without asking)",
+        "src/sovereign/embedding.py:110-114 (unset means the default directory)",
+        "docs/adr/0022-recall-by-meaning.md:71"
+      ],
+      "reproduction": "With SOVEREIGN_RECALL_MODEL='' in the environment, call sovereign-dev.child_environment() and run embedding.directory() in a child with that environment. Observed: the child sees <home>/.sovereign/recall-model, not None. Putting the key in models.json gives 'Model configuration contains unsupported fields.'",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The launcher passes SOVEREIGN_RECALL_MODEL through, and setup skips the model when it is empty. Test added in tests/test_local_launch.py."
+        }
+      ],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-2",
+      "severity": "P2",
+      "title": "A preview or send can wait many seconds while up to 8 long exchanges are embedded",
+      "summary": "ready() bounds the inline work by exchanges (8), not by parts. One exchange can have 128 parts, so the request can embed 1,024 parts before it answers. A long research reply reaches that limit. This applies when 1 to 8 exchanges lack vectors: after installing the model on a small vault, after an index version change, or if the background thread has not finished. ADR-0022 item 5 describes this step without its cost.",
+      "evidence": [
+        "src/sovereign/embedding.py:149 (INLINE = 8), 185-196 (ready)",
+        "src/sovereign/recall.py MAX_CHUNKS = 128",
+        "src/sovereign/app.py:441 (runs inside both preview and send)"
+      ],
+      "reproduction": "Fresh vault, 8 exchanges with replies of 85,688 characters (128 parts each), then RecallIndex.ready(). Observed on the 4-CPU build machine: 8.1 s. With replies of about 5,800 characters: 0.6 s. A Mac was not measured.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The inline limit is now 8 exchanges and 30,000 characters; the background thread embeds one exchange at a time. Test added."
+        }
+      ],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-3",
+      "severity": "P2",
+      "title": "A sensitive exchange that cannot be sent hides related exchanges that can",
+      "summary": "The near-best bar is 0.7 of the closest exchange, and the closest exchange is taken over all exchanges, including restricted ones that are then excluded as sensitive_cloud. When the closest one is restricted, sendable exchanges found by meaning drop below the bar, so nothing is quoted. They are not listed as left out either, so the review does not show that they were found. Nothing leaks; the result is wrongly empty. The evaluation sets contain no restricted exchange, so they do not measure this.",
+      "evidence": [
+        "src/sovereign/recall.py:156-157 (closest and bar over all turns)",
+        "src/sovereign/recall.py select(): the restricted check runs only after matching",
+        "evaluation/retrieval/conversations/__main__.py turns_of: restricted is always False"
+      ],
+      "reproduction": "Real model. Question 'Is leasing out accelerators profitable?'. t0 (restricted) is about leasing accelerators, similarity 0.973; t1 (private) is about GPU rental prices, 0.426; t2 is about bread, 0.142. Boundary cloud. Observed: included [], excluded [t0 sensitive_cloud]. Without t0: included [t1].",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "For a cloud target the bar uses only exchanges that may be sent. Test added; blind-set results are unchanged."
+        }
+      ],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-4",
+      "severity": "P3",
+      "title": "The process aborts (SIGABRT) when it is stopped with Ctrl-C while the background thread is embedding",
+      "summary": "The worker is a daemon thread that is never told to stop. If the interpreter finalizes while that thread is inside ONNX Runtime, the process ends with 'terminate called without an active exception' and exit code -6. This happens with uvicorn run directly and stopped by SIGINT, and with any script that ends while the thread works. No damage was seen: after SIGTERM stops the vault passed integrity_check. The supported launcher stops with SIGTERM, and uvicorn then exited 143 without an abort.",
+      "evidence": [
+        "src/sovereign/embedding.py:168-183 (daemon thread, no stop)",
+        "src/sovereign/app.py:166-167 (started at app creation, no shutdown hook)",
+        "stderr: terminate called without an active exception"
+      ],
+      "reproduction": "Vault with 60 long exchanges without vectors; start `python -m uvicorn sovereign.app:app`; send SIGINT after 3, 4 and 5 s. Observed: exit -6 each time. Control with the model off: exit 0. SIGTERM at 3, 4 and 5 s: exit 143, integrity_check ok. integrity_check was not run after the SIGINT aborts.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The thread is asked to stop, and waited for, at interpreter exit. A script that exits during a 30-exchange backlog now ends with status 0; Ctrl-C under uvicorn was not rerun."
+        }
+      ],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-5",
+      "severity": "P3",
+      "title": "One exchange that cannot be embedded turns meaning off for the whole vault, and the review says it is still reading",
+      "summary": "ready() is all-or-nothing and never skips a failing exchange. An exchange with a blank message and a blank reply has no parts, so its empty vector value fails the table's CHECK; the background thread also stops there. An unreadable exchange in an archived conversation, which recall itself never reads, has the same effect. Every later request is by words only until that exchange is deleted, while the review says the model 'is not installed or is still reading your saved conversations'. Both triggers are unlikely: the blank one was reached through the API with a scripted blank reply, not through the browser UI, and the unreadable one needs a damaged row.",
+      "evidence": [
+        "src/sovereign/embedding.py:185-198 (ready: any exception means False), 177-183 (_work ends on the first exception)",
+        "src/sovereign/store.py:1215-1222 (unembedded_turns includes archived conversations)",
+        "src/sovereign/store.py:405-406 (CHECK of at least 1536 bytes)",
+        "src/sovereign/static/app.js:609"
+      ],
+      "reproduction": "Save one good exchange; the preview reports words_and_meaning. Send message ' ' through /api/ask with a provider stand-in replying ' '; it is stored. Preview again. Observed: search 'words' and nothing included. Separately, set an archived exchange's reply to invalid UTF-8. Observed: ready() False, preview 200 with search 'words'.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "A blank exchange gets a zero vector (test added). The unreadable-row case is deferred: such a vault already refuses other operations. It is listed in the ADR's known limits."
+        }
+      ],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-6",
+      "severity": "P3",
+      "title": "A send is refused as changed when only the backlog finished and the payload is identical",
+      "summary": "The token binds which search ran, and the match scores in the fingerprint also change with it. If a preview is made during a backlog and the backlog finishes before the person sends, the send returns 409 even when the same exchanges and the same messages would be sent. ADR-0022 item 4 states that the search is bound, so this is a cost of a deliberate choice, but the UI then says memory, model configuration or conversation changed, which is not the cause. The refusal is safe: nothing is sent.",
+      "evidence": [
+        "src/sovereign/context.py:706 (search in the binding)",
+        "src/sovereign/recall.py select(): score is part of the fingerprint state",
+        "src/sovereign/static/app.js:318"
+      ],
+      "reproduction": "12 saved exchanges without vectors; preview 'Do rental prices for GPUs behave?' (words, t0); wait 3 s; preview again (words_and_meaning, t0, identical messages); send with the first token. Observed: 409.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "deferred_with_reason",
+          "note": "The token is meant to bind which search ran, and this can happen only once, when a backlog finishes. Listed in the ADR's known limits."
+        }
+      ],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-7",
+      "severity": "P3",
+      "title": "A vector survives, attached to other text, when a raw connection updates or replaces its exchange",
+      "summary": "The storage trigger fires on DELETE only. A raw UPDATE of message or reply keeps the old vector, and unembedded_turns does not notice, so it is used for the new text. INSERT OR REPLACE without foreign keys also keeps it, because SQLite does not fire delete triggers for REPLACE when recursive_triggers is off. No path in the application does either: exchanges are only inserted and deleted, and REPLACE on the vault's own connection removes the vector through the cascade. The effect is limited to ranking and to a remnant of the old text. It contradicts the store comment that the trigger works 'whatever deleted the turn ... a raw connection without foreign keys'.",
+      "evidence": [
+        "src/sovereign/store.py:396-411 (comment and trigger)",
+        "src/sovereign/store.py:1215-1222 (checks only the index version)"
+      ],
+      "reproduction": "Embed one exchange. On a default sqlite3 connection run UPDATE conversation_turns SET reply='text about rockets'. Observed: 1 vector row, 0 exchanges waiting. Then INSERT OR REPLACE the same id with other text. Observed: 1 vector row. The same REPLACE through Vault.connection: 0 rows.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Two triggers drop the vector when an exchange's id or text is replaced. Tests added for UPDATE and REPLACE without foreign keys."
+        }
+      ],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-8",
+      "severity": "P3",
+      "title": "embedding.py cites a test file that does not exist",
+      "summary": "The WordPiece docstring says tests/test_embedding.py pins its output. There is no such file; the tests are test_word_pieces and test_real_model_tokens_match_the_reference_tokenizer in tests/test_recall_meaning.py. The second one is skipped in CI.",
+      "evidence": [
+        "src/sovereign/embedding.py:44",
+        "ls tests | grep -i embed returns nothing"
+      ],
+      "reproduction": "Search the repository for test_embedding. Observed: only the docstring matches.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The docstring names tests/test_recall_meaning.py."
+        }
+      ],
+      "independent_disposition": "pending"
+    }
+  ]
+}

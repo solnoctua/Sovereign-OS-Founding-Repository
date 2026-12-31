@@ -6,9 +6,9 @@
 
 **More life. Less interface.** A personal-first AI operating environment with durable human-controlled knowledge, replaceable models and a native engineering capability.
 
-**Current status (2026-12-01):** remote `main` is `f8457a4`; this branch includes operational candidate `d59c1c8` and its documentation reconciliation. The running local application, this candidate and the separate generative UI branch are different artifacts. See the [reconciliation report](docs/engineering/REPOSITORY-RECONCILIATION-2026-12-01.md) for exact commits, tests, review scopes, provider results and publication state.
+**Current status (2026-12-31):** this branch is the one combined candidate for daily use. It adds saved conversations, memory and recall across chats, files, web search, subscription and local models, and an iPhone view to what `main` holds. All of it is PROPOSED until the independent audit and the founder's approval. Earlier dated records below are history.
 
-The [Constitution v0.3](CONSTITUTION.md) is **NOT RATIFIED**. The [Security Gate](docs/SECURITY-GATE.md) is **NOT PASSED**. Use synthetic or explicitly authorized non-sensitive content only. There is no authenticated private-data boundary, encrypted vault or reviewed production recovery setup. Localhost alone provides no such guarantee.
+The [Constitution v1.0](CONSTITUTION.md) was ratified on 31 December 2026. The [Security Gate](docs/SECURITY-GATE.md) is **NOT PASSED**. Use synthetic or explicitly authorized non-sensitive content only. There is no authenticated private-data boundary, encrypted vault or reviewed production recovery setup. Localhost alone provides no such guarantee.
 
 ## Canonical navigation
 
@@ -16,13 +16,22 @@ The [Constitution v0.3](CONSTITUTION.md) is **NOT RATIFIED**. The [Security Gate
 - [Builder capability matrix and implementation roadmap](docs/engineering/BUILDER-CAPABILITY-MATRIX.md), [complete Builder history](docs/engineering/BUILDER-HISTORY.md), [original Builder 1 archive](docs/engineering/history/builder1-11affa3/README.md), [execution guide](docs/engineering/BUILDER-RUN.md).
 - [VELA design system, usability findings and open founder decisions](docs/design/VELA-DESIGN-SYSTEM.md) (branch `vela/wp01-identity-usability`; display identity only, codename unchanged).
 - [Generative UI/model registry integration](docs/engineering/GENERATIVE-UI-INTEGRATION.md), [study starters and exact prompts](docs/engineering/STUDY-STARTERS.md).
+- [Use it from your iPhone](docs/engineering/PHONE-SETUP.md) (ADR-0032, PROPOSED).
+- [Run with a local model only](docs/engineering/LOCAL-MODELS.md).
 - [Build and integration plan](docs/engineering/BUILD-AND-INTEGRATION-PLAN.md), [development governance](docs/DEVELOPMENT.md), [agent instructions](AGENTS.md).
 
 ## Implemented operational candidate
 
-The loopback web application captures/searches source notes, governs MemoryClaims, corrects and forgets records, exports/restores canonical state, and shows deterministic SB-2a provenance. SQLite schema 5 persists sources and claims independently of any provider.
+The loopback web application captures and searches source notes, governs MemoryClaims, corrects and forgets records, exports and restores canonical state, and shows deterministic SB-2a provenance. One SQLite vault (schema 8) holds sources, claims and conversations independently of any provider. Each item below is PROPOSED in its ADR:
 
-Conversation features include editable/retryable turns, blank chats, titles, Markdown/math/code/tables, streaming and Stop, TXT/Markdown previews, and exact context approval. Conversation history is **tab-only**; reload clears it. Forget/restore fencing is limited to the current tab, and copies already disclosed or exported cannot be retracted. Durable history, PDF/OCR ingestion and project/document entities remain separate work.
+- **Conversations** are saved in the vault with their files and web sources until deleted ([ADR-0014](docs/adr/0014-saved-conversations.md)), and backups contain them, without pictures of file pages ([ADR-0020](docs/adr/0020-backups-with-conversations.md)).
+- **Every message** can use approved memory and passages of earlier conversations, found by words and, once `scripts/recall_model.py` has installed the local model, by meaning ([ADR-0015](docs/adr/0015-conversation-recall.md), [ADR-0022](docs/adr/0022-recall-by-meaning.md)). The search reads the current message only, so a short follow-up finds less.
+- **Approval** is per message or for the rest of one conversation ([ADR-0016](docs/adr/0016-conversation-approval.md)). Sensitive items never leave the computer.
+- **Models:** API keys, or a Claude, ChatGPT or Grok plan ([ADR-0017](docs/adr/0017-claude-subscription-route.md), [ADR-0018](docs/adr/0018-chatgpt-subscription-route.md), [ADR-0030](docs/adr/0030-grok-subscription-route.md)), or only a model on this computer ([guide](docs/engineering/LOCAL-MODELS.md)).
+- **Files and web search:** PDF, Office, picture and text files, and on Claude and ChatGPT a web search by separate searchers that see only a short task ([ADR-0025](docs/adr/0025-web-search-and-files.md), [ADR-0031](docs/adr/0031-private-parallel-research.md)). Web can be switched off.
+- **iPhone:** off until paired, through your own Tailscale network ([ADR-0032](docs/adr/0032-phone-access.md)).
+
+Forget reaches saved conversations, recall vectors and files. It cannot recall what a provider already received or an exported copy.
 
 Real HTTP adapters support OpenAI Responses, Anthropic Messages and Kimi Chat Completions. Anthropic and Kimi each passed one authorized synthetic request. OpenAI is **user-confirmed working** after two assistant-observed authentication/permission failures; the successful model was not independently captured. OpenAI/Anthropic support content-only continuation; Kimi is single-turn. A configured key or model is not a live verification result. See [provider setup and limits](docs/engineering/PROVIDER-SETUP.md).
 

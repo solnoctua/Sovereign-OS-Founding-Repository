@@ -35,6 +35,7 @@ giving anyone access to the machine or publishing its results.
 - A Spotlight privacy entry cannot be read without administrator rights, so that choice stays UNKNOWN; a `.noindex`
   folder can be confirmed.
 - With no Time Machine disk the check passes, although a future disk would copy an unexcluded folder.
+- `tmutil` must name the vault folder itself in its answer. An answer about another folder is UNKNOWN.
 - Apple does not promise its tools' output wording. A change gives UNKNOWN, not PASS.
 - Its default vault path must match the application's.
 

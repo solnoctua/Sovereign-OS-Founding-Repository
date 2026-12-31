@@ -112,7 +112,7 @@ def drill(args, work: Path) -> dict:
     source_headers = ["--header-file", args.header_file] if args.header_file else []
     backup_script("backup", "--image", image, "--url", args.url, *source_headers, passphrase=passphrase)
     backed_up = json.loads(backup_script("verify", "--image", image, "--json", passphrase=passphrase))
-    if not backed_up["schema"].endswith(".4"):
+    if not backed_up["schema"].endswith((".4", ".5")):
         raise DrillFailed("the running instance made a backup without conversations; update it to this version first.")
     secret, headers = secrets.token_urlsafe(32), work / "authorization.header"
     headers.touch(mode=0o600)

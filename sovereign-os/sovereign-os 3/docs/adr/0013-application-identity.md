@@ -38,3 +38,9 @@ Rollback reverts identity rendering/status metadata and invalidates old previews
 - **Effect.** The system message changes, so every outstanding preview token is refused with 409 and nothing is sent.
 - **Rollback.** Restore the v1 text and version.
 - **Review.** This is Tier 2 and part of the pending independent audit.
+
+## Revision: identity v3 (2026-12-31)
+
+- **Decision.** The founder ratified Constitution v1.0 on 2026-12-31. The text no longer calls it unratified, and names
+  spare capacity as Article I.7 has it.
+- **Effect and rollback.** As for v2: outstanding preview tokens are refused with 409; restoring the v2 text undoes it.

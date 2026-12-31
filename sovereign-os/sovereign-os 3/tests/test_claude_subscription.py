@@ -223,6 +223,110 @@ def test_the_runtimes_own_files_cannot_redirect_a_request(monkeypatch, enabled, 
     assert refused.value.code == "configuration" and calls == []
 
 
+# --- Web search on this route (ADR-0025, PROPOSED) ------------------------------------------------------------------
+
+PAGE = "https://example.com/lantern"
+TINY = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAQABABAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/APSKKKK//9k="
+
+
+def search_run(web=True, images=None):
+    profile = providers.resolve_profile("claude-subscription", None, True, {}, False, web)
+
+    async def collect():
+        return [e async for e in providers.generate("claude-subscription", [MESSAGES[0], {**MESSAGES[-1], **({'images': images} if images else {})}], profile=profile, stream=True)]
+    return asyncio.run(collect())
+
+
+def test_web_search_is_the_only_tool_and_its_pages_come_back(monkeypatch, enabled):
+    seen = {}
+    found = sdk.UserMessage(content=[], tool_use_result={"query": "q", "results": [
+        {"tool_use_id": "s", "content": [{"title": "Prices", "url": PAGE}, {"title": "bad", "url": "file:///etc/passwd"}]}, "summary"]})
+    scripted(monkeypatch, [init(tools=["WebSearch"]), text("Let me check."),
+                           sdk.AssistantMessage(content=[sdk.ToolUseBlock(id="t", name="WebSearch", input={"query": "lantern price"})], model="m"),
+                           found, text(f"It is 12 ([Prices]({PAGE}))."), result()], seen)
+    events = search_run()
+    assert seen["options"].tools == ["WebSearch"] == seen["options"].allowed_tools
+    assert seen["options"].permission_mode == "dontAsk" and seen["options"].max_turns > 1
+    assert "".join(e["text"] for e in events if e["type"] == "delta") == f"Let me check.\n\nIt is 12 ([Prices]({PAGE}))."
+    assert {"type": "tool", "tool": "web_search", "query": "lantern price"} in events
+    assert events[-1]["web"] == {"queries": ["lantern price"], "sources": [{"title": "Prices", "url": PAGE}], "cited": True}
+
+
+@pytest.mark.parametrize("web, messages", [
+    (True, [init(tools=["WebSearch", "WebFetch"])]), (True, [init(tools=[])]), (False, [init(tools=["WebSearch"])]),
+    (True, [init(tools=["WebSearch"]), sdk.AssistantMessage(content=[sdk.ToolUseBlock(id="t", name="Bash", input={})], model="m"), result()]),
+    (False, [init(), sdk.AssistantMessage(content=[sdk.ToolUseBlock(id="t", name="WebSearch", input={})], model="m"), result()])])
+def test_any_other_tool_ends_the_request(monkeypatch, enabled, web, messages):
+    scripted(monkeypatch, messages, {})
+    with pytest.raises(providers.ProviderError) as raised:
+        search_run(web)
+    assert raised.value.code == "protocol"
+
+
+@pytest.mark.parametrize("asked, turns", [(1, 1), (15, 1), (1, 14)])      # many at once, and one after another
+def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_the_query(monkeypatch, enabled, tmp_path, asked, turns):
+    """The real bundled program against a local stand-in for Anthropic's API: no account, no internet."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    requests = []
+
+    def reply(blocks, stop):
+        out = [{"type": "message_start", "message": {"id": "msg", "type": "message", "role": "assistant", "model": "claude-x", "content": [],
+                                                     "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}}]
+        for i, b in enumerate(blocks):
+            delta = ({"type": "text_delta", "text": b["text"]} if b["type"] == "text" else
+                     {"type": "input_json_delta", "partial_json": json.dumps(b["input"])} if "input" in b else None)
+            out.append({"type": "content_block_start", "index": i, "content_block": {**b, **({"text": ""} if "text" in b else {"input": {}} if "input" in b else {})}})
+            out += [{"type": "content_block_delta", "index": i, "delta": delta}] if delta else []
+            out.append({"type": "content_block_stop", "index": i})
+        out += [{"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 2}}, {"type": "message_stop"}]
+        return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in out).encode()
+
+    class Api(BaseHTTPRequestHandler):
+        def log_message(self, *args): pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            requests.append(body)
+            names = [t.get("name") for t in body.get("tools", [])]
+            if "web_search" in names:
+                data = reply([{"type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": {"query": "lantern price"}},
+                              {"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [
+                                  {"type": "web_search_result", "title": "Prices", "url": PAGE, "encrypted_content": "x", "page_age": None}]},
+                              {"type": "text", "text": "Lanterns cost 12."}], "end_turn")
+            elif json.dumps(body["messages"]).count('"tool_result"') >= asked * turns:
+                data = reply([{"type": "text", "text": f"It is 12 ([Prices]({PAGE}))."}], "end_turn")
+            else:
+                data = reply([{"type": "tool_use", "id": f"toolu_{len(requests)}_{n}", "name": "WebSearch", "input": {"query": "lantern price"}} for n in range(asked)], "tool_use")
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Api)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    real = sdk.ClaudeAgentOptions
+
+    def options(**kwargs):
+        kwargs["env"] = {**kwargs["env"], "ANTHROPIC_API_KEY": "synthetic", "CLAUDE_CONFIG_DIR": str(tmp_path),
+                         "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}", "NO_PROXY": "127.0.0.1"}
+        return real(**kwargs)
+    monkeypatch.setattr(sdk, "ClaudeAgentOptions", options)
+    try:
+        events = search_run(images=[{'label': 'F1', 'page': 1, 'data': TINY}])
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert events[-1]["web"] == {"queries": ["lantern price"], "sources": [{"title": "Prices", "url": PAGE}], "cited": True}
+    offered = {t["name"] for body in requests for t in body.get("tools", []) if not t.get("defer_loading")}
+    assert offered == {"WebSearch", "web_search"}                     # nothing that reads files, runs commands or fetches
+    searches = [json.dumps(b) for b in requests if any(t.get("name") == "web_search" for t in b.get("tools", []))]
+    assert len(searches) == min(asked * turns, 12)                             # the runtime itself stops at the limit
+    assert TINY in json.dumps(requests[0]) and not any(TINY in s for s in searches)       # the picture reaches the model only
+    assert not any("SYSTEM-FROM-COMPILER" in s or "MESSAGE:" in s for s in searches)
+
+
 @pytest.mark.parametrize("name", ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_BASE_URL",
                                   "ANTHROPIC_CUSTOM_HEADERS"])
 def test_an_inherited_setting_that_redirects_the_runtime_refuses_the_route_before_anything_starts(monkeypatch, enabled, name):

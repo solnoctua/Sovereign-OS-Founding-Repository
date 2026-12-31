@@ -1,4 +1,4 @@
-# ADR-0020 — Backups contain saved conversations (backup format 4)
+# ADR-0020 — Backups contain saved conversations (backup formats 4 and 5)
 
 - Status: **PROPOSED.** Tier 2 (backup format, restore, deletion): it needs founder approval and an independent review
   before merge.
@@ -14,7 +14,8 @@
 
 1. **Format 4 is format 3 plus `conversations`** (`sovereign.v0.records.4`). Each conversation holds its turns in order,
    and each turn its vault references, every column as stored. Export then restore into an empty vault gives back every
-   row of every table. Formats 1 to 3 restore as before. No schema change (schema stays 6).
+   row of every table that existed then (see decision 10 for format 5) but `restores`, a local counter (ADR-0014, repair 5). Formats 1 to 3 restore as before.
+   No schema change (schema stays 6).
 2. **Tombstones dominate.** A turn that uses an item the target does not hold after the merge (forgotten in the backup,
    forgotten here, not restored, or here under the same id with another identity) stays out, and so does everything that
    rests on it: later turns of that conversation, turns that quote any of these, and so on (ADR-0015, decision 6). Those
@@ -35,11 +36,15 @@
 4. **Local wins.** A conversation id (or turn id) already here leaves the local conversation as it is; two versions are
    never merged. So restoring twice changes nothing, and an exchange removed from a conversation that still exists stays
    removed. A restored turn that quotes such an exchange is restricted to this device, because its link leads nowhere, and
-   takes over the references of everything the backup says is behind it, so a later Forget still reaches it. If the turn
+   takes over the references of everything the backup says is behind it, so a later Forget still reaches it. A restored turn
+   can also quote an exchange held here that rests on less than the same exchange does in the backup. It then takes over
+   the references that are missing here, and is restricted to this device if the backup's exchange rests on a link that
+   leads nowhere. So it neither becomes cloud-eligible nor escapes a Forget. If the turn
    id it quotes belongs to a different exchange here, it is withheld. The result reports `conversations_restored`, `conversation_turns_restored`,
    `conversations_skipped_existing`, `conversation_turns_withheld` and `conversation_turns_cleared` (local).
 5. **Untrusted import ignores conversations**, and the interface says so.
-6. **Validation** is as strict as storage and the interface together: exact fields, types, bounds, ids the API can
+6. **Counters.** Positions and `cleared` counts above 2³¹ are accepted and brought back into range (ADR-0014, repair 6).
+   **Validation** is as strict as storage and the interface together: exact fields, types, bounds, ids the API can
    address, order, duplicates, readable `items` and `usage`, and references that name an item in the backup. The first
    problem refuses the whole restore, with nothing written. The same check runs on every export. Transcript text may
    contain a NUL (a model can write one, and storage keeps it); ids may not.
@@ -56,16 +61,23 @@
    (ADR-0015, decision 6). The vault files were 71 and 462 MiB. Heavy use reaches the limit after about a year, sooner
    with text that is not Latin. 384 MiB also stays under the longest string a browser can hold (about 512 MiB in
    Chrome), which the Restore button needs.
+   Attached files (decision 10) add up to 1,000,000 characters each and are not in this table.
    Over the limit, `/api/export?conversations=false` (and `encrypted_backup.sh backup --without-conversations`) still
    exports everything else as format 3; the refusal says so. Conversations are then not backed up, so a vault that
    approaches the limit needs a segmented backup, not a higher number.
-8. **Backup script.** `encrypted_backup.sh` accepts formats 3 and 4, records conversation counts and a content digest in
+8. **Backup script.** `encrypted_backup.sh` accepts formats 3, 4 and 5, records conversation counts and a content digest in
    the manifest, and now checks the manifest on `restore` as well as on `verify`. It never uses a proxy.
    `--header-file` is unchanged.
 9. **Drill.** `scripts/backup_drill.py` backs up the running vault, restores it into a throwaway vault and process,
    compares counts and content digests, prints counts and PASS or FAIL, and removes what it made. It is a rehearsal. The
    Security Gate still needs the fresh-account drill, which alone proves that a kept image, its passphrase and another
    account are enough.
+
+10. **Format 5 (addition of 2026-12-31, with ADR-0025).** `sovereign.v0.records.5` is format 4 plus, for each turn, its attached
+   files (name, kind, extracted text, note) and its web lines (tasks, queries, pages). They are validated like the rest, and an
+   address must be one the interface would accept as a link. Format 4 still restores. **Pictures of file pages are left out**: at up
+   to 1.5 MB each, a few hundred would fill the size limit and stop every backup. The restored file says so, and the person can attach
+   it again. Older software refuses a format 5 file.
 
 ## Why there is no HMAC or signature
 
@@ -122,5 +134,5 @@
   Python).
 - `tests/browser/test_chat_ui.py`: a restore brings conversations back and keeps the ones here.
 
-**Rollback.** Older software refuses a format 4 file. `/api/export?conversations=false` writes the format 3 file it
+**Rollback.** Older software refuses a format 4 or 5 file. `/api/export?conversations=false` writes the format 3 file it
 accepts; note that a trusted restore in older software deletes the conversations in its target.

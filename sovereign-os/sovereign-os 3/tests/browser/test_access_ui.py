@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import threading
 
-from test_chat_ui import browser, server, open_page, one_time_link, say, approve, expect, shot
+from test_chat_ui import browser, server, open_page, one_time_link, say, approve, expect, quiet, shot
 from sovereign import access
 
 
@@ -66,8 +66,11 @@ def test_link_reload_reopen_and_used_link(browser, server):
 def test_an_ended_session_locks_in_place_and_keeps_the_draft(browser, server):
     page = open_page(browser, server)
     page.fill("#message", "An unsent synthetic draft")
+    quiet(page)                                                         # or a request of the page's start locks it first
     server["app"].state.access._sessions.clear()                        # idle limit reached
-    page.locator("button[data-view=usage]").click()                   # a read: refused, then repeated after unlocking
+    # A read: refused, then repeated after unlocking. Called directly, because a read the page is still making as it
+    # starts can be refused first, and the lock it raises then covers the button.
+    page.evaluate("showView('usage')")
     expect(page.locator("#locked")).to_contain_text("This session ended")
     page.goto(one_time_link(server))
     expect(page.locator("#locked")).to_be_hidden()
@@ -76,9 +79,10 @@ def test_an_ended_session_locks_in_place_and_keeps_the_draft(browser, server):
     expect(page.locator("#usage-body")).not_to_contain_text("Locked")
 
     before = len(server["app"].state.vault.search("", 60))
-    page.evaluate("showView('memory')")
+    with page.expect_response(lambda r: r.url.endswith("/api/claims")):  # the view's last read: a later one would lock first
+        page.evaluate("showView('memory')")
     page.fill("#note", "A synthetic note")
-    page.wait_for_load_state("networkidle")
+    quiet(page)
     server["app"].state.access._sessions.clear()
     page.click("#save")                                                 # a change: refused and never repeated by itself
     expect(page.locator("#locked")).to_be_visible()
@@ -171,7 +175,7 @@ def test_another_program_on_the_port_receives_no_text(browser, server):         
     page.fill("#message", "SYNTHETIC unsent draft")
     page.evaluate("showView('memory')")
     page.fill("#note", "SYNTHETIC unsent note")
-    page.wait_for_load_state("networkidle")
+    quiet(page)
     seen, answers = [], {"proof": {"proof": "0" * 64}, "status": 200}
 
     def impostor(route):                                                # stands for whatever took the address
@@ -220,7 +224,7 @@ def test_no_text_field_uses_the_browsers_spelling_or_correction(browser, server)
 
 def test_closing_while_a_change_waits_for_the_check_asks_first(browser, server):
     page = open_page(browser, server)
-    page.wait_for_load_state("networkidle")
+    quiet(page)
     leaving = "() => !dispatchEvent(new Event('beforeunload', {cancelable: true}))"
     held = []
     page.route("**/api/session/proof", lambda route: held.append(route))
@@ -240,7 +244,7 @@ def test_closing_while_a_change_waits_for_the_check_asks_first(browser, server):
 
 def test_another_program_cannot_unlock_the_page_with_an_old_link(browser, server):   # F-16
     page = open_page(browser, server)
-    page.wait_for_load_state("networkidle")
+    quiet(page)
     old = one_time_link(server)
     linked, forged = old.partition("&key=")[2], "k" * 64
     seen, answer = [], {}
@@ -278,7 +282,7 @@ def test_another_program_cannot_unlock_the_page_with_an_old_link(browser, server
     fresh = one_time_link(server)
     page.goto(fresh)
     expect(page.locator("#locked")).to_be_hidden()
-    page.wait_for_load_state("networkidle")
+    quiet(page)
     assert sent and not any(fresh.partition("&key=")[2] in s for s in sent) and "key=" not in page.url    # never sent
     page.context.close()
 

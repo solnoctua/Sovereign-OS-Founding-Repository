@@ -787,7 +787,10 @@ disclosure was chosen. These additions need the same review and ratification as 
   trusted restore applies use the default. The preview runs the same code in the same transaction as the deletion, and
   the impact token binds what goes, what stays and the choice.
 - **An exchange that stays keeps its restriction.** If it was limited to this device before, it stays limited for good,
-  although the reference that explained it is gone.
+  although the reference that explained it is gone. That mark says what it may not do, not what it used: a later Forget of
+  something else does not remove it. Only when an exchange that used too many items to list them all is handed a mark is it
+  treated as having used every item it can no longer name, and that is never passed on. An exchange marked by an earlier
+  draft counts as marked only.
 - **Kept but restricted** also remains where a link cannot be followed.
   - **Forget still reaches it** when it is restored without the exchange it quotes, because the backup says what that one
     rested on.
@@ -795,8 +798,8 @@ disclosure was chosen. These additions need the same review and ratification as 
     dropped links that did not fit, when neither the vault nor the backup holds what it quoted, or when its stored `items`
     cannot be read (a malformed entry restricts that exchange alone). What else it rests on is unknown, so the preview
     cannot count it. It never leaves the device.
-- **History (ADR-0008, ADR-0016).** Earlier turns were resent without any sensitivity check. When a request names its
-  conversation, every exchange in its history must now be a saved exchange of that conversation, matched by exact message
+- **History (ADR-0008, ADR-0016).** Earlier turns were resent without any sensitivity check. Now a request
+  must name its conversation to send any to a cloud model, and every exchange in its history must be a saved exchange of that conversation, matched by exact message
   and reply (by the first 1,000 characters when the reply is longer than the 16,000 one message may carry, because the
   client shortens it). Otherwise the cloud plan is blocked: `unsaved_history`, or `restricted_history` if a matched one is
   restricted (403, fixed text). The interface leaves a reply that could not be saved out of later history and says so,
@@ -806,8 +809,7 @@ disclosure was chosen. These additions need the same review and ratification as 
 - **Saved conversations** showed every claim as `private`; they now show its effective sensitivity.
 - **An empty legacy record id** (`""`) made a correction a new, unlinked record, which escaped the lineage. It is refused.
 - **Residuals.**
-  - Text the person typed carries no label. A request that names no conversation may carry any text as history: only
-    exchanges it matches are checked, and its reply is never saved. A change after the first 1,000 characters of a
+  - Text the person typed carries no label. A change after the first 1,000 characters of a
     shortened reply is not noticed.
   - Where an exchange was deleted by a version before this one: an exchange that quoted it is restricted for good,
     because what it rested on is unknown. Later exchanges of the same conversation are not, because no trace is left.

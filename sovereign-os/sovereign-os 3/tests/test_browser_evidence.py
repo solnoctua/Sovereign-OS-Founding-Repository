@@ -27,4 +27,4 @@ def test_accepts_all_executed_modules(tmp_path):
     path = tmp_path / "result.xml"
     path.write_text('<testsuite>' + ''.join(f'<testcase classname="tests.browser.{m}" name="test_example" />'
                                           for m in guard.REQUIRED) + '</testsuite>')
-    assert sum(guard.verify(path).values()) == 4
+    assert sum(guard.verify(path).values()) == len(guard.REQUIRED)

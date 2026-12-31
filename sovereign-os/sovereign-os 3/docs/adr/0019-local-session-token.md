@@ -10,10 +10,13 @@
 ## Decision
 
 1. **One check for every request.** Anything at or under `/api`, registered or not, needs
-   `Authorization: Bearer <token>`, compared in constant time; otherwise 401. The only exemption is
-   `POST /api/session`. The check reads the same path as the router, whatever `root_path` is and also when the app is
+   `Authorization: Bearer <token>`, compared in constant time; otherwise 401. The token is a page's session token, or the
+   run secret of decision 2, which the backup script uses. The only exemption is
+   `POST /api/session`, which opens a session and needs a one-time code instead. The check reads the same path as the router, whatever `root_path` is and also when the app is
    mounted in another, never one rebuilt from the `Host` header, which a caller controls. WebSocket connections pass
-   the same check (there are none today). Host and Origin checks stay, and Host is now matched exactly.
+   the same check (there are none today). `Host` must be `127.0.0.1` or `localhost` with the
+   port the server is on. An `Origin`, when sent, must be exactly `http://` plus that `Host`: another port, scheme or
+   spelling of this computer is another origin.
 2. **The secret.** The launcher makes a new 256-bit secret at every start. An app created without one makes its own, so
    it is never open. No setting or environment variable turns the check off. The secret is never in argv, an address or
    a log. It is written only to 0600 files in the private folder: `server.json` for the `open` command, and

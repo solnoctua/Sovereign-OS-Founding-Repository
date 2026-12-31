@@ -4,7 +4,7 @@ Sovereign is a personal-first AI operating environment. Optimize for correctness
 
 ## Read before consequential work
 
-1. `CONSTITUTION.md` — enduring principles; currently a ratification candidate. Do not change it unless the founder explicitly asks for a constitutional amendment.
+1. `CONSTITUTION.md` — enduring principles; v1.0, ratified by the founder on 2026-12-31 and binding. Do not change it unless the founder explicitly asks for a constitutional amendment.
 2. `ARCHITECTURE.md` — current technical direction and boundaries.
 3. `ROADMAP.md` — current milestones and priority order.
 4. `docs/SECURITY-GATE.md` — restrictions before real sensitive data use.

@@ -300,7 +300,7 @@ def test_local_never_creates_provider_client(client, monkeypatch):
 def test_health_identity_and_security_headers(client, monkeypatch):
     monkeypatch.setenv("SOVEREIGN_BUILD_ID", "synthetic-build")
     reply = client.get("/api/health")
-    assert reply.json() == {"status": "ok", "build_id": "synthetic-build", "security_gate": "NOT PASSED"}
+    assert reply.json() == {"status": "ok", "local_only": False, "build_id": "synthetic-build", "security_gate": "NOT PASSED"}
     assert reply.headers["cache-control"] == "no-store"
     assert reply.headers["x-content-type-options"] == "nosniff"
     assert "connect-src 'self'" in reply.headers["content-security-policy"]

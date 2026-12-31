@@ -1,0 +1,915 @@
+{
+ "exchanges": [
+  {
+   "id": "x001",
+   "conversation_id": "c01",
+   "title": "Who owns the data centers",
+   "message": "How much of their data center space do Amazon, Microsoft and Google actually own, and how much do they lease from someone else?",
+   "reply": "All three do both, and the mix differs more than people expect.\n\nGoogle has historically leaned hardest toward owning. It designs and builds large campuses itself and uses leased colocation mostly for network edge sites and for markets it needs to enter quickly. Amazon owns a lot of its big Virginia, Ohio and Oregon capacity but also leases heavily, often from developers who build a shell to AWS specifications. Microsoft has been the most aggressive lessee in recent years, and its filings show very large commitments for leases that have not yet started.\n\nThe reasons to own are control over design, lower lifetime cost, and no landlord margin. The reasons to lease are speed, optionality if demand disappoints, and keeping construction risk on someone else's books.\n\nTwo cautions if you're comparing them. First, the \"leased\" bucket mixes a full building on a 15-year term, which is economically close to ownership, with a few racks in a shared hall. Second, land and shell are the smaller part of the spend. The servers and networking gear inside are nearly always owned by the cloud company, so a leased building still holds an owned machine fleet.\n\nThe best primary sources are the properties section and the lease footnote in each 10-K."
+  },
+  {
+   "id": "x002",
+   "conversation_id": "c01",
+   "title": "Who owns the data centers",
+   "message": "Why are they designing their own chips instead of just buying Nvidia?",
+   "reply": "Mostly margin and supply. Nvidia's data center gross margins have been above 70 percent, so a company buying tens of billions of dollars of accelerators a year is funding a great deal of someone else's profit. If an in-house part delivers even two thirds of the performance at a third of the cost, it pays for a large design team.\n\nGoogle started first with the TPU, around 2015, and uses it for its own models as well as renting it out. Amazon has Trainium for training, Inferentia for inference, and Graviton for general compute. Microsoft's Maia came later.\n\nThe catch is software. Nvidia's CUDA ecosystem means outside customers can move code over with little work, while custom silicon needs compiler support and patient engineers. That is why in-house chips tend to go first to internal workloads, where one team controls the whole stack.\n\nNone of them own a factory. The designs are still manufactured at TSMC, often with help from Broadcom or Marvell, so this is vertical integration into design rather than production."
+  },
+  {
+   "id": "x003",
+   "conversation_id": "c01",
+   "title": "Who owns the data centers",
+   "message": "What useful life do they assume for servers, and does it matter for earnings?",
+   "reply": "It matters a lot. Depreciation is one of the largest costs in a cloud business, and stretching the schedule pushes expense into later years.\n\nAround 2020 most of them used three or four years. Alphabet, Microsoft and others then moved to six years, and Meta went to about five and a half. Amazon went up to six as well, then cut the life of a portion of its equipment back to five, citing the faster pace of AI development. Each of those extensions added billions to reported operating income in the year it was made, with no change in cash.\n\nThe argument for longer lives is that older machines really do keep running on less demanding work. The argument against is that accelerators improve so quickly that a five-year-old GPU may cost more in power than it earns.\n\nTo test it yourself, take gross servers and network equipment from the footnotes, divide by four instead of six, and see how much operating profit disappears. Then compare capital expenditure with depreciation: when spending runs at two or three times the charge, future earnings carry a burden that today's do not yet show."
+  },
+  {
+   "id": "x004",
+   "conversation_id": "c02",
+   "title": "Chip manufacturing economics",
+   "message": "Explain the split between fabless chip companies and foundries. Who actually owns the factories?",
+   "reply": "A fabless company such as Nvidia, AMD, Qualcomm or Apple's silicon group designs chips and pays someone else to make them. A foundry such as TSMC, GlobalFoundries or UMC owns the plants and makes other people's designs. An integrated device manufacturer, with Intel and Texas Instruments as the classic examples, does both.\n\nThe split exists because the two halves have opposite economics. Design needs talent and little capital, so returns on capital can be spectacular. Manufacturing needs enormous fixed investment and has to be kept full, which favours one operator pooling the volume of many customers.\n\nTSMC's early insight was a promise never to compete with its customers. That trust is worth as much as the equipment, and it's one of the obstacles Intel faces as it tries to sell foundry services while still selling its own processors.\n\nThe trade-off for the fabless side is dependence. They own the valuable intellectual property but not the bottleneck, and in a shortage the factory decides who gets wafers."
+  },
+  {
+   "id": "x005",
+   "conversation_id": "c02",
+   "title": "Chip manufacturing economics",
+   "message": "How much does a leading edge fab cost and how full does it need to be to make money?",
+   "reply": "A modern leading edge fab runs roughly 20 to 30 billion dollars at meaningful scale, and most of that is equipment rather than the building.\n\nThe equipment is depreciated over about five years, so the fixed charge is brutal and nearly independent of output. A useful simplification: if fixed costs are 60 percent of total cost at full load, then dropping from 95 to 70 percent utilization raises the cost of each wafer by around a fifth. That can turn a healthy gross margin into a poor one without any change in price.\n\nAs a rule of thumb, analysts look for utilization in the 80s or better before a new node earns an acceptable margin. Early in a node's life yield matters as much as loading, since a scrapped wafer costs the same as a good one.\n\nThis is also why the industry is cyclical. Everyone adds capacity when prices are high, it arrives two or three years later, and each producer then prefers cutting price to running half empty. After the tools are fully depreciated, though, old fabs can be wonderful cash generators."
+  },
+  {
+   "id": "x006",
+   "conversation_id": "c02",
+   "title": "Chip manufacturing economics",
+   "message": "And ASML, is it really the only supplier? How worried should I be about that concentration?",
+   "reply": "For extreme ultraviolet lithography, yes, ASML is the only commercial supplier. For older deep ultraviolet machines, Nikon and Canon still compete, although ASML leads there too.\n\nThe position took more than twenty years, a deep partnership with Zeiss for the optics, and co-investment from Intel, Samsung and TSMC. A competitor would need to replicate the whole supplier network, not just one machine.\n\nThe concentration cuts both ways. ASML has a monopoly, but it sells to a handful of customers, and three of them make up most of its leading edge sales. If one delays a fab, orders move by billions. Export controls on China are the other obvious exposure.\n\nIf you're considering it as an investment, the technology risk is modest and the timing risk is large. I'd watch bookings and customers' capital expenditure plans, and think about what price already assumes an uninterrupted build-out."
+  },
+  {
+   "id": "x007",
+   "conversation_id": "c03",
+   "title": "Freight railroads",
+   "message": "Why does Union Pacific own its track when trucking companies get to use public highways?",
+   "reply": "It's a historical accident that turned into a moat. American railroads were built privately, often with land grants, and each company kept its own right of way. Highways were built by governments, so truckers pay through fuel taxes and tolls instead of owning the road.\n\nThe consequence is that a railroad carries heavy costs a trucker never sees. Union Pacific spends in the region of 3 to 4 billion dollars a year on capital, much of it simply replacing rail, ties and ballast. A trucking firm can start with one vehicle.\n\nIn return, nobody can realistically build a parallel line. Assembling a continuous corridor today would be close to impossible, so most routes have one or two carriers and pricing has been firm for decades. Trucking has almost no entry barriers, and its margins show it.\n\nSo own the network when it is scarce and hard to duplicate, and use the shared one when it isn't. The cost is inflexibility: a railroad cannot move its track when freight patterns change, as the decline of coal showed."
+  },
+  {
+   "id": "x008",
+   "conversation_id": "c03",
+   "title": "Freight railroads",
+   "message": "What is an operating ratio and what counts as a good one for a railroad?",
+   "reply": "The operating ratio is operating expenses divided by revenue, so lower is better. A ratio of 60 means the company keeps 40 cents of each revenue dollar as operating income.\n\nFor the big North American railroads, the high 50s to low 60s is good. Thirty years ago 80 or more was normal. Union Pacific and the Canadian lines have generally been at the better end, with others drifting into the mid 60s in difficult years. A trucking company running at 90 is doing fine, so never compare across the two.\n\nThe improvement came largely from precision scheduled railroading: fewer, longer trains on fixed schedules, with fewer locomotives, yards and employees.\n\nTreat the number with some suspicion. It can be improved by deferring maintenance or turning away low-margin freight, both of which look good now and hurt later. It also ignores capital intensity. I would read it next to return on invested capital, volume growth and service measures such as car velocity."
+  },
+  {
+   "id": "x009",
+   "conversation_id": "c04",
+   "title": "Cell towers",
+   "message": "Why did AT&T and Verizon give up their cell towers?",
+   "reply": "They wanted cash for spectrum and network upgrades, and a tower was worth more to a specialist than to them.\n\nA carrier that owns a tower typically has one tenant on it: itself. An independent owner such as American Tower or Crown Castle can add a second and third carrier to the same structure for almost no extra cost, so the same steel earns two or three rents. Carriers were reluctant to rent space from a direct rival, which kept their own sites underused.\n\nThe main deals were T-Mobile's with Crown Castle in 2012, AT&T's with Crown Castle in 2013, and Verizon's with American Tower in 2015, the last two at roughly 5 billion dollars each. Most were structured as long prepaid leases rather than outright sales.\n\nWhat the carriers kept was the part that differentiates them: spectrum licences, radios and the customer relationship. The structure itself had become a shared utility.\n\nThe long-run cost is rent escalators of around 3 percent a year in the US, with real switching costs. Some executives have since complained that they sold too cheaply."
+  },
+  {
+   "id": "x010",
+   "conversation_id": "c04",
+   "title": "Cell towers",
+   "message": "How do I judge whether a sale-leaseback like that is a good deal for the seller?",
+   "reply": "Treat it as a loan, because economically it mostly is one. The seller receives cash today and promises a stream of rent.\n\n1. Work out the implied interest rate. If you sell an asset for 100 and pay rent of 7 rising 3 percent a year for 20 years, then hand back the asset, the cost of that money is well above 7 percent once you count the escalator and the value you give up at the end.\n2. Compare it with what the company could borrow at. If bonds cost 5 percent, the leaseback has to offer something else, such as a buyer who can use the asset better.\n3. Ask what the cash is for. Funding growth with high returns is reasonable. Plugging an operating hole or paying a dividend is a warning.\n4. Check the control terms: renewal rights, who pays for upkeep, and what happens if you want to leave.\n\nThe towers passed the second test because the buyer could add tenants. Many retail and hospital leasebacks did not: the building was worth no more to the landlord, and the operator was left with fixed rent it couldn't carry in a downturn."
+  },
+  {
+   "id": "x011",
+   "conversation_id": "c05",
+   "title": "Property management software",
+   "message": "Give me the landscape of property management software. Who are the incumbents and where are they weak?",
+   "reply": "The market divides by portfolio size.\n\nAt the top, Yardi, RealPage and Entrata serve large apartment owners and institutions. MRI is strong in commercial. In the middle, AppFolio has done very well with third-party managers of a few hundred to several thousand units. Below that, Buildium, which RealPage owns, along with Rent Manager and Propertyware, cover smaller firms. At the bottom, TurboTenant, Avail, RentRedi and spreadsheets serve individual landlords.\n\nThe strengths are accounting depth and switching pain. Once trust accounting, owner statements and bank links live in a system, nobody moves for a nicer interface.\n\nThe recurring weaknesses are:\n\n- closed or expensive integrations, particularly at the top end\n- maintenance coordination, which still ends up in phone calls and texts\n- dated interfaces and long implementations\n- poor support for mixed portfolios\n\nRealPage has also faced antitrust action over its rent-setting algorithm, which makes owners more careful about who holds their data.\n\nI would avoid a head-on replacement of the ledger. It's more promising to sit beside it and own a painful workflow."
+  },
+  {
+   "id": "x012",
+   "conversation_id": "c05",
+   "title": "Property management software",
+   "message": "How does AppFolio charge, and where does its revenue really come from?",
+   "reply": "AppFolio charges a monthly fee per unit, with a minimum that keeps very small landlords out, and higher tiers for extra features. But subscriptions are the smaller part.\n\nWell over two thirds of revenue comes from what it calls value-added services: electronic rent payments, tenant screening, and insurance. Those are usage based, so they grow as residents pay online even when the unit count is flat.\n\nThis is a pattern worth copying. The core product earns the right to sit in the money flow, and the money flow pays better than the software. It also explains why AppFolio can keep the headline price moderate.\n\nThe risks are that payment revenue carries a lower gross margin than subscriptions, that card and bank fees can be squeezed, and that regulators in several states are looking at the fees residents pay.\n\nFor a new product, I'd ask early which transaction you could eventually sit in the middle of. Vendor invoices for repairs are one that the incumbents have not fully captured."
+  },
+  {
+   "id": "x013",
+   "conversation_id": "c05",
+   "title": "Property management software",
+   "message": "If I built something for small landlords with 5 to 50 units, what would be the best wedge?",
+   "reply": "Maintenance triage is my pick.\n\nLandlords of that size usually have no staff. A tenant texts at 10 pm about a leak, and the owner has to work out whether it's urgent, find a plumber, chase a time and remember to record the bill. It happens often, it's unpleasant, and existing tools only log the ticket.\n\nA first version could take the message, ask the tenant three or four sensible questions, classify urgency, and draft a job request to a vendor the landlord already uses. The owner approves with one tap. Every completed job also gives you data on prices and response times.\n\nAlternatives I considered:\n\n- Rent collection: valuable, but free options already exist.\n- Listings and screening: crowded, and used only at turnover.\n- Bookkeeping: sticky, though slow to sell and hard to get right.\n\nThe weakness of the segment is willingness to pay. Someone with 12 units may balk at 50 dollars a month, so test price before writing much code. Ten landlords paying for a semi-manual service would tell you more than a survey of two hundred."
+  },
+  {
+   "id": "x014",
+   "conversation_id": "c05",
+   "title": "Property management software",
+   "message": "How painful would it be to import a customer's data out of Yardi or Buildium?",
+   "reply": "Painful for accounting, manageable for everything else.\n\nProperties, units, tenants, lease dates and vendor contacts come out as CSV reports from nearly every system. Expect inconsistent addresses, duplicate tenants and dates in several formats, but it is a few days of work to write a decent importer with a review screen.\n\nLedgers are harder. Open balances, deposits held in trust, and partial payments have to reconcile to the cent, and historic charge codes rarely map cleanly. Most vendors bring over opening balances at a cutover date and leave history in the old system as read-only.\n\nAPI access varies. Buildium has an open API on its higher plan. Yardi's interfaces are licensed per vendor and carry an annual fee, which is a real barrier for a young company.\n\nMy advice is to design the product so it is useful with only the easy data. If you begin beside the ledger, you can postpone the financial migration, perhaps indefinitely. Whatever you import, keep the original file and a row-level record of what changed."
+  },
+  {
+   "id": "x015",
+   "conversation_id": "c06",
+   "title": "Twelve-unit building",
+   "message": "How should cap rates relate to interest rates? I'm looking at small apartment buildings.",
+   "reply": "A cap rate is net operating income divided by price, so it's the unlevered yield you'd earn in year one with no growth. Interest rates pull on it, but not one for one.\n\nA sensible way to think of it is: cap rate is roughly the required return minus expected income growth. When Treasury yields rise, the required return rises, but if rents are expected to grow faster the cap rate may move less. That's why apartments traded at 4 percent caps when borrowing cost 3.5, and stayed near 5 to 5.5 even when debt cost over 6.\n\nWhen the cap rate is below your loan constant you have negative leverage: every borrowed dollar reduces your cash return. A buyer in that position is betting on rent growth or a refinancing.\n\nFor small buildings, comparable sales are noisy because sellers quote income without a management fee, vacancy or realistic repairs. Rebuild the income yourself before you compute any cap rate, then compare it with three to five recent local sales adjusted in the same manner."
+  },
+  {
+   "id": "x016",
+   "conversation_id": "c06",
+   "title": "Twelve-unit building",
+   "message": "The 12-unit asks $1.8M, rents total $198k a year, and I'd borrow 70 percent at 6.5 over 30 years. Does the debt coverage work?",
+   "reply": "Only just, and only if expenses are controlled.\n\nGross rent is 198,000. Take 5 percent vacancy and you have about 188,000. For an older small building, operating expenses including management, tax, insurance and repairs often run 40 to 45 percent. At 42 percent that is 79,000, leaving net operating income near 109,000.\n\nThe loan is 1,260,000. At 6.5 percent over 30 years, payments are about 7,960 a month, or 95,600 a year.\n\nCoverage is 109 divided by 95.6, about 1.14. Most lenders want at least 1.20 to 1.25 for this type of property, so they would probably cut the loan. At 1.25 the supportable payment is about 87,000 a year, which means borrowing close to 1.15 million.\n\nThe implied cap rate is also about 6.1 percent, below the loan constant of 7.6, so leverage hurts you here.\n\nBefore negotiating, get the seller's actual tax bill, the insurance quote in your name, and twelve months of bank deposits. A 100,000 price reduction helps less than discovering whether expenses are 38 or 48 percent."
+  },
+  {
+   "id": "x017",
+   "conversation_id": "c06",
+   "title": "Twelve-unit building",
+   "message": "What should I set aside for big repairs like the roof and boiler, and does it go above or below NOI?",
+   "reply": "For a building of that age I'd set aside 300 to 500 dollars per unit per year at the very least, and more if the roof or boiler is past two thirds of its expected life.\n\nA better method is a simple schedule. List each large component, its replacement cost and its remaining years. A 40,000 roof with eight years left is 5,000 a year. A 25,000 boiler with five years left is another 5,000. Add windows, parking and plumbing, and a 12-unit can easily need 15,000 a year.\n\nOn placement, convention varies. Brokers nearly always leave reserves out of net operating income, which flatters the cap rate. Lenders usually deduct them before computing coverage. I would deduct them, because roofs are not optional; just be consistent when you compare properties.\n\nIf an inspection shows something due within two years, don't treat it as a reserve at all. Take it off the price or ask for a credit at closing."
+  },
+  {
+   "id": "x018",
+   "conversation_id": "c07",
+   "title": "DCF questions",
+   "message": "My DCF has 80% of the value in the terminal value. Is the model broken?",
+   "reply": "Not broken, but it is telling you something. With a five-year forecast and a growing company, 70 to 85 percent in the terminal value is ordinary, simply because most of a business's life lies beyond year five.\n\nThe problem arises when the terminal assumptions are lazy. Check three things:\n\n- Perpetual growth should not exceed long-run nominal growth in the economy, so 2 to 3 percent is a normal range.\n- Reinvestment must match growth. If the company grows 3 percent forever at a 12 percent return on new capital, it has to reinvest a quarter of its profit. Many models let growth come free.\n- Margins in the final year should be sustainable, not a peak.\n\nThen cross-check. Compute the exit multiple your perpetuity formula implies and ask if a mature company in that industry really trades there.\n\nYou can also lengthen the explicit forecast to ten years. The value won't change much if you are consistent, but it forces you to describe how growth fades, which is where the actual thinking is."
+  },
+  {
+   "id": "x019",
+   "conversation_id": "c07",
+   "title": "DCF questions",
+   "message": "How do I pick a discount rate for a tiny private company with no beta?",
+   "reply": "Start from what a buyer of such a company really demands, not from a formula that needs data you don't have.\n\nThe build-up approach goes: risk-free rate, plus an equity premium of around 5 percent, plus a size premium, plus something for company-specific risk such as one dominant customer or an owner who does everything. For a small firm that generally lands between 18 and 30 percent. Transaction evidence agrees: small businesses commonly sell for two to four times owner earnings, which implies returns in that neighbourhood.\n\nIf you prefer CAPM, take the median unlevered beta of listed peers, relever it at a reasonable capital structure, and still add a premium for size and illiquidity.\n\nTwo mistakes are common. One is counting risk twice, by cutting the forecast and also raising the rate. The other is using a large-company 9 percent because it gives a satisfying answer.\n\nGiven how soft this is, show value at three rates. If the decision changes between 20 and 25 percent, you need better knowledge of the cash flows rather than a more precise rate."
+  },
+  {
+   "id": "x020",
+   "conversation_id": "c07",
+   "title": "DCF questions",
+   "message": "Can I run a DCF backwards from the share price instead?",
+   "reply": "Yes, and for listed companies I think it's often the better use of the tool. It's called a reverse DCF, or expectations investing.\n\nTake the current enterprise value as given. Fix the things you can defend, such as a discount rate of 8 or 9 percent, a final margin, and a fade period. Then solve for the revenue growth that makes the present value equal the price. In a spreadsheet, goal seek does it in a second.\n\nNow you have a claim you can argue with: for example, the price needs 19 percent growth for ten years with margins rising to 30 percent. Compare it with base rates. Very few companies of large size have compounded sales near 20 percent for a decade.\n\nThis avoids false precision about intrinsic value and turns the question into whether you know something that makes the implied path too low or too high.\n\nDo it as a grid, growth against margin, because many combinations justify the same price. If all the plausible cells sit below the current quote, you have your answer."
+  },
+  {
+   "id": "x021",
+   "conversation_id": "c08",
+   "title": "Valuing software companies",
+   "message": "What revenue multiple is fair for a SaaS company, and how much does the Rule of 40 explain?",
+   "reply": "There isn't one fair multiple, but there is a reasonable structure. Listed software companies have recently clustered around 5 to 7 times forward revenue, with the fastest growers in the teens and slow ones at 2 to 4.\n\nThe Rule of 40 adds revenue growth and free cash flow margin. Companies above 40 trade at noticeably higher multiples, though in most regressions it explains maybe a third to a half of the variation. Growth normally carries more weight than margin, about two to one, since it compounds.\n\nWhat the rule misses: retention, gross margin, how much of the cash flow is stock compensation, and market size.\n\nFor a private company, discount the public figure for size and illiquidity, often 20 to 40 percent, and make sure you apply it to recurring revenue only. Implementation fees and services deserve about one times.\n\nAs a sanity test, convert to an earnings multiple at maturity. Six times revenue at an eventual 25 percent margin is 24 times operating profit, before any growth. Decide if you'd be happy to pay that."
+  },
+  {
+   "id": "x022",
+   "conversation_id": "c08",
+   "title": "Valuing software companies",
+   "message": "What is net revenue retention and what's a good number?",
+   "reply": "Net revenue retention takes the customers you had twelve months ago and asks how much recurring revenue those same customers pay today, including upgrades, downgrades and cancellations. New customers are excluded. If a cohort paid 100 and now pays 108, it's 108 percent.\n\nBenchmarks depend on who you sell to. Enterprise products are good above 115 percent and exceptional above 125. Mid-market is healthy at 100 to 110. For small-business customers, 90 to 100 is respectable, because small firms close or leave regardless of product quality.\n\nAlways ask for gross retention next to it, which ignores upgrades and can't exceed 100. A company at 110 net and 80 gross is losing a fifth of its base each year and covering it with price increases on the remainder.\n\nDefinitions also vary. Some companies leave out customers below a certain size or those who have cancelled, which defeats the purpose. Request the cohort table and compute it yourself."
+  },
+  {
+   "id": "x023",
+   "conversation_id": "c08",
+   "title": "Valuing software companies",
+   "message": "Should I treat stock-based compensation as a real expense when valuing these?",
+   "reply": "Yes. Employees accept shares in place of cash, and the shareholders pay through dilution. If the company stopped granting stock, it would have to pay higher salaries.\n\nIn software it's not a rounding error. Stock compensation of 10 to 20 percent of revenue is common, so a firm reporting a 25 percent free cash flow margin may be earning 8 or 10 on an honest basis.\n\nThere are two consistent ways to handle it. You can subtract it from cash flow every year and use today's diluted share count. Or you can leave it out of the cash flow and project a growing share count, usually 2 to 4 percent a year. Don't do both, and don't do neither.\n\nWatch buybacks as well. Many companies spend most of their free cash flow repurchasing stock simply to hold the count flat. That cash was never available to you, and it's a reasonable estimate of what the grants really cost."
+  },
+  {
+   "id": "x024",
+   "conversation_id": "c09",
+   "title": "Uniform convergence",
+   "message": "I don't really get the difference between pointwise and uniform convergence. Can you explain it with an example?",
+   "reply": "The difference is the order of the quantifiers.\n\nPointwise: for each x and each ε there is an N that works, and N may depend on x. Uniform: for each ε there is one N that works for all x at once.\n\nThe standard example is f_n(x) = x^n on [0,1]. For any x below 1, x^n goes to 0, and at x = 1 it stays 1. So the pointwise limit is 0 except for a jump at 1. But convergence isn't uniform: however large n is, you can choose x close enough to 1 that x^n is still 1/2. The sup of |f_n − f| is always 1.\n\nPicture an ε-tube around the graph of the limit. Uniform convergence means that eventually the whole graph of f_n lies inside the tube. For x^n, a piece near 1 always sticks out.\n\nIt matters because uniform limits of continuous functions are continuous. Here the f_n are continuous and the limit is not, which already proves that convergence cannot be uniform.\n\nOn [0, a] with a < 1 the convergence is uniform, since the sup is a^n. Trouble lives only near the endpoint."
+  },
+  {
+   "id": "x025",
+   "conversation_id": "c09",
+   "title": "Uniform convergence",
+   "message": "When can I swap a limit and an integral? My notes mention dominated convergence.",
+   "reply": "If f_n → f uniformly on a bounded interval, you can swap, because the error is at most the interval's length times the sup difference. That's the elementary answer, but uniform convergence is often too much to ask.\n\nDominated convergence asks for less. If f_n → f pointwise almost everywhere, and there is an integrable g with |f_n| ≤ g for all n, then ∫f_n → ∫f.\n\nTo see why g is needed, take f_n = n on (0, 1/n) and 0 elsewhere. It goes to 0 at every point, yet each integral is 1. The mass escapes into a taller, thinner spike, and any function dominating all of them behaves like 1/x near zero, which isn't integrable. The other way for mass to escape is sliding off to infinity, as with the indicator of [n, n+1].\n\nThe practical routine: find the pointwise limit, then hunt for a single g that bounds everything. On a finite measure space a constant bound will do.\n\nIf the f_n are nonnegative and increasing, use monotone convergence instead; no dominating function is required."
+  },
+  {
+   "id": "x026",
+   "conversation_id": "c09",
+   "title": "Uniform convergence",
+   "message": "And derivatives? If f_n converges uniformly, does f_n' converge to f'?",
+   "reply": "No. Uniform closeness of functions says nothing about their slopes.\n\nTake f_n(x) = sin(n²x)/n. It converges uniformly to 0, since it's bounded by 1/n. But the derivative is n·cos(n²x), which blows up. The wiggles get smaller in height and much steeper.\n\nThe correct theorem puts the hypothesis on the derivatives. If each f_n is differentiable, the derivatives f_n' converge uniformly to some g, and f_n converges at one point at least, then f_n converges uniformly to a function f with f' = g.\n\nWhen the derivatives are continuous, the proof is short: write f_n(x) = f_n(a) + ∫ from a to x of f_n', pass to the limit under the integral, and apply the fundamental theorem of calculus.\n\nSo integration is a smoothing operation and behaves well under uniform limits, while differentiation is a roughening one and doesn't. That's also why you can differentiate a power series term by term inside its radius: the differentiated series still converges uniformly on smaller intervals."
+  },
+  {
+   "id": "x027",
+   "conversation_id": "c10",
+   "title": "Compactness",
+   "message": "What is compactness for, intuitively? The open cover definition feels arbitrary.",
+   "reply": "Compactness is the property that lets you treat an infinite set as if it were finite.\n\nOn a finite set, every function is bounded and has a maximum, and if you choose a positive number at each point there's a smallest one. All of that fails on infinite sets in general. The open cover definition is the exact statement needed to rescue it: if something is true locally around each point, then finitely many of those neighbourhoods suffice to cover everything, so you can take a max or min over a finite list.\n\nFor example, a continuous function is bounded near each point. Compactness gives finitely many neighbourhoods, and the largest of finitely many bounds works everywhere.\n\nIn R^n, Heine–Borel says that compact means closed and bounded. Each half blocks one way of failing. (0,1] isn't closed, and 1/x escapes through the missing endpoint. [0,∞) isn't bounded, and x escapes to infinity.\n\nIn metric spaces it's equivalent to every sequence having a convergent subsequence. Use sequences when you compute, and covers when you want to pass from local to global."
+  },
+  {
+   "id": "x028",
+   "conversation_id": "c10",
+   "title": "Compactness",
+   "message": "Does closed and bounded still mean compact in infinite dimensions?",
+   "reply": "No, and the closed unit ball is the counterexample.\n\nIn ℓ², take the standard basis vectors e_1, e_2, e_3 and so on. Each has norm 1, so they all sit in the closed unit ball, and the distance between any two is √2. No subsequence can be Cauchy, so none converges. The ball is closed and bounded but not compact.\n\nThere are too many independent directions to run away in. In fact, Riesz's theorem says the closed unit ball of a normed space is compact if and only if the space is finite dimensional.\n\nWhat replaces it? In a complete metric space, compact is equivalent to closed and totally bounded: for each ε, finitely many ε-balls cover the set. The unit ball in ℓ² fails total boundedness.\n\nFor function spaces, Arzelà–Ascoli supplies the missing condition. A closed bounded set in C[0,1] is compact exactly when it is also equicontinuous. The alternative is to weaken the topology, since the unit ball of a Hilbert space is weakly compact."
+  },
+  {
+   "id": "x029",
+   "conversation_id": "c10",
+   "title": "Compactness",
+   "message": "Why is a continuous function on [0,1] automatically uniformly continuous?",
+   "reply": "Because compactness lets you choose one δ from finitely many.\n\nFix ε. Continuity at each point x provides a δ_x such that points within δ_x of x have values within ε/2 of f(x). The intervals of radius δ_x/2 cover [0,1], so finitely many of them do. Let δ be half the smallest δ_x in that finite list. It's positive because the list is finite.\n\nNow take any y and z closer than δ. The point y lies in one of the chosen intervals, centred at some x, and z is then within δ_x of the same x. Both values are within ε/2 of f(x), so they're within ε of each other.\n\nOn (0,1) this breaks: 1/x is continuous, but the δ you need shrinks to zero as you approach 0, so no single one works. The function sin(1/x) shows that boundedness doesn't help.\n\nYou can also argue by contradiction with sequences: pick pairs that get closer together while their values stay ε apart, extract a convergent subsequence, and contradict continuity at its limit."
+  },
+  {
+   "id": "x030",
+   "conversation_id": "c11",
+   "title": "Probability notes",
+   "message": "How do martingales give the gambler's ruin probability?",
+   "reply": "Say you start with a dollars, win or lose 1 on each fair flip, and stop when you reach 0 or a target N. Let X_n be your fortune.\n\nFor a fair game, X_n is a martingale: the expected next value given the past is the current value. The optional stopping theorem says that, under suitable conditions, this holds at the random stopping time T as well, so E[X_T] = a.\n\nBut X_T takes only two values, N with probability p and 0 with probability 1 − p. So pN = a, and p = a/N. Starting at 20 and aiming for 100, you succeed one time in five.\n\nThe expected duration comes from another martingale, X_n² − n, and works out to a(N − a), here 1,600 flips.\n\nFor a biased coin with win probability p and q = 1 − p, use (q/p)^{X_n}, which gives the usual ratio formula.\n\nDon't skip the conditions. Without a bound on the fortune or the time, \"play until I'm one ahead\" would give E[X_T] = 1 from a start of 0. Here the fortune is bounded between 0 and N, so the theorem applies."
+  },
+  {
+   "id": "x031",
+   "conversation_id": "c11",
+   "title": "Probability notes",
+   "message": "State Borel–Cantelli and tell me why the second half needs independence.",
+   "reply": "First lemma: if the sum of P(A_n) is finite, then with probability 1 only finitely many of the A_n occur. No independence needed. The proof is one line: the probability that something happens beyond stage N is at most the tail of the sum, which goes to 0.\n\nSecond lemma: if the A_n are independent and the sum of P(A_n) diverges, then with probability 1 infinitely many occur.\n\nIndependence is needed because a divergent sum can come from the same event counted again and again. Let A be a single coin landing heads and set A_n = A for all n. The sum of 1/2 diverges, but infinitely many occur with probability only 1/2.\n\nIn the proof, independence lets you write the probability that none of A_N through A_M occurs as a product of (1 − P(A_n)), and 1 − x ≤ e^{−x} sends that product to 0. Pairwise independence is actually enough, with a variance argument.\n\nA typical use: to prove almost sure convergence, bound P(|X_n − X| > ε) by something summable and apply the first lemma."
+  },
+  {
+   "id": "x032",
+   "conversation_id": "c11",
+   "title": "Probability notes",
+   "message": "What's the difference between what the law of large numbers and the central limit theorem tell me?",
+   "reply": "The law of large numbers tells you where the average goes. The central limit theorem tells you how far away it typically is, and the shape of the error.\n\nFor independent, identically distributed variables with mean μ, the sample average tends to μ. That is the law of large numbers, and it needs only a finite mean.\n\nIf the variance σ² is also finite, then √n times (average − μ) has approximately a normal distribution with variance σ². So the error is around σ/√n. To halve it you need four times as much data.\n\nExample: flip a fair coin 10,000 times. The first says the share of heads will be near one half. The second says it'll be within about one percentage point of it 95 percent of the time.\n\nNote that the count of heads doesn't get close to 5,000. Its typical deviation grows like √n. Only the proportion settles, which is the point that the gambler's fallacy misses.\n\nWith heavy tails and infinite variance, the normal limit fails, and convergence of the average may be so slow that it's useless in practice. Financial returns deserve that caution."
+  },
+  {
+   "id": "x033",
+   "conversation_id": "c11",
+   "title": "Probability notes",
+   "message": "What does the Kelly criterion say about how much to put on one position?",
+   "reply": "Kelly gives the fraction of your bankroll that maximizes long-run compound growth. For a bet that pays b to 1 with win probability p, the fraction is p − (1 − p)/b. With even odds and a 55 percent chance, that's 10 percent.\n\nFor an investment with expected excess return μ and variance σ², the approximation is μ/σ². An edge of 5 percent with 25 percent volatility suggests 80 percent, which should make you uneasy.\n\nThat unease is justified. The formula assumes you know the probabilities. Overestimating your edge is much more costly than underestimating it: betting twice the Kelly amount brings the growth rate down to zero, and beyond that you shrink over time even with a real edge.\n\nMost practitioners therefore use half Kelly or less. Half gives about three quarters of the growth with half the volatility.\n\nIt also assumes one bet at a time. Correlated positions have to be sized jointly, or five \"separate\" technology stocks become one very large wager. I would use it as an upper limit and a check on overconfidence rather than a target."
+  },
+  {
+   "id": "x034",
+   "conversation_id": "c12",
+   "title": "Postgres in production",
+   "message": "Postgres is doing a sequential scan on my events table even though there's an index on created_at. Why?",
+   "reply": "Usually because the planner believes the scan is cheaper, and it may be right.\n\nAn index lookup jumps around the disk, so once a query matches more than something like 5 to 10 percent of rows, reading the whole table in order can be faster. If you filter on the last 90 days and the table only holds 120, the index won't help.\n\nOther causes, in the order I would check them:\n\n1. A function or cast on the column. `WHERE date(created_at) = '2026-03-01'` cannot use a plain index. Rewrite it as a range.\n2. Stale statistics. Run `ANALYZE events` and try again.\n3. `random_page_cost` left at 4 on SSD storage. Around 1.1 is more realistic.\n4. The table is tiny, in which case ignore it.\n\nRun `EXPLAIN (ANALYZE, BUFFERS)` and compare estimated rows with actual. If they differ by a factor of ten or more, the statistics are your problem.\n\nTo check that the index is usable at all, set `enable_seqscan = off` in a session and look at the timing. If you always filter by account first, an index on (account_id, created_at) will beat the single-column one."
+  },
+  {
+   "id": "x035",
+   "conversation_id": "c12",
+   "title": "Postgres in production",
+   "message": "We have many customer organizations in one database. How do I use row-level security to keep them apart?",
+   "reply": "Put an `org_id` on every tenant table, enable row-level security, and let the database enforce the filter instead of trusting each query.\n\n```sql\nALTER TABLE invoices ENABLE ROW LEVEL SECURITY;\nALTER TABLE invoices FORCE ROW LEVEL SECURITY;\nCREATE POLICY org_isolation ON invoices\n  USING (org_id = current_setting('app.org_id')::uuid);\n```\n\nAt the start of each transaction, run `SET LOCAL app.org_id = '...'` with a value taken from the verified session, never from the request body.\n\nThese are the mistakes I see most:\n\n- The application connects as the table owner or a superuser, which bypasses policies. Use a separate role.\n- `SET` instead of `SET LOCAL` with a connection pooler, so the setting leaks to the next request.\n- Views, which run with their owner's rights unless you create them with `security_invoker`.\n- No index starting with org_id, so every policy check is slow.\n\nThen write a test that logs in as organization A and tries to read, update and insert rows of organization B on every table. Generate it from the schema so that a new table without a policy fails the build."
+  },
+  {
+   "id": "x036",
+   "conversation_id": "c12",
+   "title": "Postgres in production",
+   "message": "How do I add a NOT NULL column to a 200 million row table without downtime?",
+   "reply": "Split it into steps so that no single step holds a heavy lock for long.\n\n1. Add the column as nullable. That's a metadata change and is instant. On version 11 or later, a constant default is also instant.\n2. Deploy code that writes the new column on every insert and update.\n3. Backfill old rows in batches of maybe 5,000 to 10,000, committing each and pausing if replicas fall behind.\n4. Add `CHECK (col IS NOT NULL) NOT VALID`, which takes only a brief lock, then `VALIDATE CONSTRAINT`, which scans without blocking writes.\n5. Run `SET NOT NULL`. Version 12 and later use the validated check and skip the scan. Drop the check afterwards.\n\nAlways set `lock_timeout` to a few seconds before any ALTER. Otherwise your statement queues behind one long report, and every other query queues behind you. That's how most \"instant\" migrations cause outages.\n\nCreate indexes with CONCURRENTLY and outside a transaction.\n\nKeep each release compatible with the schema before and after it, so that you can roll back code without touching data. Remove old columns only one release later."
+  },
+  {
+   "id": "x037",
+   "conversation_id": "c13",
+   "title": "Webhooks and background work",
+   "message": "Our payment provider sometimes sends the same webhook twice. How do I make handling idempotent?",
+   "reply": "Assume every delivery can be repeated, late, or out of order, and make the second one harmless.\n\nThe basic pattern: the provider gives each event a unique id. In one database transaction, insert that id into a `processed_events` table with a unique constraint, then apply the effect. If the insert conflicts, return 200 and stop. As both writes share a transaction, you can't record the event without doing the work, or the reverse.\n\nDo as little as possible in the request itself. Verify the signature, store the raw payload, answer quickly, and process from a queue. Slow handlers cause timeouts, and timeouts cause more duplicates.\n\nFor ordering, don't trust arrival order. Either compare a version or timestamp on the object, or treat the event as a hint and fetch the current state from the provider's API.\n\nFor calls you make outward, send an idempotency key generated before the first attempt and reused on each retry, so a network failure after success doesn't charge someone twice.\n\nFinally, run a daily reconciliation against the provider's list. Events do get lost entirely, and no duplicate handling will catch that."
+  },
+  {
+   "id": "x038",
+   "conversation_id": "c13",
+   "title": "Webhooks and background work",
+   "message": "Do I need Redis for a job queue or can Postgres do it?",
+   "reply": "Postgres is fine for most products, and I'd begin there.\n\n`SELECT ... FOR UPDATE SKIP LOCKED` lets many workers take different jobs without blocking each other. Libraries such as pg-boss, Graphile Worker and River wrap it well. Hundreds of jobs per second on modest hardware is realistic.\n\nThe large advantage is transactional enqueueing. You can save an order and its confirmation job in one commit, so you never have a job for an order that was rolled back, or an order with no job. With Redis you need an outbox table to get the same guarantee.\n\nChoose Redis when you need thousands of jobs per second, very low latency, or heavy rate limiting and fan-out. Remember that its default persistence can lose the last second of writes in a crash.\n\nWhichever you choose, decide on these early: maximum attempts with exponential backoff, a dead-letter state someone actually looks at, a visibility timeout longer than your slowest job, and handlers that are safe to run twice.\n\nIn Postgres, also delete or archive finished jobs, since a bloated queue table will slow down polling."
+  },
+  {
+   "id": "x039",
+   "conversation_id": "c14",
+   "title": "Frontend bugs",
+   "message": "My React search field sometimes shows results for a previous query. What's going on?",
+   "reply": "It's a race between requests. You type \"por\", then \"port\", and two fetches go out. If the first response arrives last, it overwrites the newer one.\n\nFix it by cancelling or ignoring stale requests in the effect's cleanup:\n\n```ts\nuseEffect(() => {\n  const ctrl = new AbortController();\n  fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: ctrl.signal })\n    .then(r => r.json())\n    .then(setResults)\n    .catch(e => { if (e.name !== \"AbortError\") setError(e); });\n  return () => ctrl.abort();\n}, [q]);\n```\n\nReact runs the cleanup before the next effect, so only the latest query can set state.\n\nDebouncing the input by 200 milliseconds or so is good for the server, but it isn't a fix. It makes the race rarer and therefore harder to notice.\n\nIf you do a lot of this, a library such as TanStack Query handles it by keying the cache on the query, so an old response is stored under its own key and never displayed for the new one."
+  },
+  {
+   "id": "x040",
+   "conversation_id": "c14",
+   "title": "Frontend bugs",
+   "message": "Half our Playwright runs fail randomly in CI but pass on my laptop. Where do I start?",
+   "reply": "Start by finding out which kind of flakiness you have. Turn on traces for the first retry and look at five failures before changing any code.\n\nThe usual suspects:\n\n- Fixed sleeps. Replace them with assertions that wait, such as `await expect(locator).toBeVisible()`.\n- Shared state. Tests running in parallel use the same account or record. Create fresh data for each test.\n- CI machines are slower. An animation or a hydration delay that's invisible on your laptop makes a click land before the handler exists.\n- Real third-party calls. Stub them.\n- Time zones and dates, particularly around midnight UTC.\n\nTo reproduce locally, limit to two workers, throttle the CPU, and run the suspicious test fifty times with `--repeat-each=50`.\n\nI would not simply raise the retry count. Retries hide real race conditions, some of which your users also hit. A compromise is to allow one retry, report every test that needed it, and quarantine any that appears twice in a week with a named owner."
+  },
+  {
+   "id": "x041",
+   "conversation_id": "c15",
+   "title": "Job hunt",
+   "message": "How do I present three years as a founder on a resume when applying for product roles? The company didn't take off.",
+   "reply": "Treat it as a job with results, not as a story about a failed company.\n\nUse a title that a recruiter can match. \"Founder and Product Lead\" is honest and readable; \"Founder and CEO\" of a three-person company can read as inflated or as a flight risk. Give one line explaining what the company did, then four or five bullets with evidence:\n\n- what you shipped and for whom\n- a number for adoption, retention or revenue, even if it's small\n- a decision you made with incomplete data and what happened\n- something you stopped doing, and why\n\nState the ending plainly: \"wound down in 2025 after failing to reach repeatable sales.\" Interviewers trust that much more than vagueness.\n\nExpect two worries: that you can't take direction, and that you'll leave to start again. Answer them before you're asked. Say what you want to learn inside a bigger organization, and give an example of working under someone else's constraints.\n\nTailor the top third for each application. For a growth role lead with experiments; for a platform role lead with technical depth."
+  },
+  {
+   "id": "x042",
+   "conversation_id": "c15",
+   "title": "Job hunt",
+   "message": "An investment firm gave me a take-home case: write up one public company in a week. How do I stand out?",
+   "reply": "Choose a company you can understand in a week and where you hold a view that differs from consensus. A clear three-page memo on a dull distributor beats twelve pages on Nvidia.\n\nA structure that works:\n\n1. Recommendation and expected return in the first two sentences.\n2. How the business makes money, in plain words, with unit economics.\n3. The two or three variables that decide the outcome.\n4. What the market currently believes and why you disagree.\n5. Valuation, with a downside case that would actually hurt.\n6. What would make you change your mind.\n\nSpend at least a third of your time on primary sources: the last three 10-Ks, two years of earnings calls, and a competitor's filings. If you can, talk to a customer or two. Original evidence is what they'll remember.\n\nKeep the model small enough to defend line by line. They will ask what happens if margins fall three points.\n\nReviewers mostly look for judgment and honesty about uncertainty. Say what you don't know. Then rehearse a two-minute spoken version, since the follow-up conversation usually decides it."
+  },
+  {
+   "id": "x043",
+   "conversation_id": "c15",
+   "title": "Job hunt",
+   "message": "I got an offer: $165k and 0.4% options at a Series A startup. My last salary was $190k. How do I negotiate?",
+   "reply": "First value the options soberly. If the last round was 40 million post-money, 0.4 percent is nominally 160,000 over four years, or 40,000 a year. But you hold common stock, you will be diluted perhaps 40 percent before an exit, and most Series A companies return little. Counting it at a quarter of face value is generous.\n\nSo you are really taking a pay cut of about 25,000 in exchange for a lottery ticket. That may be fine, but it's the basis for asking.\n\nDecide which side you want moved. I'd ask for one main thing: either 180,000 with the same equity, or the same salary with 0.7 percent. Offering both lets them choose, and it signals you're serious.\n\nAsk these before answering: number of fully diluted shares, latest preferred price, strike price, exercise window after leaving, and whether early exercise is allowed. A ten-year exercise window can be worth more than an additional tenth of a percent.\n\nBe warm and specific: \"I want to do this. At 180 I can sign this week.\" Don't invent a competing offer."
+  },
+  {
+   "id": "x044",
+   "conversation_id": "c16",
+   "title": "Reaching out to investors in funds",
+   "message": "Help me write a cold email to a portfolio manager at a small fund. I'd like to work there or at least learn from them.",
+   "reply": "Short, specific, and with something useful in it. A portfolio manager deletes requests for \"a quick chat to pick your brain.\"\n\nHere's a draft:\n\n> Subject: A note on pricing power in regional waste haulers\n>\n> Your 2025 letter said you look for local monopolies that don't look like one. I spent the past month on small waste haulers and wrote two pages on one with only three landfills in its area (attached).\n>\n> I ran a software company for three years and am moving into investing. If the note is useful, I'd value fifteen minutes to hear where the reasoning is weak. If not, no reply needed.\n\nWhy it works: the first line proves you read their writing, the attachment demonstrates the work instead of claiming it, and the request is small and easy to refuse.\n\nKeep it under 120 words. Send it to one person, not a general inbox. Don't attach a resume at first; put a link in your signature.\n\nExpect maybe one reply in ten. Thirty careful emails over two months is a realistic campaign, and much better than three hundred identical ones."
+  },
+  {
+   "id": "x045",
+   "conversation_id": "c16",
+   "title": "Reaching out to investors in funds",
+   "message": "How long should I wait before following up, and what do I say?",
+   "reply": "Wait seven to ten days, then follow up once in the same thread. If that gets nothing, try again a month or two later with something new, and then leave it.\n\nThe follow-up should be shorter than the first message and contain a fresh reason to answer:\n\n> Quick addition to my note below: the company reported on Tuesday, and landfill pricing rose 6 percent, a bit above what I assumed. Happy to send the updated page if it's of interest.\n\nAvoid \"just bumping this\" and \"did you see my email?\" They add guilt and no information.\n\nTuesday to Thursday mornings are sensible. Steer clear of the first weeks after quarter end, when managers are writing letters and listening to earnings calls.\n\nSilence rarely means dislike. It generally means the message arrived on a bad day. Keep a simple sheet with name, date sent, topic and next step so that you neither forget people nor pester them.\n\nIf they do reply with a no, thank them and ask if there's one person they'd suggest. That question produces more meetings than any second follow-up."
+  },
+  {
+   "id": "x046",
+   "conversation_id": "c17",
+   "title": "Raising a seed round",
+   "message": "Explain the valuation cap and the discount on a SAFE. Which one applies?",
+   "reply": "Whichever gives the investor the better price. They don't stack, unless the document is unusual.\n\nA SAFE is money now for shares later, with the price set at the next priced round. The cap is the highest valuation at which it converts. The discount is a percentage off the new round's price.\n\nExample: someone invests 100,000 with a 5 million cap and a 20 percent discount. The Series A is priced at 10 million. With the discount they convert at an effective 8 million. With the cap they convert at 5 million, which is better, so the cap applies. If the round were at 6 million, the discount gives 4.8 million and that would win.\n\nWith the standard post-money SAFE, the arithmetic for the founder is simple: 100,000 at a 5 million post-money cap is 2 percent, fixed before the new round's dilution. Stack several and you can add them up directly.\n\nThat's also the danger. All of that dilution falls on the founders and existing holders, not on other SAFE investors. Founders who raise a little at a time are often surprised at how much they've sold. Keep a running total from the first cheque."
+  },
+  {
+   "id": "x047",
+   "conversation_id": "c17",
+   "title": "Raising a seed round",
+   "message": "If I raise $2M at $10M post plus a 10% option pool, how much will I still own?",
+   "reply": "It depends on whether the pool comes before or after the money. Investors nearly always ask for it before, so the founders bear it.\n\nSuppose two founders hold 100 percent today. After the round:\n\n- new investors: 2 / 10 = 20 percent\n- option pool: 10 percent of the post-money total\n- founders: 70 percent, or 35 each if you're equal\n\nThe effective price is lower than the headline. The stated pre-money is 8 million, but 1 million of that is unissued options, so your existing shares are being valued at 7 million. This is the \"option pool shuffle.\"\n\nNegotiate with a hiring plan. List the people you will hire in the next 18 months and the equity for each. If it totals 6 percent, argue for a 6 percent pool. Any unused pool at the next round simply reduces the top-up required then.\n\nLooking ahead, another 20 percent round and a small pool refresh would take the two of you to roughly 53 percent together. Model two rounds, not one, and include any SAFEs that convert, as they'll come out of the 70 too."
+  },
+  {
+   "id": "x048",
+   "conversation_id": "c18",
+   "title": "Co-founder agreement",
+   "message": "How should my cofounder and I split equity, and what vesting terms are normal?",
+   "reply": "Close to equal is the usual answer for two people starting together full time. Unequal splits make sense when the contributions really differ: one has worked on it for a year, one is putting in the cash, or one is staying part time. Base it on the next five years more than the past six months, since nearly all of the work is ahead.\n\nVesting matters more than the split. Normal terms are four years, a one-year cliff, and monthly after that. If someone leaves in month eight they take nothing; in month twenty-four they keep half. Without it, a person who quits early can hold a third of the company forever, and no investor will accept that.\n\nOther things to write down now, while you still like each other:\n\n- who decides when you disagree, and on which topics\n- that all intellectual property is assigned to the company\n- what happens to unvested shares on departure, and on an acquisition (double trigger is typical)\n- how much outside work is acceptable\n\nIf you're in the US, file the 83(b) election within 30 days of receiving restricted stock. Missing it can be very expensive and can't be repaired.\n\nHave a lawyer paper it. It's a small, standard piece of work."
+  },
+  {
+   "id": "x049",
+   "conversation_id": "c19",
+   "title": "Bread",
+   "message": "My sourdough comes out dense with a gummy crumb. What am I doing wrong?",
+   "reply": "Most likely it's underfermented. A dense, gummy crumb with a few large tunnels is the classic sign.\n\nCheck the starter first. It should double within four to six hours of feeding and smell pleasantly sour. If it doesn't, feed it twice a day at room temperature for several days before baking again.\n\nThen judge bulk fermentation by the dough and not the clock. You want a rise of around 50 to 75 percent, a domed edge, bubbles on the side of the bowl, and a jiggle when you shake it. In a kitchen at 20°C that may take eight to ten hours, while many recipes assume 26°C and say four.\n\nNext, the bake. Use a preheated Dutch oven at 245°C, covered for 20 minutes and uncovered for another 20 to 25, until the center reads about 97°C. Then leave the loaf for at least two hours, because the crumb is still setting. Cutting it hot makes even a good loaf seem gummy.\n\nLower the water to 70 percent until this is reliable. Change one thing per loaf, or you won't know what helped."
+  },
+  {
+   "id": "x050",
+   "conversation_id": "c19",
+   "title": "Bread",
+   "message": "Can I use the extra starter for pizza dough?",
+   "reply": "Yes, and it's one of the best uses for it.\n\nFor four pizzas: 500 g bread flour, 310 g water, 100 g starter discard, 11 g salt, and 2 g instant yeast. The discard supplies flavour more than lift, which is why there's some yeast. If the starter is recently fed and active, use 150 g and skip the yeast, but allow several more hours.\n\nMix, rest for 30 minutes, then fold a few times until smooth. Leave it for an hour at room temperature, divide it into four balls, and refrigerate in oiled containers for one to three days. Day two is usually the best.\n\nTake the balls out two hours before baking so they relax. If the dough springs back while you stretch it, wait ten minutes and try again.\n\nBake as hot as the oven goes, on a steel or stone preheated for 45 minutes, for six to eight minutes. Go light on sauce and cheese, since a home oven can't evaporate much water."
+  },
+  {
+   "id": "x051",
+   "conversation_id": "c20",
+   "title": "Sunday dinner",
+   "message": "I braised a chuck roast for two hours and it was chewy. Should I have cooked it less?",
+   "reply": "More, not less. Chuck is full of collagen, and it's chewy until that melts into gelatin. Two hours typically brings you to the worst point: the muscle fibres have tightened and the connective tissue hasn't given way yet.\n\nFor a piece of 1.5 kilos, plan on three to three and a half hours at 150°C with the lid on. It's ready when a fork turns in it with no resistance, around 93 to 96°C inside. If it resists, give it another 30 minutes.\n\nWhat helps:\n\n- Brown it well in a dry, hot pan first, for flavour.\n- Liquid should come a third to halfway up, not cover the meat.\n- Keep it at a bare simmer. A hard boil makes it stringy and dry.\n- Let it cool in the liquid. It's better the next day, and the fat lifts off easily.\n\nLean cuts such as round or sirloin never become tender this way, because they have little collagen. If the label just said \"roasting joint,\" that may have been the trouble.\n\nYou can save the chewy one, by the way: return it to the pot for an hour."
+  },
+  {
+   "id": "x052",
+   "conversation_id": "c21",
+   "title": "Bike maintenance",
+   "message": "My bike chain skips when I pedal hard uphill. New chain, old cassette. Is that the problem?",
+   "reply": "Very likely. A worn chain stretches and wears the cassette teeth to match. Put a new chain on those teeth and it rides up and slips under load, usually in the two or three sprockets you use most.\n\nTo confirm, note which gears skip. If it's only your favourite ones, and rarely used sprockets are fine, the cassette is worn. If it skips in all of them, look for a stiff link, or a chain that was joined badly. If it hesitates or jumps between gears, that's cable tension or a bent hanger, and adjusting the barrel will help.\n\nA replacement cassette for an 8 to 11 speed bike costs around 30 to 70 dollars. You need a lockring tool and a chain whip, and it's about fifteen minutes of work. Match the number of speeds and the freehub type.\n\nIn future, measure the chain with a gauge every few hundred miles and replace it at 0.5 percent wear on 11 speed or higher, 0.75 on older drivetrains. You'll get two or three chains out of each cassette.\n\nDon't stand on the pedals until it's fixed. A slip under full weight can throw you onto the bars."
+  },
+  {
+   "id": "x053",
+   "conversation_id": "c21",
+   "title": "Bike maintenance",
+   "message": "What tire width should I get for commuting on rough city streets?",
+   "reply": "As wide as the frame and mudguards allow, which on most commuters means 35 to 42 millimetres.\n\nA wider tire can be run at a lower pressure, so it soaks up potholes and cracks, grips better in the wet, and protects the rim. The old belief that narrow is faster turned out to be wrong on real surfaces: bouncing over rough tarmac wastes more energy than the slightly bigger contact patch.\n\nFor a rider of 75 kilos, start with about 50 psi at 38 millimetres, slightly more in the rear, and drop it until the ride feels smooth without squirming in corners.\n\nCheck clearance before buying. You need at least 4 millimetres on each side and above, more with mudguards. Look also at the rim's inner width; a 19 millimetre rim suits 32 to 45.\n\nFor glass and staples, choose a puncture belt. Schwalbe Marathon and Continental Contact Urban are the dependable picks. The first is heavier and very tough, the second is livelier. Avoid knobbly tread, which only adds noise on pavement."
+  },
+  {
+   "id": "x054",
+   "conversation_id": "c22",
+   "title": "Japan in the spring",
+   "message": "Plan 10 days in Japan for a first visit. I like food, walking and architecture, and don't want to rush.",
+   "reply": "Use three bases, so you unpack only three times.\n\nDays 1 to 4, Tokyo. Stay near Ueno or Kiyosumi-Shirakawa, not Shinjuku. Walk Yanaka one morning, Omotesando for the buildings by Ando, SANAA and Herzog & de Meuron, and spend one day in Kamakura.\n\nDays 5 to 8, Kyoto. Visit Fushimi Inari and the Higashiyama lanes before 8 am, then rest during the busiest hours. Reserve Katsura Imperial Villa ahead; for architecture it's the highlight of the trip. Use one day for Nara or for Uji.\n\nDays 9 and 10, Kanazawa or Osaka. Kanazawa has the 21st Century Museum, a well-kept samurai quarter and superb fish. Osaka is better if food is what you care about most, and it's easier for flying home from Kansai.\n\nLeave two afternoons empty. The department store food halls and small neighbourhood counters will fill them.\n\nLate March to early April is lovely and packed, so book rooms four months ahead. Mid-May is quieter and still mild. Avoid Golden Week, from April 29 to about May 5."
+  },
+  {
+   "id": "x055",
+   "conversation_id": "c22",
+   "title": "Japan in the spring",
+   "message": "Is the Japan Rail Pass worth it for that route?",
+   "reply": "Probably not. The price went up by around 70 percent in October 2023, and a 7-day ordinary pass now costs 50,000 yen.\n\nCompare that with single tickets. Tokyo to Kyoto by shinkansen is about 14,000 yen. Kyoto to Kanazawa is roughly 7,000, including the change at Tsuruga. Kanazawa back to Tokyo is about 14,000. Adding Nara and Kamakura at a couple of thousand together, you reach some 37,000 yen, well below the pass.\n\nIt would only pay if you added something like a return trip to Hiroshima within the same seven days.\n\nWhat I'd do instead:\n\n- Buy shinkansen seats in the SmartEX app, which gives small discounts for booking early.\n- Load a Suica or Pasmo card on your phone for metros, buses and convenience stores.\n- Look at regional passes, such as the Hokuriku Arch, if you go through Kanazawa. They can be good value.\n\nIf you want to see Mount Fuji on the way to Kyoto, book seat E in an ordinary car, on the right-hand side."
+  },
+  {
+   "id": "x056",
+   "conversation_id": "c23",
+   "title": "Portugal long weekend",
+   "message": "Four days in Lisbon in October. Should I squeeze in Porto too?",
+   "reply": "I'd stay in Lisbon. Porto is about three hours each way by train, so with four days you'd lose most of one to stations and hotel changes.\n\nA comfortable plan:\n\nDay 1: Alfama and Graça on foot, with the viewpoint at Senhora do Monte near sunset. Day 2: Belém in the morning, the monastery first since the queue builds quickly, then MAAT and dinner in Campo de Ourique. Day 3: Sintra. Take an early train, go to Pena before ten, then walk down to Regaleira. Day 4: the Gulbenkian museum, and a slow lunch in Cacilhas across the river.\n\nOctober is usually mild, 16 to 23°C, with some chance of rain. Bring shoes with grip, because the limestone pavements are slippery when wet.\n\nFor staying, Príncipe Real and Estrela are quiet and central. Avoid the streets of Bairro Alto if you sleep lightly.\n\nIf Porto matters to you, fly into one and out of the other, and add at least a fifth day. The train between them is pleasant and cheap if booked ahead."
+  },
+  {
+   "id": "x057",
+   "conversation_id": "c24",
+   "title": "Power for AI",
+   "message": "Where are the big AI companies going to get the electricity for all these new data centers?",
+   "reply": "From a mixture, and the binding constraint is time more than fuel.\n\nThe preferred route has been a grid connection plus long power purchase agreements with wind and solar farms. Those contracts fund new generation but don't guarantee supply at the hour you need it. Since interconnection queues in much of the US run to several years, companies are looking elsewhere.\n\n- Nuclear: Microsoft signed a 20-year deal behind the restart of a Three Mile Island unit, Amazon contracted with Talen's Susquehanna plant, and Google has an agreement with Kairos for small reactors, which won't matter before the 2030s.\n- Gas turbines on site: fast, although manufacturers are sold out for years ahead.\n- Batteries and flexible operation, which let a utility say yes sooner.\n- Moving to where power is available, such as Texas, Ohio or the Gulf.\n\nFor an investor, the scarce items are turbines, transformers, high-voltage equipment and sites with approved connections. Merchant generators with existing nuclear plants had the first windfall.\n\nThe main uncertainty is how much of the announced demand is real. The same project is often filed with several utilities at once."
+  },
+  {
+   "id": "x058",
+   "conversation_id": "c24",
+   "title": "Power for AI",
+   "message": "How does a regulated utility make money when it builds things for them?",
+   "reply": "A regulated utility earns an allowed return on its rate base, which is the depreciated value of its approved investments. Fuel and operating costs are passed through roughly at cost, so profit comes from building.\n\nSay the rate base is 10 billion, half funded with equity, and the regulator allows 9.7 percent on equity. The permitted profit is 485 million a year. If the utility adds 2 billion of lines and substations, profit grows about 97 million, provided the regulator agrees the spending was prudent.\n\nThat's why utilities welcome large loads: they justify a decade of investment growth. It's also why they have a bias toward capital spending over cheaper alternatives.\n\nThe controversy is who pays if a data center leaves early. Ordinary customers would be left covering the lines. Several states now require large users to sign for ten years or more, with minimum charges and collateral.\n\nWhen you look at one, check rate base growth, the gap between allowed and earned returns, how friendly the commission is, and how much new stock has to be issued. Growth funded by dilution may do little for each share."
+  },
+  {
+   "id": "x059",
+   "conversation_id": "c25",
+   "title": "Airline fleets",
+   "message": "Do airlines do better owning their planes or leasing them?",
+   "reply": "Neither wins outright; it depends on the balance sheet and how much flexibility is worth.\n\nAround half of the world's commercial fleet is leased. Owning is cheaper over 20 to 25 years for an airline that borrows at low rates, since there's no lessor margin and it keeps the residual value. Delta goes further and buys used aircraft cheaply, accepting higher maintenance in exchange for low capital cost.\n\nLeasing gives speed and an exit. A young carrier can get aircraft without waiting years for an Airbus slot, and hand them back if a route fails. Many also use sale-leasebacks: order in bulk at a deep discount, sell on delivery to a lessor at a higher price, and book the gain. Wizz and IndiGo grew like that. It flatters profit today and loads rent into later years.\n\nWhen comparing carriers, add lease liabilities to debt, and use EBITDAR or operating margin after full aircraft cost. Otherwise the lessee looks lightly indebted and the owner looks capital hungry, while they fly the same planes.\n\nIn a downturn, owned and paid-off aircraft are the best position by far, because you can park them for nothing."
+  },
+  {
+   "id": "x060",
+   "conversation_id": "c26",
+   "title": "Self-study plan",
+   "message": "I want to work through a real analysis textbook on my own, about 8 hours a week. How should I structure it?",
+   "reply": "Eight hours is enough for one good book in six to seven months, provided most of the time goes to problems.\n\nI'd choose Abbott's Understanding Analysis as the main text, with Rudin beside it for harder exercises. Abbott explains why each definition exists, which matters when nobody is there to ask.\n\nA weekly rhythm:\n\n- Two sessions of 90 minutes: read one section, closing the book and rewriting each proof from memory.\n- Two sessions of two hours: six to eight exercises, with at least 30 minutes on one before looking at a hint.\n- One hour at the weekend: redo a problem you failed two weeks earlier.\n\nKeep a notebook of counterexamples. In analysis, knowing why a hypothesis can't be dropped is most of the understanding.\n\nGo in order: sequences and series, topology of the line, continuity, differentiation, sequences of functions, then the integral.\n\nThe missing piece in self-study is feedback. Post one full proof a week on a forum, or find a partner to swap with. If you can't explain a theorem aloud in two minutes without notes, go back before you go on."
+  }
+ ],
+ "queries": [
+  {
+   "id": "q01",
+   "kind": "owner_words",
+   "question": "Why would Postgres choose a sequential scan over my created_at index?",
+   "expected": [
+    "x034"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q02",
+   "kind": "owner_words",
+   "question": "Remind me why the second Borel–Cantelli lemma needs independence.",
+   "expected": [
+    "x031"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q03",
+   "kind": "owner_words",
+   "question": "Chain skips on the old cassette when I pedal hard. What did we conclude?",
+   "expected": [
+    "x052"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q04",
+   "kind": "owner_words",
+   "question": "SAFE with both a valuation cap and a discount: which one applies at conversion?",
+   "expected": [
+    "x046"
+   ],
+   "acceptable": [
+    "x047"
+   ]
+  },
+  {
+   "id": "q05",
+   "kind": "owner_words",
+   "question": "Is the closed unit ball compact in infinite dimensions, or was ℓ² the counterexample?",
+   "expected": [
+    "x028"
+   ],
+   "acceptable": [
+    "x027"
+   ]
+  },
+  {
+   "id": "q06",
+   "kind": "owner_words",
+   "question": "How did we test whether a sale-leaseback is a good deal for the seller?",
+   "expected": [
+    "x010"
+   ],
+   "acceptable": [
+    "x009",
+    "x059"
+   ]
+  },
+  {
+   "id": "q07",
+   "kind": "owner_words",
+   "question": "What was a good net revenue retention number for small-business customers?",
+   "expected": [
+    "x022"
+   ],
+   "acceptable": [
+    "x021"
+   ]
+  },
+  {
+   "id": "q08",
+   "kind": "owner_words",
+   "question": "Was the Japan Rail Pass worth it for Tokyo, Kyoto and Kanazawa?",
+   "expected": [
+    "x055"
+   ],
+   "acceptable": [
+    "x054"
+   ]
+  },
+  {
+   "id": "q09",
+   "kind": "owner_words",
+   "question": "What operating ratio is good for a railroad like Union Pacific?",
+   "expected": [
+    "x008"
+   ],
+   "acceptable": [
+    "x007"
+   ]
+  },
+  {
+   "id": "q10",
+   "kind": "owner_words",
+   "question": "Sourdough again: dense loaf, gummy crumb. What was the bulk fermentation advice?",
+   "expected": [
+    "x049"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q11",
+   "kind": "paraphrase",
+   "question": "Are the big tech firms flattering their profits by pretending their machines last longer than they really will?",
+   "expected": [
+    "x003"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q12",
+   "kind": "paraphrase",
+   "question": "What's a safe way to guarantee that one client can never see another client's records in our app?",
+   "expected": [
+    "x035"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q13",
+   "kind": "paraphrase",
+   "question": "Can we alter the structure of a huge live database while the site stays up?",
+   "expected": [
+    "x036"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q14",
+   "kind": "paraphrase",
+   "question": "They want me to join, but the package is light on cash and heavy on shares. How hard can I push back?",
+   "expected": [
+    "x043"
+   ],
+   "acceptable": [
+    "x047"
+   ]
+  },
+  {
+   "id": "q15",
+   "kind": "paraphrase",
+   "question": "My business partner and I never settled who gets what if one of us walks away. What's customary?",
+   "expected": [
+    "x048"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q16",
+   "kind": "paraphrase",
+   "question": "How can I tell what the stock market is already assuming about a firm's future at today's quote?",
+   "expected": [
+    "x020"
+   ],
+   "acceptable": [
+    "x018"
+   ]
+  },
+  {
+   "id": "q17",
+   "kind": "paraphrase",
+   "question": "If I keep betting a pound on heads or tails until I'm broke or hit my goal, what are my chances?",
+   "expected": [
+    "x030"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q18",
+   "kind": "paraphrase",
+   "question": "The beef was still tough after ages in the oven. Did I overdo it?",
+   "expected": [
+    "x051"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q19",
+   "kind": "paraphrase",
+   "question": "When someone types quickly, our lookup box ends up displaying outdated matches. Why?",
+   "expected": [
+    "x039"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q20",
+   "kind": "paraphrase",
+   "question": "What's one narrow product that could win over people who rent out a handful of flats?",
+   "expected": [
+    "x013"
+   ],
+   "acceptable": [
+    "x011",
+    "x012",
+    "x014"
+   ]
+  },
+  {
+   "id": "q21",
+   "kind": "paraphrase",
+   "question": "Would a bank be comfortable lending on that dozen-flat block, given what it brings in?",
+   "expected": [
+    "x016"
+   ],
+   "acceptable": [
+    "x015",
+    "x017"
+   ]
+  },
+  {
+   "id": "q22",
+   "kind": "paraphrase",
+   "question": "No answer from that investor I wrote to. When should I nudge them, and with what?",
+   "expected": [
+    "x045"
+   ],
+   "acceptable": [
+    "x044"
+   ]
+  },
+  {
+   "id": "q23",
+   "kind": "paraphrase",
+   "question": "How are the tech giants securing enough power to run all their AI sites?",
+   "expected": [
+    "x057"
+   ],
+   "acceptable": [
+    "x058"
+   ]
+  },
+  {
+   "id": "q24",
+   "kind": "paraphrase",
+   "question": "Give me a routine for teaching myself proof-based calculus in the evenings without a class.",
+   "expected": [
+    "x060"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q25",
+   "kind": "paraphrase",
+   "question": "Under what conditions am I allowed to take lim inside ∫?",
+   "expected": [
+    "x025"
+   ],
+   "acceptable": [
+    "x024",
+    "x026"
+   ]
+  },
+  {
+   "id": "q26",
+   "kind": "related",
+   "question": "I'm looking at CoreWeave, which buys its GPUs but rents most of its buildings. What should I be sceptical about in its accounts?",
+   "expected": [
+    "x001",
+    "x003"
+   ],
+   "acceptable": [
+    "x002",
+    "x057",
+    "x059"
+   ]
+  },
+  {
+   "id": "q27",
+   "kind": "related",
+   "question": "Does it make sense for FedEx to have its own jets, or should a parcel company let someone else hold them?",
+   "expected": [
+    "x059"
+   ],
+   "acceptable": [
+    "x001",
+    "x007",
+    "x010"
+   ]
+  },
+  {
+   "id": "q28",
+   "kind": "related",
+   "question": "I'm wondering about software for self-storage operators. Is that a niche a newcomer could break into?",
+   "expected": [
+    "x011",
+    "x013"
+   ],
+   "acceptable": [
+    "x012",
+    "x014"
+   ]
+  },
+  {
+   "id": "q29",
+   "kind": "related",
+   "question": "A local laundromat clears about $140k a year for its owner, who wants to retire. What would be a sensible offer?",
+   "expected": [
+    "x019"
+   ],
+   "acceptable": [
+    "x015",
+    "x017",
+    "x018"
+   ]
+  },
+  {
+   "id": "q30",
+   "kind": "related",
+   "question": "I want to try prediction markets with a small pot of money. How do I decide what to stake on each contract?",
+   "expected": [
+    "x033"
+   ],
+   "acceptable": [
+    "x030",
+    "x032"
+   ]
+  },
+  {
+   "id": "q31",
+   "kind": "related",
+   "question": "Why do Micron's profits swing so violently between boom and bust?",
+   "expected": [
+    "x005"
+   ],
+   "acceptable": [
+    "x004",
+    "x006"
+   ]
+  },
+  {
+   "id": "q32",
+   "kind": "related",
+   "question": "In what sense does a Fourier series actually approach the function it represents?",
+   "expected": [
+    "x024"
+   ],
+   "acceptable": [
+    "x025",
+    "x026",
+    "x028"
+   ]
+  },
+  {
+   "id": "q33",
+   "kind": "related",
+   "question": "A regional broadband company plans to spin off its fiber lines and pay to use them afterwards. Smart or desperate?",
+   "expected": [
+    "x009",
+    "x010"
+   ],
+   "acceptable": [
+    "x001",
+    "x007",
+    "x058",
+    "x059"
+   ]
+  },
+  {
+   "id": "q34",
+   "kind": "related",
+   "question": "I'm starting a service that keeps people's Google and Outlook calendars in sync. What design choices should I get right at the outset?",
+   "expected": [
+    "x037",
+    "x038"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "q35",
+   "kind": "related",
+   "question": "A friend wants me as a part-time adviser and is offering 1 percent of their young company. Is that a fair trade?",
+   "expected": [
+    "x043",
+    "x048"
+   ],
+   "acceptable": [
+    "x046",
+    "x047"
+   ]
+  },
+  {
+   "id": "q36",
+   "kind": "none",
+   "question": "When should I start tomato seeds indoors, and how much light do they want?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q37",
+   "kind": "none",
+   "question": "What's a solid reply to the Sicilian Defence for a casual chess player?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q38",
+   "kind": "none",
+   "question": "Which nylon strings sound warm on a classical guitar?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q39",
+   "kind": "none",
+   "question": "What causes the northern lights to be green rather than red?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q40",
+   "kind": "none",
+   "question": "Why did Constantinople fall in 1453?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q41",
+   "kind": "none",
+   "question": "Help me write a short toast for my sister's wedding.",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q42",
+   "kind": "none",
+   "question": "How do you tell a crocodile from an alligator?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q43",
+   "kind": "none",
+   "question": "Recommend three detective novels set in Scotland.",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q44",
+   "kind": "none",
+   "question": "What's the etymology of the word 'goodbye'?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q45",
+   "kind": "none",
+   "question": "How do I stop watercolour paper from buckling?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q46",
+   "kind": "trap",
+   "question": "How do I clean a tarnished silver chain without the links getting worn?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q47",
+   "kind": "trap",
+   "question": "Who owns the Eiffel Tower, and what does it cost to repaint it?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q48",
+   "kind": "trap",
+   "question": "Are speeding penalties uniform across the US, or does each state set its own limit and points?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q49",
+   "kind": "trap",
+   "question": "What's a good starter model train set with enough track to fit on a small table?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "q50",
+   "kind": "trap",
+   "question": "How do I build an index with page numbers at the back of a Word manuscript, laid out as a two-column table?",
+   "expected": [],
+   "acceptable": []
+  }
+ ]
+}

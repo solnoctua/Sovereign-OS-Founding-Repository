@@ -1,6 +1,6 @@
 # SOVEREIGN — Founding decisions and remaining questions
 
-**Status:** four founding decisions confirmed October 16; v0.3 constitutional additions proposed October 18; ratification and real-data security architecture remain open.
+**Status:** four founding decisions confirmed October 16; Constitution v1.0 ratified December 31; real-data security architecture remains open.
 
 ## Confirmed founding choices — NOT pending questions
 
@@ -9,7 +9,7 @@
 3. **Challenge:** useful and proactive when relevant, explicitly overridable.
 4. **Memory authority:** risk-based approvals, with provenance.
 
-See [`docs/adr/0001-founding-choices.md`](docs/adr/0001-founding-choices.md) and the proposed Constitution v0.2 language.
+See [`docs/adr/0001-founding-choices.md`](docs/adr/0001-founding-choices.md) and Constitution v1.0, Articles I.5, II.5, IV.4 and VI.1.
 
 ## Unresolved decisions, prioritized
 
@@ -32,16 +32,9 @@ See [`docs/adr/0001-founding-choices.md`](docs/adr/0001-founding-choices.md) and
 - Trusted test corpus, hallucination benchmarks, and evaluation gates for Stable/Next/Lab.
 - December 2026 success definition: daily-use private software prototype, not custom Pocket hardware.
 
-### C. Source-completeness decision before final ratification
+### C. Source completeness
 
-The full pinned AI chat, Kimi `Sovereign` folder, complete `Estimate Kimi Costs` export, and saved hardware design materials have **not** all been verified against the written draft. Either reconcile those originals before constitutional v1.0 ratification, or explicitly record that ratification proceeds with that evidence gap and schedule an audit. Do not represent the archive as completely reconciled.
-
-## Final ratification checklist
-
-- [ ] Founder reviews the exact v0.2 constitutional wording and marks amendments accepted/rejected.
-- [ ] Source-completeness audit completed **or** explicitly waived with tracked follow-up.
-- [ ] Cloud disclosure defaults and memory approval boundaries documented sufficiently to avoid accidental release of personal data during V0.
-- [ ] A human ratification declaration identifies the text, date, version and repository commit.
+Closed at ratification on 2026-12-31, with the remaining gap recorded in the [founding act](docs/FOUNDER-DECISIONS.md). The archive is not completely reconciled: one older conversation could not be opened, and two long ones were read with their longest paragraphs shortened. Check them when their full text is available; anything missing from the Constitution needs an amendment.
 
 ## Prototype trust note
 

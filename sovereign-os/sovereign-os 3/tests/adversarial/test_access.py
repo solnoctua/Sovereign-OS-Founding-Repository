@@ -10,7 +10,7 @@ from fastapi import FastAPI, WebSocket
 import pytest
 from starlette.routing import Route
 from starlette.websockets import WebSocketDisconnect
-from starlette.testclient import TestClient     # deliberately not the authenticated one from conftest
+from starlette.testclient import TestClient as PlainClient     # deliberately not the authenticated one from conftest
 import uvicorn
 
 from sovereign import access
@@ -18,6 +18,10 @@ from sovereign.app import create_app
 
 SECRET = "synthetic-server-secret-" + "x" * 20
 STATIC = Path(access.__file__).parent / "static"
+
+
+def TestClient(app, **kwargs):
+    return PlainClient(app, base_url="http://127.0.0.1", **kwargs)
 
 
 class Clock:
@@ -152,11 +156,12 @@ def test_a_later_websocket_under_the_api_needs_a_token(app, client):    # F-13
     app.add_api_websocket_route("/api/ws", talk)
     app.add_api_websocket_route("/api/session", talk)
     for path in ("/api/ws", "/api/session"):
-        for headers in ({}, bearer("wrong"), {**bearer(SECRET), "Origin": "http://127.0.0.1:9999"}, {**bearer(SECRET), "Host": "evil"}):
+        here = {"Host": "127.0.0.1"}
+        for headers in (here, {**here, **bearer("wrong")}, {**here, **bearer(SECRET), "Origin": "http://127.0.0.1:9999"}, {**bearer(SECRET), "Host": "evil"}):
             with pytest.raises(WebSocketDisconnect):
                 with client.websocket_connect(path, headers=headers) as socket:
                     socket.receive_text()
-        with client.websocket_connect(path, headers=bearer(SECRET)) as socket:
+        with client.websocket_connect(path, headers={**here, **bearer(SECRET)}) as socket:
             assert socket.receive_text() == "open"
 
 
@@ -214,19 +219,25 @@ def test_no_environment_variable_reaches_the_check():
 
 
 def test_host_and_origin_checks_stay_with_a_valid_token(client):
-    for host in ("attacker.invalid", "127.0.0.1.attacker.invalid", "127.0.0.1:80/x?", "127.0.0.1:80@evil", ""):
+    for host in ("attacker.invalid", "127.0.0.1.attacker.invalid", "127.0.0.1:80/x?", "127.0.0.1:80@evil", "",
+                 "testserver", "127.0.0.1:9999"):
         assert client.get("/api/status", headers={**bearer(SECRET), "Host": host}).status_code == 400, host
-    for origin in ("https://attacker.invalid", "http://127.0.0.1:9999", "null"):
+    for origin in ("https://attacker.invalid", "http://127.0.0.1:9999", "null", "http://testserver", "http://localhost",
+                   "https://127.0.0.1", "http://127.0.0.1/"):
         assert client.get("/api/status", headers={**bearer(SECRET), "Origin": origin}).status_code == 403, origin
     foreign = client.post("/api/session", json={"code": access.one_time_code(SECRET)}, headers={"Origin": "http://127.0.0.1:9999"})
     assert foreign.status_code == 403
+    for host in ("127.0.0.1", "127.0.0.1:80", "localhost"):
+        own = {"Host": host, "Origin": f"http://{host.partition(':')[0]}"}
+        assert client.get("/api/status", headers={**bearer(SECRET), **own}).status_code == 200, host
 
 
 @pytest.mark.parametrize("address,status", [("127.0.0.1", 200), ("::1", 200), ("192.168.1.20", 403), ("0.0.0.0", 403)])
 def test_a_request_that_arrived_on_another_interface_is_refused(app, address, status):
     async def moved(scope, receive, send):
         await app({**scope, "server": (address, 8765)}, receive, send)
-    assert TestClient(moved).get("/api/status", headers=bearer(SECRET)).status_code == status
+    headers = {**bearer(SECRET), "Host": "127.0.0.1:8765"}
+    assert TestClient(moved).get("/api/status", headers=headers).status_code == status
 
 
 @pytest.fixture
@@ -267,8 +278,8 @@ def test_every_write_is_bounded_over_a_real_connection(live):
     auth = {**bearer(SECRET), "Content-Type": "application/json"}
     too_large = str(access.MAX_WRITE_BYTES + 1)
     for method, path in (("POST", "/api/memories"), ("PUT", "/api/preferences"), ("PATCH", "/api/conversations/x"),
-                         ("POST", "/api/ask"), ("DELETE", "/api/claims/x")):
-        assert raw(live, method, path, {**auth, "Content-Length": too_large})[0] == 413, (method, path)
+                         ("POST", "/api/ask"), ("POST", "/api/context/compile"), ("POST", "/api/files/read"), ("DELETE", "/api/claims/x")):
+        assert raw(live, method, path, {**auth, "Content-Length": str(access.FILE_PATHS.get(path, access.MAX_WRITE_BYTES) + 1)})[0] == 413, (method, path)
         chunked = raw(live, method, path, {**auth, "Transfer-Encoding": "chunked"}, b"2\r\n{}\r\n0\r\n\r\n")
         assert chunked[0] == 411, (method, path)
         if method != "DELETE":                          # a DELETE without a body has no length to state
@@ -300,7 +311,8 @@ def test_the_interface_calls_the_api_only_through_the_one_helper():
     for path in STATIC.glob("*.js"):
         text = path.read_text("utf-8")
         bare = re.findall(r"(?<![\w.])fetch\(|XMLHttpRequest|EventSource|WebSocket|sendBeacon|location\.href\s*=", text)
-        assert len(bare) == (3 if path.name == "access.js" else 0), (path.name, bare)
+        # access.js: opening a session, its proof and the request itself, and (ADR-0032) one helper for a phone's three doors.
+        assert len(bare) == (4 if path.name == "access.js" else 0), (path.name, bare)
     for page in STATIC.glob("*.html"):
         text = page.read_text("utf-8")
         assert not re.search(r"""(?:href|src|action)=["']/api""", text)

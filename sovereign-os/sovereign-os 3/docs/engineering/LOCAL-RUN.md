@@ -59,6 +59,8 @@ python3.12 scripts/sovereign-dev.py stop
 
 `setup` installs the 22 runtime packages from `requirements-runtime.lock`, with exact versions and SHA-256 wheel hashes. The checked wheel set targets **CPython 3.12 on Apple Silicon macOS**; other platforms require independently checked wheel hashes. Setup needs package-registry connectivity. Start, status, stop and restart do not install dependencies. Setup may be rerun after stopping to repair the runtime. No provider request occurs during setup or readiness checks.
 
+`setup` then tries to add the optional local recall model (ADR-0022), about 110 MB in all, which lets a new conversation find earlier ones about related ideas when the wording differs. It needs macOS 14 or later. If it cannot be installed, setup says so and earlier conversations are found by their words only. In an environment you manage yourself, run `python -m pip install -e '.[recall]'` and `python scripts/recall_model.py`, then restart. The model is kept in `~/.sovereign/recall-model/`, runs on this computer and is never downloaded by the application.
+
 The default dedicated state directory is `~/Library/Application Support/Sovereign Development/`:
 
 - `runtime/`: the isolated Python environment.
@@ -89,6 +91,8 @@ For an explicitly prepared environment from your own secret manager, `--allow-en
 Restart now collects and validates every selected credential **before** stopping the current process. Cancelling the hidden prompts, a missing runtime, invalid selection/configuration or an unsafe database leaves the existing instance running. Successful preflight passes the prepared credentials to the new process once. A later bind/start failure can still leave the application stopped; this is not a transactional process replacement. Select all providers needed for the new process together. The launcher explicitly lists providers whose model preferences remain saved but whose keys were not selected; it cannot recover credentials from a previous process.
 
 Create API credentials and arrange API billing directly with [OpenAI](https://platform.openai.com/api-keys), [Anthropic](https://console.anthropic.com/) and [Moonshot/Kimi](https://platform.moonshot.ai/). ChatGPT/Claude subscriptions are not by themselves authorization for API use. Provider configuration and readiness are distinct from an authorized, successful live connection test. Use a defined budget and synthetic input for any live test. See the provider integration guide for model-specific limits and the exact disclosure workflow.
+
+To use a Grok plan instead of an API key ([ADR-0030](../adr/0030-grok-subscription-route.md)): install xAI's program (`npm install -g @xai-official/grok`), run `grok login`, type `/privacy` inside `grok` to opt out of training, then start Sovereign with `SOVEREIGN_GROK_SUBSCRIPTION=1 python -m sovereign` (the lifecycle command above does not pass this setting). Test data only while the Security Gate is not passed.
 
 ## Failure and recovery
 

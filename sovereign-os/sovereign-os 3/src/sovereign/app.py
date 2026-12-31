@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from importlib.resources import files
+import base64
+import binascii
+import contextlib
 import json
 import asyncio
 from datetime import datetime, timezone
@@ -11,16 +14,16 @@ import sqlite3
 from pathlib import Path
 from typing import Annotated, Literal
 
+import anyio
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 from starlette._utils import get_route_path     # the router's own function: the check and the router must agree
 from starlette.datastructures import Headers
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import access, builder_view, context, private_files, provenance, providers, store, usage
+from . import access, attachments, builder_view, context, embedding, local, phone, private_files, provenance, providers, replies, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
 
@@ -42,6 +45,23 @@ class SocketGuard:
 class SessionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(pattern=r"^[A-Za-z0-9._-]{1,200}$")
+
+
+B64 = r"^[A-Za-z0-9_-]+$"
+
+
+class PairIn(SessionIn):
+    # A new passkey's answer (ADR-0032). Each field is bounded; the opening routes also have a small request limit.
+    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$")
+    client_data: str = Field(pattern=B64, max_length=2000)
+    authenticator_data: str = Field(pattern=B64, max_length=2000)
+
+
+class UnlockIn(SessionIn):
+    credential: str = Field(pattern=B64, max_length=1400)
+    client_data: str = Field(pattern=B64, max_length=2000)
+    authenticator_data: str = Field(pattern=B64, max_length=400)
+    signature: str = Field(pattern=B64, max_length=200)
 
 
 class NoteIn(BaseModel):
@@ -111,7 +131,55 @@ class HistoryMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: Text = Field(min_length=1, max_length=context.CONVERSATION.max_message_chars)
     # A reply names the cloud provider that wrote it; the person's own messages name none (checked by the compiler).
-    provider: Literal["kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription"] | None = None
+    provider: Literal["kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription", "grok-subscription"] | None = None
+
+
+class FileIn(BaseModel):
+    """A file as it arrives from the picker. Read into text on this computer; nothing is stored or sent."""
+    model_config = ConfigDict(extra="forbid")
+    name: Text = Field(min_length=1, max_length=1000)
+    data: str = Field(min_length=1, max_length=(attachments.MAX_FILE_BYTES + 2) // 3 * 4)     # base64
+
+
+class PagePicture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page: int = Field(ge=1, le=attachments.MAX_PAGES)
+    data: str = Field(min_length=8, max_length=attachments.MAX_PAGE_BYTES * 4 // 3 + 4)
+
+    @field_validator("data")
+    @classmethod
+    def jpeg(cls, value: str) -> str:
+        if attachments.picture(value) is None:
+            raise ValueError("A page picture is not a readable JPEG.")
+        return value
+
+
+class AttachedFile(BaseModel):
+    # The extracted text of an attached file (ADR-0025). Like earlier messages, the open tab holds it and sends it
+    # with each request; the server shows it in the preview, binds it into the token and saves it with its turn.
+    model_config = ConfigDict(extra="forbid")
+    name: Text = Field(min_length=1, max_length=attachments.MAX_NAME)
+    kind: Literal[attachments.KINDS]
+    text: Text = Field(min_length=1, max_length=attachments.MAX_FILE_CHARS)
+    note: Text = Field(default="", max_length=attachments.MAX_NOTE)
+    number: int | None = Field(default=None, ge=1, le=store.MAX_POSITION)      # its [F<number>] for the life of the conversation
+    pages: list[PagePicture] = Field(default=[], max_length=attachments.MAX_PAGES)
+    earlier: bool = False           # attached to an earlier message of this conversation
+
+
+def _bounded_files(files: list[AttachedFile]) -> list[AttachedFile]:
+    if sum(len(f.text) for f in files) > attachments.MAX_REQUEST_CHARS:
+        raise ValueError("The attached files hold too much text for one request. Remove one of them.")
+    if sum(len(f.pages) for f in files) > attachments.MAX_REQUEST_PAGES:
+        raise ValueError("The attached files hold too many pages for one request. Remove one of them.")
+    if any(len({p.page for p in f.pages}) != len(f.pages) for f in files):
+        raise ValueError("A file lists the same page twice.")
+    if all(f.number is None for f in files):
+        for n, f in enumerate(files, 1):
+            f.number = n
+    if len({f.number for f in files} - {None}) != len(files):
+        raise ValueError("Every attached file needs its own number.")
+    return files
 
 
 class ConversationIn(BaseModel):
@@ -154,11 +222,14 @@ class CompileIn(BaseModel):
     # extra="forbid": a client cannot smuggle context, roles, authority or messages into a request.
     model_config = ConfigDict(extra="forbid")
     question: Text = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
-    provider: Literal["local", "kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription"] = "local"
+    provider: Literal["local", "kimi", "openai", "anthropic", "openrouter", "ollama", "claude-subscription", "chatgpt-subscription", "grok-subscription"] = "local"
     model: str | None = Field(default=None, min_length=1, max_length=200)
     options: dict = Field(default_factory=dict)
     visuals: bool = False
     stream: bool = False
+    # ADR-0031: let separate searchers look things up for this message. ADR-0025: the files this conversation carries.
+    web: bool = False
+    files: Annotated[list[AttachedFile], AfterValidator(_bounded_files)] = Field(default_factory=list, max_length=attachments.MAX_FILES)
     # Pinned evidence: high-priority candidates that still pass every compiler policy.
     source_ids: list[Text] = Field(default_factory=list, max_length=8)
     # Present only for a conversation turn (ADR-0008). Absent, the request is ADR-0004's single question, unchanged.
@@ -185,16 +256,21 @@ class ConversationPatch(BaseModel):
     archived: bool | None = None
 
 
-def create_app(db_path: str | None = None, *, secret: str | None = None) -> FastAPI:
+def create_app(db_path: str | None = None, *, secret: str | None = None, phones: phone.Phones | None = None) -> FastAPI:
     """`secret` is the launcher's token for this run (ADR-0019). Without one the app makes its own, so it is never open:
     nobody can use it except code that holds this object. Without `db_path` the vault's place and permissions are
-    checked before it is opened."""
+    checked before it is opened. Without `phones` no phone can connect (ADR-0032)."""
+    if local.active():      # before the vault opens or a route exists
+        local.activate({name: config["api_key"] for name, config in providers.PROVIDERS.items()},
+                       providers.RUNTIME_CREDENTIALS)
     app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
-    guard = app.state.access = access.Access(secret)
+    guard = app.state.access = access.Access(secret, phones=phones, local_only=local.active())
+    running = app.state.replies = replies.Replies()
     vault = Vault(db_path or str(private_files.prepare_vault()))
     usage.configure(vault.path)
     app.state.vault = vault
+    recall_index = app.state.recall_index = embedding.RecallIndex(vault)
+    recall_index.start()
 
     @app.exception_handler(store.VaultTextUnreadable)
     async def unreadable_vault_text(request: Request, exc: store.VaultTextUnreadable):
@@ -227,8 +303,13 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
         else:
             response = await call_next(request)
         path = get_route_path(request.scope)
+        record = guard.phones.current() if guard.phones is not None else None
+        # No picture is loaded from anywhere but this folder of icons: browsers apply this policy to a page's icon too.
+        # A request that was let in has one of Sovereign's exact addresses as its Host, so it can be named here.
+        host = request.headers.get("host", "")
+        pictures = "'none'" if refused else f"http{'s' if record and host == record['host'] else ''}://{host}/assets/icons/"
         response.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; connect-src 'self'; "
-            "img-src 'none'; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+            f"img-src {pictures}; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
             "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         if path=="/artifact-sandbox" and not refused:
             response.headers["Content-Security-Policy"]=("default-src 'none'; connect-src 'none'; worker-src blob:; "
@@ -276,6 +357,46 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
             raise HTTPException(401, "This link was already used or has expired.")
         return access.session_answer(guard.secret, body.code, token)
 
+    def phone_record() -> dict:
+        record = guard.phones.current() if guard.phones is not None else None
+        if record is None:                      # turned off since the request was let in
+            raise HTTPException(403, access.NOT_HERE)
+        return record
+
+    @app.post(phone.CHALLENGE_PATH)
+    async def phone_challenge():
+        # Reached only on the phone address, by the one Tailscale account (access.refusal). Ids are not secret.
+        return {"challenge": access.one_time_code(guard.secret, guard._clock(), "unlock-phone"),
+                "credentials": [d["credential"] for d in phone_record()["devices"]]}
+
+    @app.post(phone.PAIR_PATH)
+    async def pair_phone(body: PairIn):
+        if not guard.genuine(body.code, "pair-phone", phone.PAIR_SECONDS):
+            raise HTTPException(401, "This QR code was already used or has expired. Make a new one on your computer.")
+        host = phone_record()["host"]
+        try:
+            made = phone.new_passkey(host, body.code, phone.decode(body.client_data), phone.decode(body.authenticator_data))
+            device = guard.phones.add(host, body.name, *made)
+        except phone.NotVerified:
+            raise HTTPException(401, "This phone could not be paired.") from None
+        guard.use(body.code)
+        return access.session_answer(guard.secret, body.code, guard.open(device["id"]))
+
+    @app.post(phone.UNLOCK_PATH)
+    async def unlock_phone(body: UnlockIn):
+        record = phone_record()
+        try:
+            device = next((d for d in record["devices"] if d["credential"] == body.credential), None)
+            if device is None or not guard.genuine(body.code, "unlock-phone"):
+                raise phone.NotVerified
+            phone.check_unlock(record["host"], device, body.code, phone.decode(body.client_data),
+                               phone.decode(body.authenticator_data), phone.decode(body.signature))
+        except phone.NotVerified:
+            raise HTTPException(401, "This phone was not recognised. If it was removed, pair it again.") from None
+        guard.use(body.code)
+        token = guard.open(device["id"])
+        return {"token": token, "proof_key": access.proof_key(guard.secret, token)}
+
     @app.get(access.PROOF_PATH)
     async def prove(request: Request):
         # Asked before each request of the page, so nothing personal goes to another program that took the port.
@@ -297,8 +418,9 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
 
     @app.get("/api/status")
     def status():
+        providers.refresh_local()       # asks Ollama on this computer only, and only when that route is on
         # `conversation`: the bounds a client must respect when it sends earlier turns (ADR-0008); nothing is stored.
-        return {"mode": "prototype", "local": True, "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
+        return {"mode": "prototype", "local": True, "local_only": local.describe(), "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
                 "application_identity": context.identity.describe(),
                 "providers": providers.available(),
                 "conversation": {"policy_version": context.CONVERSATION.version,
@@ -306,6 +428,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
                                  "max_question_chars": MAX_QUESTION_CHARS,
                                  "retrieval_question_chars": context.POLICY.retrieval_question_chars,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
+                "files": {"max_file_bytes": attachments.MAX_FILE_BYTES, "max_files": attachments.MAX_FILES,
+                          "max_request_chars": attachments.MAX_REQUEST_CHARS, "max_request_pages": attachments.MAX_REQUEST_PAGES},
                 "preferences": read_preferences(vault.path),
                 "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption."}
 
@@ -330,7 +454,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
     def health():
         # A tiny local read verifies the configured disposable database is accessible.
         vault.search("", 1)
-        return {"status": "ok", "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
+        return {"status": "ok", "local_only": local.active(), "build_id": os.getenv("SOVEREIGN_BUILD_ID", "unidentified"),
                 "security_gate": "NOT PASSED"}
 
     @app.get("/api/memories")
@@ -346,6 +470,20 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
 
     # `:path` because ADR-0002 accepted record ids of any text, including "/"; such a legacy record
     # must still be previewable, correctable and above all forgettable.
+    # Each also takes the id in the query: a browser rewrites a path segment of `.` or `..`, which an imported record
+    # can have as its id, so through the path alone such a record could never be corrected or forgotten (Issue #23).
+    @app.post("/api/memories/correct")
+    def correct_by_id(note: CorrectionIn, id: str = Query()):
+        return correct(id, note)
+
+    @app.get("/api/memories/forget-preview")
+    def forget_preview_by_id(id: str = Query(), everything: bool = False):
+        return forget_preview(id, everything)
+
+    @app.delete("/api/memories")
+    def remove_by_id(id: str = Query(), expected_impact: str | None = None, everything: bool = False):
+        return remove(id, expected_impact, everything)
+
     @app.post("/api/memories/{record_id:path}/correct")
     def correct(record_id: str, note: CorrectionIn):
         try:
@@ -392,6 +530,13 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
     # SB-2a (ADR-0005 §8.1): provenance computed on read for local navigation. Read-only; never feeds the
     # Context Compiler. Items are addressed by kind and id, since a record and a claim may share an id. A
     # forgotten, unknown or ineligible item is the same 404, so the endpoint reveals no tombstone.
+    # The page names the item in the query: a browser rewrites a path that ends in `.` or `..`, which are possible ids
+    # of imported records, so the path form could not reach them (Issue #23).
+    @app.get("/api/provenance/{kind}")
+    def provenance_by_id(kind: Literal[provenance.KINDS], id: str = Query(),
+                         hops: int = Query(default=1, ge=1, le=provenance.MAX_HOPS)):
+        return provenance_of(kind, id, hops)
+
     @app.get("/api/provenance/{kind}/{item_id:path}")
     def provenance_of(kind: Literal[provenance.KINDS], item_id: str,
                       hops: int = Query(default=1, ge=1, le=provenance.MAX_HOPS)):
@@ -490,7 +635,9 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
     def restore_backup(body: RestoreIn):
         # Trusted restore of the user's own Sovereign backup: preserves authority, applies tombstones.
         try:
-            return vault.restore_trusted(body.backup)
+            report = vault.restore_trusted(body.backup)
+            anyio.from_thread.run_sync(running.restored)
+            return report
         except (ValueError, KeyError, TypeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         except sqlite3.IntegrityError as exc:
@@ -499,9 +646,12 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
     def compiled(body: CompileIn, previewed: bool = False):
         history = None if body.conversation is None else [m.model_dump() for m in body.conversation.history]
         try:
-            profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals)
+            profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals, research=body.web)
+            # Compiling only reads the vault. Vectors still missing for saved exchanges are made just before it.
+            index = recall_index if history is not None and body.recall and recall_index.ready() else None
             bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history,
-                                             recall=body.recall, conversation_id=body.conversation_id)
+                                             recall=body.recall, conversation_id=body.conversation_id, recall_index=index,
+                                             files=[f.model_dump() for f in body.files] or None)
             wire = providers.payload(profile, [dict(m) for m in bundle.messages]) if profile else None
             return context.bind_provider(bundle, profile, wire)
         except context.PinnedSourceForgotten as exc:
@@ -518,23 +668,38 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
         # Read-only preview of exactly what a request would use and, for cloud, transmit (ADR-0004).
         return compiled(body).describe()
 
-    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage, revision) -> dict:
+    @app.post("/api/files/read")
+    def read_file(body: FileIn):
+        # Extract a file's text for the open tab. Nothing is stored, and no model or network is involved.
+        try:
+            return attachments.extract(body.name, base64.b64decode(body.data, validate=True))
+        except binascii.Error:
+            raise HTTPException(422, "The file did not arrive intact. Attach it again.") from None
+        except attachments.FileError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage, revision, web=None) -> dict:
         """Record a completed turn from the bundle the server compiled (ADR-0014). Never raises into the reply."""
         if not (question.conversation_id and question.turn_id):
             return {"stored": False, "reason": "not_requested"}
         items = [{"id": i.candidate.id, "type": i.candidate.type, "role": i.role, "label": i.label,
                   "pinned": i.candidate.pinned} for i in bundle.included]
         try:
-            return vault.record_turn(question.conversation_id, question.turn_id, kind=kind, message=question.question,
+            saved = vault.record_turn(question.conversation_id, question.turn_id, kind=kind, message=question.question,
                                      reply=reply[:store.MAX_REPLY], provider=provider, model=model,
                                      reported_model=reported_model if isinstance(reported_model, str) else None,
                                      usage=usage if isinstance(usage, dict) else None, items=items,
                                      replaces=question.replaces,
                                      revision=revision,
                                      recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None,
-                                     rests_on=bundle.rests_on)
+                                     rests_on=bundle.rests_on,
+                                     files=[f.model_dump() for f in question.files if not f.earlier],
+                                     web=web if isinstance(web, dict) else None)
         except (sqlite3.Error, ValueError, TypeError):
             return {"stored": False, "reason": "storage_error"}
+        with contextlib.suppress(Exception):    # it is saved: a vector can be made later, and must not fail the reply
+            recall_index.start()
+        return saved
 
     @app.get("/api/conversations")
     def conversations():
@@ -560,15 +725,49 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
 
     @app.delete("/api/conversations/{conversation_id}")
     def delete_conversation(conversation_id: ConversationId):
-        if not vault.delete_conversation(conversation_id):
+        # First, so a reply being written cannot save itself after this and bring the conversation back.
+        anyio.from_thread.run_sync(running.stop_conversation, conversation_id)
+        try:
+            deleted = vault.delete_conversation(conversation_id)
+        except BaseException:
+            anyio.from_thread.run_sync(running.kept, conversation_id)
+            raise
+        if not deleted:
             raise HTTPException(404, "Conversation not found.")
         return {"deleted": True}
 
     @app.delete("/api/conversations/{conversation_id}/turns/{turn_id}")
     def delete_turn(conversation_id: ConversationId, turn_id: ConversationId):
+        anyio.from_thread.run_sync(running.stop, turn_id)
         if not vault.delete_turn(conversation_id, turn_id):
             raise HTTPException(404, "Message not found.")
         return {"deleted": True}
+
+    def standing(reply: replies.Reply) -> bool:
+        return vault.reply_stands(**reply.fence)
+
+    @app.get("/api/replies")
+    async def running_replies():
+        """Replies being written now, for a page that was closed or locked meanwhile. One that rests on something
+        forgotten since is not named: it will not be saved either."""
+        return {"replies": [r.about for r in list(running.running.values()) if standing(r)]}
+
+    @app.get("/api/replies/{turn_id}")
+    async def follow_reply(turn_id: ConversationId):
+        reply = running.running.get(turn_id)
+        if reply is None or not standing(reply):
+            raise HTTPException(404, "This reply is not being written.")
+
+        def opening(line: str) -> str:
+            event = json.loads(line)
+            if "context" in event:
+                event["context"] = vault.without_forgotten(event["context"])
+            return json.dumps(event) + "\n"
+        return StreamingResponse(reply.read(opening), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/replies/{turn_id}")
+    async def stop_reply(turn_id: ConversationId):
+        return {"stopped": running.stop(turn_id)}
 
     @app.post("/api/ask")
     def ask(question: AskIn):
@@ -612,6 +811,10 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
         if bundle.recall and bundle.recall["included"]:
             disclosed["earlier_conversations"] = [{"turn_id": r["turn_id"], "conversation_id": r["conversation_id"]}
                                                   for r in bundle.recall["included"]]
+        if bundle.files:
+            disclosed["files"] = [{k: f[k] for k in ("label", "name", "chars", "sent_chars", "held_pages", "pages")} for f in bundle.files["files"]]
+        if question.web:
+            disclosed["web_search"] = True          # searchers may run; tasks and queries come back with the reply
         common = {"provider": question.provider, "model": bundle.provider_profile["model"], "sources": evidence,
                   "cloud_disclosure": True, "context": bundle.describe(),
                   "receipt": bundle.receipt(transmitted=True).describe(), "disclosed": disclosed}
@@ -628,7 +831,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
         if question.stream:
             async def events():
                 # A start receipt means approved/attempted disclosure, not successful generation. Only done
-                # may enter history. The browser abort cancels this iterator and closes the upstream socket.
+                # may enter history. Stopping cancels this iterator and closes the upstream socket.
                 try:
                     yield json.dumps({"type": "start", **common, "receipt": bundle.receipt(transmitted=False).describe(),
                                       "disclosure_status": "approved_not_confirmed"}) + "\n"
@@ -650,7 +853,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
                     completed["saved"] = save_turn(question, bundle, kind="cloud", reply="".join(reply),
                                                    provider=question.provider, model=bundle.provider_profile["model"],
                                                    reported_model=completed.get("reported_model"),
-                                                   usage=completed.get("usage"), revision=revision)
+                                                   usage=completed.get("usage"), revision=revision,
+                                                   web=completed.get("web"))
                     # Only publish completion after upstream iteration and resource cleanup succeeded.
                     yield json.dumps(completed) + "\n"
                 except asyncio.CancelledError:
@@ -663,13 +867,27 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
                     yield json.dumps({**providers.ProviderError("unavailable").event(), "disclosure_status": "unknown"}) + "\n"
                 finally:
                     await result.aclose()
-            return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+            lines = events()
+            if question.conversation_id and question.turn_id:
+                # It will be saved, so it no longer needs the page (ADR-0032). The page is its first reader.
+                about = {"turn_id": question.turn_id, "conversation_id": question.conversation_id,
+                         "message": question.question, "provider": question.provider,
+                         "model": bundle.provider_profile["model"], "replaces": question.replaces, "web": question.web,
+                         "files": [f.model_dump() for f in question.files if not f.earlier]}
+                fence = {"conversation_id": question.conversation_id, "revision": revision, "rests_on": bundle.rests_on,
+                         "items": [{"id": i.candidate.id, "type": i.candidate.type} for i in bundle.included],
+                         "recalled": (bundle.recall or {}).get("included") or []}
+                try:
+                    lines = anyio.from_thread.run(running.start, question.turn_id, lines, about, fence).read()
+                except replies.Refused as exc:
+                    raise HTTPException(429, str(exc)) from None
+            return StreamingResponse(lines, media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
         # Legacy non-stream callers keep their JSON response. Test doubles may return a plain string.
         answer = result.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
         metadata = getattr(result, "metadata", {})
         saved = save_turn(question, bundle, kind="cloud", reply=answer, provider=question.provider,
                           model=bundle.provider_profile["model"], reported_model=metadata.get("reported_model"),
-                          usage=metadata.get("usage"), revision=revision)
+                          usage=metadata.get("usage"), revision=revision, web=metadata.get("web"))
         return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}, "saved": saved}
 
     return app

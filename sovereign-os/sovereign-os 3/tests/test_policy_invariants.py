@@ -27,14 +27,17 @@ NETWORK_IMPORTS = re.compile(r"^\s*(?:import|from)\s+(openai|httpx|requests|urll
 # *_no_nul triggers; claim_tombstones_forget is replaced, not added).
 # 46 = 44 + 2 of schema 6 (ADR-0014): conversations_forget_record and conversations_forget_claim, which remove saved
 # conversation turns that depend on a forgotten record or claim in the Forget transaction itself.
-EXPECTED_TRIGGER_COUNT = 46
+# 49 = 46 + 3 of schema 8 (ADR-0022): conversation_turn_vectors_forget, _new_turn and _new_text, which remove a saved
+# exchange's recall vectors in the transaction that removes or replaces the exchange, whatever did it.
+EXPECTED_TRIGGER_COUNT = 49
 
 
 # Modules besides providers.py that may hold a network-capable import, each for one stated purpose, and each reachable
 # only through providers.py (checked below), so `providers.generate` stays the single place content can leave from.
 #   chatgpt.py       ADR-0018: OAuth sign-in, token refresh and the account's model list. It is never given a message.
 #   subscription.py  ADR-0017: hands one approved request to Anthropic's runtime (claude_agent_sdk), called by providers.
-NETWORK_HELPERS = {"chatgpt.py": "chatgpt", "subscription.py": "subscription"}
+#   grok.py          ADR-0030: hands one approved request to xAI's program (`grok`, a subprocess), called by providers.
+NETWORK_HELPERS = {"chatgpt.py": "chatgpt", "subscription.py": "subscription", "grok.py": "grok"}
 #   gate.py          ADR-0021: not a helper but a separate command that nothing imports. It asks 127.0.0.1 for one
 #                    status code and proof without a token, and holds no content (checked below).
 LOCAL_PROBE = {"gate.py": "gate"}

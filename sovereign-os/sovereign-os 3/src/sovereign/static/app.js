@@ -1,13 +1,15 @@
 "use strict";
-// Sovereign browser UI. Conversations (ADR-0008, PROPOSED) live only in this tab's memory: this file uses no
-// browser storage and the server stores no conversation. Every model-bound byte is compiled by the server's
+// Sovereign browser UI. The server saves each finished exchange in the vault (ADR-0014, PROPOSED); this file uses no
+// browser storage. Every model-bound byte is compiled by the server's
 // Context Compiler, and a cloud message is sent only after its exact preview is approved (ADR-0004).
 const $=id=>document.getElementById(id);
 const state={records:[],claims:[],claimsCursor:null,selected:new Set(),providers:[],editId:null,
-  chats:[],activeId:null,query:"",forgotten:new Set(),
+  chats:[],activeId:null,query:"",forgotten:new Set(),draftFiles:[],draftWeb:true,
+  files:{max_file_bytes:25*1024*1024,max_files:20,max_request_chars:5000000},
   conversation:{max_message_chars:16000,max_request_messages:64,max_question_chars:16000,retrieval_question_chars:2000}};
-const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference","claude-subscription":"Claude · your subscription","chatgpt-subscription":"ChatGPT · your subscription"};
+const PROVIDER_NAME={local:"Local · your vault only",kimi:"Kimi",openai:"OpenAI",anthropic:"Claude",openrouter:"OpenRouter",ollama:"Ollama · local inference","claude-subscription":"Claude · your subscription","chatgpt-subscription":"ChatGPT · your subscription","grok-subscription":"Grok · your subscription"};
 const providerName=id=>PROVIDER_NAME[id]||id;
+const onThisComputer=id=>!!state.providers.find(p=>p.id===id)?.local_inference;   // a model running here (ADR-0028)
 const s=n=>n===1?"":"s";
 function setStatus(message, bad=false){const p=$("capture-status");p.textContent=message;p.style.color=bad?"#e6a9a2":"#9ebda7"}
 async function api(url, options={}){
@@ -51,10 +53,12 @@ function sync(chat,path,options){
 // Usage, laid out as Claude's and ChatGPT's own usage pages show it: one row per limit with a bar, the share used and
 // when it resets. A bar is drawn only from a figure the vendor's own software reported. What Sovereign itself sent
 // is a separate line under it and is never drawn as a share of a plan.
-const USAGE_ROWS={"claude-subscription":["five_hour","seven_day"],"chatgpt-subscription":["five_hour","seven_day"]};
+const USAGE_ROWS={"claude-subscription":["five_hour","seven_day"],"chatgpt-subscription":["five_hour","seven_day"],"grok-subscription":["plan"]};
 const USAGE_WINDOW={five_hour:"Current session",seven_day:"Weekly · all models",seven_day_opus:"Weekly · Opus",seven_day_sonnet:"Weekly · Sonnet",overage:"Extra usage"};
-const CHATGPT_WINDOW={five_hour:"5-hour limit",seven_day:"Weekly limit"};
-const USAGE_NAME={"claude-subscription":"Claude","chatgpt-subscription":"ChatGPT"};
+const CHATGPT_WINDOW={plan:"Plan limit",five_hour:"5-hour limit",seven_day:"Weekly limit"};
+const USAGE_NAME={"claude-subscription":"Claude","chatgpt-subscription":"ChatGPT","grok-subscription":"Grok"};
+const NOT_REPORTED={runtime:["Not reported yet","Claude reports this when it changes."],not_offered:["Not shared","OpenAI does not give apps this figure."],
+  not_read:["Not read","VELA does not read your Grok plan. Its usage page has the figure."]};
 const compact=n=>n>=1e6?`${(n/1e6).toFixed(1)}M`:n>=1e3?`${(n/1e3).toFixed(1)}k`:String(n);
 const clock=iso=>{const d=new Date(iso);return Number.isNaN(d.getTime())?"":d.toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"})};
 function resetsIn(iso,now=Date.now()){
@@ -84,8 +88,7 @@ function usageAccount(a){
       const r=said.get(w),label=(a.vendor_figure==="runtime"?USAGE_WINDOW:CHATGPT_WINDOW)[w]||USAGE_WINDOW[w]||w;
       if(r&&typeof r.utilization==="number")box.append(usageRow(label,`${Math.round(r.utilization*100)}% used`,[resetsIn(r.resets_at),`reported ${ago(r.at)}`].filter(Boolean).join(" · "),r.utilization,r.status!=="allowed"));
       else if(r)box.append(usageRow(label,r.status==="rejected"?"Limit reached":r.status==="allowed_warning"?"Close to limit":"Within limit",[resetsIn(r.resets_at),`reported ${ago(r.at)}`].filter(Boolean).join(" · "),null,false));
-      else box.append(usageRow(label,a.vendor_figure==="runtime"?"Not reported yet":"Not shared",
-        a.vendor_figure==="runtime"?"Claude reports this when it changes.":"OpenAI does not give apps this figure.",null,false));
+      else box.append(usageRow(label,...NOT_REPORTED[a.vendor_figure]||NOT_REPORTED.not_offered,null,false));
     }
     if(a.limit_reached_at)box.append(el("small","usage-limit",`A request was refused for a usage limit ${ago(a.limit_reached_at)}. No reset time was given.`));
   }
@@ -158,16 +161,20 @@ function afterSave(chat,saved,turn){
 }
 function storedTurn(t){
   const turn={id:t.id,message:t.message,reply:t.reply,provider:t.provider,model:t.model,reportedModel:t.reported_model,usage:t.usage,
-    status:t.kind==="local"?"local":"done",context:{included:t.included,excluded:[],recall:{included:t.recalled||[],excluded:[]}},pins:[],visuals:true,options:{},seq:0,stored:true,refs:t.refs||[]};
+    status:t.kind==="local"?"local":"done",context:{included:t.included,excluded:[],recall:{included:t.recalled||[],excluded:[]}},pins:[],files:t.files||[],webUsed:t.web||null,web:!!t.web,visuals:true,options:{},seq:0,stored:true,refs:t.refs||[]};
   remember(turn);return turn;
 }
+// The first reading of the list is numbered like every later one (audit R4): if the vault changes while it is on its
+// way, its answer is dropped and the list is read again, so a title forgotten meanwhile cannot appear. Conversations
+// started in this tab meanwhile are kept.
+let listRead=false;
 async function loadConversations(){
-  const data=await api("/api/conversations");
-  state.chats=data.conversations.map(c=>({id:c.id,turns:[],loaded:false,saved:true,customTitle:c.custom_title,
-    archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)}));
+  for(let tries=0;!listRead&&tries<5;tries++)await readList(true);
+  if(!listRead)throw new Error("the vault kept changing while the list was read");
 }
-function savedTurns(data){
+function savedTurns(chat,data){
   const turns=data.turns.map(storedTurn);
+  const all={turns,fileTop:chat.fileTop};for(const t of turns)numberFiles(all,t);chat.fileTop=all.fileTop;
   if(data.cleared)turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",vault:true,seq:0});
   return turns;
 }
@@ -184,28 +191,33 @@ async function openChat(chat){
   if(!chat.loaded&&!pendingTurn(chat)){
     try{
       const data=await readConversation(chat.id);
-      chat.turns=savedTurns(data);chat.customTitle=data.custom_title;
+      chat.turns=savedTurns(chat,data);chat.customTitle=data.custom_title;
       chat.loaded=true;
     }catch(e){$("composer-note").textContent=`This conversation could not be opened: ${e.message}`;return}
   }
-  state.activeId=chat.id;showView("chat");drawChatList();drawChat();closeSidebar();
+  state.draftWeb=true;state.activeId=chat.id;showView("chat");drawChatList();drawChat();closeSidebar();
 }
 // The vault is the authority on what a conversation holds. When it changed somewhere this tab did not see (a Forget,
 // a restore or a removal in another tab), the tab drops its copy and shows what is saved. `keep` is the person's
 // message that is not sent yet: it was never saved, so it stays. `lost` counts replies dropped that were never saved.
 // The conversation approval ends, because what it covered may be gone. If the vault cannot be read, nothing is kept.
+// A message that failed or was stopped stays too, without the part of a reply or the context it held. The person can go
+// on meanwhile: what they add stays, and what they remove does not come back.
 async function reloadChat(chat,keep=null,lost=0,reason="changed"){
   const seq=chat.reloadSeq=(chat.reloadSeq||0)+1;
   for(const t of chat.turns)if(t!==keep)retire(t);
+  const failed=chat.turns.filter(t=>t!==keep&&t.message&&["error","interrupted"].includes(t.status));
+  for(const t of failed)Object.assign(t,{status:"error",reply:"",context:null,plan:null,request:null,receipt:null,used:[],listed:[]});
   chat.grant=null;chat.stale=false;
   const notice=(count,reason)=>({id:uid(),status:"cleared",count,reason,seq:0});
   // Nothing of the old copy stays on screen while the vault is asked.
-  chat.turns=[notice(Math.max(1,lost),reason),...(keep?[keep]:[])];chat.first="";chat.customTitle=null;draw(chat);
+  const waiting=notice(Math.max(1,lost),reason);
+  chat.turns=[waiting,...failed,...(keep?[keep]:[])];chat.first="";chat.customTitle=null;draw(chat);
   let turns;
   try{
     const data=await readConversation(chat.id);
     if(chat.reloadSeq!==seq||!state.chats.includes(chat))return false;
-    turns=savedTurns(data);chat.customTitle=data.custom_title;chat.saved=true;chat.loaded=true;
+    turns=savedTurns(chat,data);chat.customTitle=data.custom_title;chat.saved=true;chat.loaded=true;
     if(lost){const last=turns[turns.length-1];if(last?.status==="cleared"){last.count+=lost;last.reason="changed"}else turns.push(notice(lost,"changed"))}
   }catch(e){
     if(chat.reloadSeq!==seq||!state.chats.includes(chat))return false;
@@ -213,8 +225,12 @@ async function reloadChat(chat,keep=null,lost=0,reason="changed"){
     turns=[notice(Math.max(1,lost),e.status===404?"changed":"unknown")];
   }
   // A regeneration repeats a saved message. Where that message is no longer shown, its copy goes too.
-  if(keep?.replaces&&!turns.some(t=>t.id===keep.replaces)){retire(keep);keep=null}
-  chat.turns=keep?[...turns,keep]:turns;
+  // A message whose earlier attempt was saved after all is shown as that (ADR-0032).
+  const shown=new Set(turns.map(t=>t.id)),own=[];
+  for(const t of chat.turns)if(t!==waiting){if(shown.has(t.id)||t.replaces&&!shown.has(t.replaces))retire(t);else own.push(t)}
+  chat.turns=[...turns,...own];
+  // Compiled while the earlier messages were not here.
+  for(const t of own)if(t!==keep&&!t.settling&&t.provider!=="local"&&["review","blocked","preparing"].includes(t.status))prepare(chat,t,CHANGED_ELSEWHERE);
   draw(chat);return true;
 }
 function discardReply(chat,turn){
@@ -226,17 +242,49 @@ function discardReply(chat,turn){
 const CHANGED_ELSEWHERE="This conversation changed since this tab last read it, so it now shows what is saved. Review what this message would send.";
 const vaultChannel=typeof BroadcastChannel==="function"?new BroadcastChannel("sovereign-vault"):null;
 function tellOtherTabs(){try{vaultChannel?.postMessage({type:"vault-changed"})}catch{}}
+// Another tab changed the vault and this tab cannot tell what went. Everything the app itself put on screen is read
+// again or dropped now (audit R5, R6): saved conversations are read from the vault; a reply on its way stops showing
+// its text and, however it ends, is replaced by what the vault holds; a conversation that was never saved keeps only
+// the message not sent yet, which is compiled again; the library is read again and an editor filled from a record
+// that is gone is closed. What the person typed and has not sent stays.
+function settleStale(chat,turn){
+  retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
+  return reloadChat(chat,null,1);
+}
 function vaultChangedElsewhere(){
   vaultChanges++;
   SovereignModels.clearTransient();
   for(const chat of state.chats){
-    if(!chat.loaded||!chat.saved)continue;
     const pending=pendingTurn(chat);
-    if(pending?.status==="sending"){chat.stale=true;continue}     // its save is refused if it was affected; read again after
-    reloadChat(chat,pending).then(ok=>{if(ok&&pending&&chat.turns.includes(pending))prepare(chat,pending,CHANGED_ELSEWHERE)});
+    if(pending?.status==="sending"){
+      // Its text leaves the screen now. When it ends, by completion, error or Stop, the vault says what stays.
+      Object.assign(pending,{stale:true,reply:"",context:null,receipt:null,plan:null,research:null});
+      if(chat.saved&&chat.loaded)reloadChat(chat,pending);          // the turns before it, as the vault holds them now
+      else{for(const t of chat.turns)if(t!==pending)retire(t);chat.turns=[pending];chat.grant=null}
+      draw(chat);continue;
+    }
+    if(chat.saved&&!chat.loaded)continue;          // only a title and a first message: refreshUnopened below
+    if(!chat.saved){
+      // Never saved, so the vault has nothing to read back: replies shown here cannot be checked and go.
+      const gone=chat.turns.filter(t=>t!==pending&&t.status!=="cleared");
+      for(const t of gone)retire(t);
+      if(gone.length)chat.turns=[{id:uid(),status:"cleared",count:gone.length,reason:"changed",seq:0},...(pending?[pending]:[])];
+      chat.grant=null;
+      if(pending&&!pending.settling)prepare(chat,pending,MEMORY_CHANGED);else draw(chat);
+      continue;
+    }
+    reloadChat(chat,pending).then(ok=>{if(ok&&pending&&!pending.settling&&chat.turns.includes(pending))prepare(chat,pending,CHANGED_ELSEWHERE)});
   }
   refreshUnopened();
-  if(!$("memory-view").hidden)refresh().catch(()=>{});
+  // The library and anything filled from it. A failed read leaves it empty, not stale.
+  state.records=[];state.claims=[];state.selected=new Set();drawRecords();drawContext();drawClaims();
+  refresh().catch(()=>{}).finally(closeEditorOfMissingRecord);
+}
+function closeEditorOfMissingRecord(){
+  const dialog=$("edit-dialog");
+  if(!dialog?.open||state.records.some(r=>r.id===state.editId))return;
+  $("edit-text").value="";state.editId=null;dialog.close();
+  setStatus("The record you were correcting is no longer in your vault, so the editor was closed.",true);
 }
 if(vaultChannel)vaultChannel.onmessage=e=>{if(e.data?.type==="vault-changed")vaultChangedElsewhere()};
 function archiveChat(chat,archived){
@@ -261,7 +309,8 @@ function chatTitle(chat){
   return first?titleOf(first.message):chat.turns.length?"Conversation cleared":"New conversation";
 }
 function newChat(){
-  const chat={id:uid(),turns:[],loaded:true,updated:Date.now(),provider:$("provider").value,model:$("model").value};
+  const chat={id:uid(),turns:[],loaded:true,updated:Date.now(),provider:$("provider").value,model:$("model").value,web:state.draftWeb};
+  state.draftWeb=true;
   state.chats.unshift(chat);state.activeId=chat.id;showView("chat");drawChatList();drawChat();$("message").focus();return chat;
 }
 function touch(chat){chat.updated=Date.now();state.chats.sort((a,b)=>b.updated-a.updated)}
@@ -273,7 +322,37 @@ function draw(chat){if(chat.id===state.activeId)drawChat();drawChatList()}
 // completion that arrives late (after a Forget, a deletion or a newer request) is dropped, never shown or reused.
 function begin(turn){turn.seq=(turn.seq||0)+1;return turn.seq}
 function current(chat,turn,seq){return state.chats.includes(chat)&&chat.turns.includes(turn)&&turn.seq===seq}
-function retire(turn){turn.seq=(turn.seq||0)+1;turn.controller?.abort();turn.controller=null}
+function retire(turn){if(turn.status==="sending")stopReply(turn);turn.seq=(turn.seq||0)+1;turn.controller?.abort();turn.controller=null}
+// A reply no longer ends with the page that asked for it (ADR-0032), so ending one is said to the server. If that cannot
+// be said, the reply may still finish and be saved, and the person is told.
+function stopReply(turn){
+  turn.stopping=turn.stream?api(`/api/replies/${encodeURIComponent(turn.id)}`,{method:"DELETE"}).then(r=>r.stopped,e=>{
+    $("composer-note").textContent=`The server could not be told to stop this reply, so it may still finish and be saved: ${e.message}`;return null}):null;
+}
+// A message that leaves the tab leaves the vault too: its reply may have been saved without this page seeing it.
+// The vault clears a typed title with it, so the tab does too.
+function discard(chat,turn){
+  if(turn.sent||turn.stored)sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"}).then(r=>{if(r&&chat.customTitle){chat.customTitle=null;drawChatList()}});
+}
+// What the vault saved wins over what this page last saw.
+function adopt(chat,turn,saved){chat.saved=true;Object.assign(turn,saved,{seq:turn.seq,plan:null,link:null,error:null,sent:true});finish(chat,turn)}
+// Make sure an attempt that was sent is over, and learn what became of it: "gone", "saved" (then it is shown as the reply
+// it is), or null when the computer could not be asked, and then nothing else may happen to it.
+async function settle(chat,turn){
+  const seq=begin(turn);turn.status="preparing";turn.settling=true;turn.error=null;draw(chat);
+  try{
+    await api(`/api/replies/${encodeURIComponent(turn.id)}`,{method:"DELETE"});
+    const saved=await savedTurn(chat,turn);
+    if(!current(chat,turn,seq))return null;
+    if(saved){adopt(chat,turn,saved);draw(chat);return "saved"}
+    return "gone";
+  }catch(e){
+    if(current(chat,turn,seq)){turn.status="error";turn.error=`Could not check the earlier attempt, so nothing was sent or removed: ${e.message}`;draw(chat)}
+    return null;
+  }finally{turn.settling=false}
+}
+// A regeneration that was saved has replaced the reply this tab still shows. Dropping it unseen would lose both.
+async function mayDrop(chat,turn){return !(turn.replaces&&turn.sent)||await settle(chat,turn)==="gone"}
 
 // Unicode-safe, bounded head-and-tail clipping (ADR-0008 §2, F-2): lengths are counted in code points as the server
 // counts them, cuts fall on grapheme-cluster boundaries where the browser can segment text (never inside a surrogate
@@ -307,9 +386,33 @@ function historyBefore(chat,turn){
   const history=kept.map(m=>{const content=clip(m.content,limit);if(content!==m.content)clipped++;return {...m,content}});
   return {history,trimmed:eligible.length-kept.length,clipped};
 }
+// The files a turn carries: those of the earlier cloud exchanges, then its own (ADR-0025). Each keeps the number it was
+// first sent under, so [F2] stays the same file after an earlier exchange is removed. Files of a local search never travel.
+function filesFor(chat,turn){
+  const stop=chat.turns.findIndex(t=>t.id===(turn.replaces||turn.id));
+  const earlier=chat.turns.slice(0,stop<0?chat.turns.length:stop).filter(t=>t.status==="done"&&t.provider!=="local").flatMap(t=>t.files||[]);
+  return [...earlier.map(f=>({...f,earlier:true})),...(turn.files||[]).map(f=>({...f,earlier:false}))];
+}
+function numberFiles(chat,turn){
+  if(!turn.files?.length)return;
+  // Never a number another message's file holds or a remaining reply still cites, even if its file is gone.
+  const others=chat.turns.filter(t=>t!==turn&&t.id!==turn.replaces),used=new Set(others.flatMap(t=>(t.files||[]).map(f=>f.number||0)));
+  const cited=others.flatMap(t=>[...(t.reply||"").matchAll(/\[F(\d{1,3})\]/g)].map(m=>Number(m[1])));
+  let n=Math.max(chat.fileTop||0,...used,...cited);
+  turn.files=turn.files.map(f=>f.number&&!used.has(f.number)?f:{...f,number:++n});
+  chat.fileTop=Math.max(n,...turn.files.map(f=>f.number));
+}
+const wireFiles=files=>files.map(({name,kind,text,note,earlier,number,pages})=>({name,kind,text,note:note||"",earlier:!!earlier,...(pages?.length?{pages}:{}),...(number?{number}:{})}));
+const searchable=id=>!!state.providers.find(p=>p.id===id)?.web_search;
+// The model may search unless the person switched it off for this conversation (ADR-0025). The switch lives in this tab:
+// after a reload search is available again, and every approval is asked again too.
+const webOn=chat=>chat.web!==false;
+const webWanted=()=>activeChat()?webOn(activeChat()):state.draftWeb;
 function cloudRequest(chat,turn){
+  numberFiles(chat,turn);
+  const files=wireFiles(filesFor(chat,turn));
   const {history,trimmed,clipped}=historyBefore(chat,turn);
-  return {request:{question:turn.message,provider:turn.provider,...(turn.model?{model:turn.model}:{}),stream:!!turn.stream,options:turn.options||{},visuals:!!turn.visuals,source_ids:turn.pins,conversation:{history},conversation_id:chat.id,...(turn.recall===false?{recall:false}:{})},trimmed,clipped};
+  return {request:{question:turn.message,provider:turn.provider,...(turn.model?{model:turn.model}:{}),stream:!!turn.stream,options:turn.options||{},visuals:!!turn.visuals,source_ids:turn.pins,conversation:{history},conversation_id:chat.id,...(turn.recall===false?{recall:false}:{}),...(turn.web?{web:true}:{}),...(files.length?{files}:{})},trimmed,clipped};
 }
 // Which vault items a turn used (included) and listed (included or excluded), as kind-qualified keys kept apart
 // from its displayed context: a record and a claim can share an id, and an earlier Forget may drop the display.
@@ -375,36 +478,48 @@ function limitMessage(){
 async function send(){
   const text=$("message").value.trim();if(!text)return;
   if(overLimit(text)){updateComposer();$("message").focus();return}
+  if(state.draftFiles.some(f=>f.status==="reading"))return;
+  const files=state.draftFiles.filter(f=>f.status==="ready").map(f=>f.file);
+  if(files.length&&$("provider").value==="local"){fileNotice("Local search reads your memory only. Choose a model to use these files, or remove them.");return}
   const chat=activeChat()||newChat();
   if(pendingTurn(chat)){updateComposer();return}
   // A failed regeneration can be retried only while it is the conversation's last exchange. Sending a new message
   // abandons it, so a later retry can never remove an exchange whose reply the new turns may repeat, together with
   // the record of what that exchange used (ADR-0008 §6.2).
-  for(const t of chat.turns)if(t.replaces&&["error","interrupted"].includes(t.status))retire(t);
-  chat.turns=chat.turns.filter(t=>!(t.replaces&&["error","interrupted"].includes(t.status)));
-  const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),status:"preparing"};
-  chat.turns.push(turn);touch(chat);
+  for(const t of chat.turns.filter(t=>t.replaces&&["error","interrupted"].includes(t.status))){
+    if(await mayDrop(chat,t)){retire(t);chat.turns=chat.turns.filter(x=>x!==t)}
+    else if(t.replaces)return;                     // it could not be checked: the text stays in the box, unsent
+  }
+  const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),files,web:webOn(chat)&&searchable($("provider").value),status:"preparing"};
+  chat.turns.push(turn);touch(chat);state.draftFiles=[];drawDraftFiles();
   $("message").value="";autosize();follow.on=true;draw(chat);
   await run(chat,turn);
 }
 function run(chat,turn,notice=null){return turn.provider==="local"?runLocal(chat,turn):prepare(chat,turn,notice)}
 async function runLocal(chat,turn){
+  turn.sent=true;
   // Local turns call no model and are never part of a cloud conversation (ADR-0008 §1).
   const seq=begin(turn);turn.status="sending";turn.error=null;draw(chat);const started=performance.now();
   try{
-    const data=await api("/api/ask",{method:"POST",body:JSON.stringify({question:turn.message,provider:"local",source_ids:turn.pins,...saveIds(chat,turn)})});
+    const data=await api("/api/ask",{method:"POST",body:JSON.stringify({question:turn.message,provider:"local",source_ids:turn.pins,...(turn.files?.length?{conversation:{history:[]},files:wireFiles(turn.files)}:{}),...saveIds(chat,turn)})});
     if(!current(chat,turn,seq))return;
+    if(turn.stale)return settleStale(chat,turn);
     Object.assign(turn,{context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"local"});remember(turn);afterSave(chat,data.saved,turn);if(!current(chat,turn,seq))return;finish(chat,turn);
-  }catch(e){if(!current(chat,turn,seq))return;turn.status="error";turn.error=`Could not search your vault: ${e.message}`}
+  }catch(e){if(!current(chat,turn,seq))return;if(turn.stale)return settleStale(chat,turn);turn.status="error";turn.error=`Could not search your vault: ${e.message}`}
   draw(chat);
 }
 const STILL_HELD="Your vault still holds an item this tab treats as forgotten, after a deletion whose outcome it could not confirm. Nothing was sent, and nothing can be approved until it is resolved: delete it again in Memory and try again, or reload the page to start afresh.";
 async function prepare(chat,turn,notice=null){
   // Compile and show exactly what this message would send; nothing leaves the device until it is approved.
+  if(turn.sent&&turn.stream){
+    // The server never answers a message id it was told to stop, and a saved reply must not be paid for twice.
+    if(await settle(chat,turn)!=="gone")return;
+    turn.id=uid();turn.sent=false;
+  }
   const seq=begin(turn);
   visualStates.delete(turn);
   Object.assign(turn,{status:"preparing",notice,error:null,plan:null,request:null,
-    context:null,receipt:null,reply:"",usage:null,requestId:null,reportedModel:null,reportedUpstream:null,used:[],listed:[]});draw(chat);
+    context:null,receipt:null,reply:"",usage:null,requestId:null,reportedModel:null,reportedUpstream:null,used:[],listed:[],webUsed:null,research:null});draw(chat);
   const {request,trimmed,clipped}=cloudRequest(chat,turn);
   try{
     const plan=await api("/api/context/compile",{method:"POST",body:JSON.stringify(request)});
@@ -434,20 +549,27 @@ async function prepare(chat,turn,notice=null){
 // A conversation approval (ADR-0016) lives only in this tab and names one provider and model. It covers the person's
 // messages and this conversation's earlier turns, and the private memory items and passages of earlier conversations
 // the person has already been shown in a review here. A plan that would send a memory item or an earlier exchange not
-// yet reviewed in this conversation brings the review back; approving it adds them. It never covers a blocked plan, a
+// yet reviewed in this conversation brings the review back; approving it adds them. Web search is covered only when it was on in the
+// approved review (ADR-0025); the files a person attaches to a message are. It never covers a blocked plan, a
 // provider that is not configured, or a reply another provider wrote inside this conversation.
-const NEW_PRIVATE="This message would send memory or an earlier conversation you have not reviewed in this conversation yet. Later messages that send only what you have reviewed here go without a review again.";
-const planKeys=plan=>[...(plan?.included||[]).map(itemKey),...(plan?.recall?.included||[]).map(r=>`turn:${r.turn_id}`)];
-const sameTarget=(chat,turn)=>!!chat.grant&&chat.grant.provider===turn.provider&&chat.grant.model===(turn.model||"");
+const NEW_PRIVATE="This message would send memory or a passage of an earlier conversation you have not reviewed in this conversation yet. Later messages that send only what you have reviewed here go without a review again.";
+// What was reviewed is the text itself, not only where it came from: recall picks passages for each question, so two
+// questions can quote different parts of one earlier exchange, and a passage not yet shown is new (audit R2).
+const planKeys=plan=>[...(plan?.included||[]).map(i=>`${itemKey(i)}\u0000${i.content??""}`),
+  ...(plan?.recall?.included||[]).map(r=>`turn:${r.turn_id}\u0000${r.message??""}\u0000${r.excerpt??""}`)];
+// The destination is the provider, the model and every setting sent with it. On a router such as OpenRouter the
+// upstream is one of those settings and decides which company receives the conversation (audit R3).
+const settingsKey=o=>JSON.stringify(Object.entries(o||{}).filter(([,v])=>v!==undefined&&v!==null&&v!=="").sort(([a],[b])=>a<b?-1:a>b?1:0));
+const sameTarget=(chat,turn)=>!!chat.grant&&chat.grant.provider===turn.provider&&chat.grant.model===(turn.model||"")&&chat.grant.settings===settingsKey(turn.options);
 const unseen=(chat,turn)=>planKeys(turn.plan).some(k=>!chat.grant.seen.has(k));
 function covered(chat,turn){
   const plan=turn.plan;
-  return !!plan&&sameTarget(chat,turn)&&!plan.disclosure.blocked&&!unseen(chat,turn)
+  return !!plan&&sameTarget(chat,turn)&&(!turn.web||chat.grant.web)&&!plan.disclosure.blocked&&!unseen(chat,turn)
     &&!(plan.conversation?.carryover||[]).length&&!!state.providers.find(p=>p.id===turn.provider)?.ready;
 }
 function approveConversation(chat,turn){
   if(turn.status!=="review")return;
-  chat.grant={provider:turn.provider,model:turn.model||"",seen:new Set(sameTarget(chat,turn)?chat.grant.seen:[])};
+  chat.grant={provider:turn.provider,model:turn.model||"",settings:settingsKey(turn.options),web:!!turn.web,seen:new Set(sameTarget(chat,turn)?chat.grant.seen:[])};
   return approve(chat,turn);
 }
 function revokeGrant(chat){chat.grant=null;updateComposer()}
@@ -455,37 +577,53 @@ async function approve(chat,turn){
   if(turn.status!=="review")return;
   // A plan the person approved by hand in a conversation they approved has been reviewed: it joins what is covered.
   if(!turn.auto&&sameTarget(chat,turn))for(const k of planKeys(turn.plan))chat.grant.seen.add(k);
-  const seq=begin(turn);turn.status="sending";turn.reply="";turn.controller=new AbortController();draw(chat);const started=performance.now();
+  const seq=begin(turn);turn.status="sending";turn.sent=true;turn.reply="";turn.research=null;turn.controller=new AbortController();draw(chat);const started=performance.now();
   const body={...turn.request,approve_cloud_disclosure:true,context_token:turn.plan.context_token,...saveIds(chat,turn)};
   try{
     if(turn.stream){
-      await streamReply(chat,turn,seq,body,started);
+      const ask={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
+      try{await streamReply(chat,turn,seq,signal=>SovereignAccess.fetch("/api/ask",{...ask,signal}),started)}
+      catch(e){if(!e.lost||!current(chat,turn,seq))throw e;await rejoin(chat,turn,seq,started)}
     }else{
       const data=await api("/api/ask",{method:"POST",body:JSON.stringify(body),signal:turn.controller.signal});
       if(!current(chat,turn,seq))return;
-      Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});afterSave(chat,data.saved,turn);
+      if(turn.stale)return settleStale(chat,turn);
+      Object.assign(turn,{reply:data.answer,webUsed:data.web||null,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});afterSave(chat,data.saved,turn);
       if(!current(chat,turn,seq))return;
       remember(turn);finish(chat,turn);
     }
   }catch(e){
     if(!current(chat,turn,seq))return;
+    if(turn.stale)return settleStale(chat,turn);
     // A refusal for stale history has no code of its own: compile again, once, and read the reason there.
-    if(e.status===403&&!turn.rechecked){turn.rechecked=true;return prepare(chat,turn)}
-    if(e.status===409)return prepare(chat,turn,"Your memory, model configuration or conversation changed since the preview. Review the updated context before sending.");
+    if(e.status===403&&!turn.rechecked){turn.rechecked=true;turn.sent=false;return prepare(chat,turn)}
+    if(e.status===409){turn.sent=false;return prepare(chat,turn,"Your memory, model configuration or conversation changed since the preview. Review the updated context before sending.")}
     turn.status=turn.reply?"interrupted":"error";
     turn.error=e.status===503?`${providerName(turn.provider)} is not configured on this computer. Open Connections for setup.`:`The request was refused or interrupted: ${e.message}`;
   }finally{if(current(chat,turn,seq))turn.controller=null}
   draw(chat);
 }
-async function streamReply(chat,turn,seq,body,started){
-  const response=await SovereignAccess.fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:turn.controller.signal});
+// The connection broke, which says nothing about the reply. Phones cut connections whenever they lock.
+const lost=e=>Object.assign(new Error("The connection to your computer was lost."),{lost:true,cause:e});
+async function streamReply(chat,turn,seq,ask,started){
+  // Two reasons to abort: the turn is over (turn.controller), or this connection is stale and is asked for again (link).
+  const link=new AbortController(),owner=turn.controller,both=()=>link.abort();
+  owner.signal.addEventListener("abort",both,{once:true});turn.link=link;
+  try{await readReply(chat,turn,seq,ask,started,link.signal)}
+  catch(e){throw link.signal.aborted&&!owner.signal.aborted?lost(e):e}
+  finally{owner.signal.removeEventListener("abort",both);if(turn.link===link)turn.link=null}
+}
+async function readReply(chat,turn,seq,ask,started,signal){
+  let response;
+  try{response=await ask(signal)}catch(e){throw e.status?e:lost(e)}
   if(!response.ok){let data=null;try{data=await response.json()}catch{}const e=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${response.status}`);e.status=response.status;throw e}
   if(!response.headers.get("content-type")?.includes("application/x-ndjson")||!response.body)throw new Error("Unexpected streaming response.");
-  const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let buffer="",done=false,startedEvent=false,lastDraw=0;
+  const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let buffer="",text="",done=false,startedEvent=false,lastDraw=0;
   try{
     while(true){
-      const next=await reader.read();if(next.done)break;
-      buffer+=decoder.decode(next.value,{stream:true});if(buffer.length>262144)throw new Error("Stream event exceeds the display limit.");
+      let next;try{next=await reader.read()}catch(e){throw lost(e)}
+      if(next.done){if(!done)throw lost();break}
+      buffer+=decoder.decode(next.value,{stream:true});if(buffer.length>16777216)throw new Error("Stream event exceeds the display limit.");
       let end;
       while((end=buffer.indexOf("\n"))>=0){
         const line=buffer.slice(0,end);buffer=buffer.slice(end+1);if(!line.trim())continue;
@@ -493,20 +631,24 @@ async function streamReply(chat,turn,seq,body,started){
         if(done)throw new Error("Unexpected event after completion.");
         if(event.type==="start"){
           if(startedEvent||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Streaming target mismatch.");
-          startedEvent=true;Object.assign(turn,{context:event.context,receipt:event.receipt});remember(turn);
+          startedEvent=true;if(turn.stale)continue;Object.assign(turn,{context:event.context,receipt:event.receipt});remember(turn);
           if(usesForgotten(turn)){invalidateFrom(chat,chat.turns.indexOf(turn),"forget");draw(chat);return}
           scrub(turn);
         }else if(event.type==="delta"){
           if(!startedEvent||typeof event.text!=="string")throw new Error("Invalid streaming text.");
-          if(turn.reply.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
-          turn.reply+=event.text;
+          if(text.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
+          text+=event.text;if(turn.stale)continue;
+          if(text.length>turn.reply.length)turn.reply=text;     // a reply joined again starts over; what is shown never shrinks
           // Throttled redraw with a trailing draw, so text that arrives just before a pause is never left unshown.
           clearTimeout(turn.drawTimer);
           if(performance.now()-lastDraw>100){draw(chat);lastDraw=performance.now()}
           else turn.drawTimer=setTimeout(()=>{if(current(chat,turn,seq)&&turn.status==="sending"){draw(chat);lastDraw=performance.now()}},110);
+        }else if(event.type==="research"){
+          if(!startedEvent||!turn.web||!Array.isArray(event.tasks))throw new Error("Unexpected research event.");
+          if(turn.stale)continue;turn.research=event.tasks;draw(chat);lastDraw=performance.now();
         }else if(event.type==="done"){
           if(!startedEvent||event.complete!==true||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Incomplete streaming response.");
-          done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved,turn);
+          done=true;if(turn.stale)continue;Object.assign(turn,{usage:event.usage,webUsed:event.web||null,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved,turn);
         }else if(event.type==="error"){
           if(event.code==="refusal")turn.reply="";
           throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
@@ -516,27 +658,206 @@ async function streamReply(chat,turn,seq,body,started){
     }
     buffer+=decoder.decode();if(buffer.trim()||!done)throw new Error("Stream ended before confirmed completion.");
     if(!current(chat,turn,seq))return;
+    if(turn.stale){settleStale(chat,turn);return}
     Object.assign(turn,{status:"done",ms:performance.now()-started,plan:null});remember(turn);finish(chat,turn);
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
+// Ask for a running reply again from its first word. When it is no longer running, the vault says how it ended.
+async function rejoin(chat,turn,seq,started){
+  let missing=0;
+  for(let wait=500,since=performance.now();;wait=Math.min(wait*2,8000)){
+    try{await streamReply(chat,turn,seq,signal=>SovereignAccess.fetch(`/api/replies/${encodeURIComponent(turn.id)}`,{signal}),started);return}
+    catch(e){
+      if(!current(chat,turn,seq))return;
+      if(e.status===404){
+        let saved;try{saved=await savedTurn(chat,turn)}catch(x){saved=null;e=lost(x)}
+        if(!current(chat,turn,seq))return;
+        if(turn.stale)return settleStale(chat,turn);      // the vault changed elsewhere: all of the conversation is read again
+        if(saved){adopt(chat,turn,saved);return}
+        // Asked at once, the server may still be preparing the very request whose answer was cut off.
+        if(!e.lost&&++missing>2)throw new Error("The connection was lost and this reply was not saved. It may have been stopped or failed.");
+      }else if(!e.lost)throw e;
+      if(performance.now()-since>10*60*1000)throw new Error("Your computer could not be reached again. If the reply finished, it is saved there: reload to see it.");
+      turn.waiting=true;draw(chat);
+      await new Promise(done=>{const go=()=>{document.removeEventListener("visibilitychange",go);clearTimeout(timer);done()},timer=setTimeout(go,wait);document.addEventListener("visibilitychange",go)});
+      if(!current(chat,turn,seq))return;
+    }finally{turn.waiting=false}
+  }
+}
+async function savedTurn(chat,turn){
+  let data;try{data=await readConversation(chat.id)}catch(e){if(e.status===404)return null;throw e}
+  const found=data.turns.find(t=>t.id===turn.id);
+  return found?storedTurn(found):null;
+}
+// After a reload or an unlock: replies still being written join their conversations and are followed to their end.
+async function joinRunning(){
+  const {replies}=await api("/api/replies");
+  for(const r of replies){
+    let chat=state.chats.find(c=>c.id===r.conversation_id);
+    if(!chat){chat={id:r.conversation_id,turns:[],loaded:true,updated:Date.now(),provider:r.provider,model:r.model};state.chats.unshift(chat)}
+    else if(!chat.loaded){
+      const data=await readConversation(chat.id);
+      chat.turns=savedTurns(chat,data);
+      chat.loaded=true;
+    }
+    if(chat.turns.some(t=>t.id===r.turn_id))continue;
+    const turn={id:r.turn_id,message:r.message,provider:r.provider,model:r.model,options:{},visuals:true,stream:true,pins:[],files:r.files||[],web:!!r.web,reply:"",status:"sending",sent:true,
+      controller:new AbortController(),...(r.replaces?{replaces:r.replaces}:{})};
+    chat.turns.push(turn);const seq=begin(turn);
+    rejoin(chat,turn,seq,performance.now()).catch(e=>{if(!current(chat,turn,seq))return;if(turn.stale)return settleStale(chat,turn);{turn.status=turn.reply?"interrupted":"error";turn.error=e.message}})
+      .finally(()=>{if(current(chat,turn,seq))turn.controller=null;draw(chat)});
+  }
+}
+// iPhones can leave a connection that will never speak again looking open. After a pause, ask again.
+let hiddenAt=0;
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){hiddenAt=performance.now();return}
+  if(SovereignAccess.phone&&performance.now()-hiddenAt>3000)for(const chat of state.chats)for(const turn of chat.turns)if(turn.status==="sending")turn.link?.abort();
+});
+// A retry keeps "without web search" for this message and honours a switch turned off since (ADR-0025).
+function retry(chat,turn){turn.web=turn.web&&webOn(chat);return run(chat,turn)}
 function stopGeneration(chat,turn){
   if(turn.status!=="sending")return;
+  if(turn.stale){settleStale(chat,turn);return}
   retire(turn);turn.status="interrupted";turn.error="Stopped. This incomplete reply is excluded from future context. The provider may already have processed or billed the request.";draw(chat);
+  // Too late to stop: it had finished and was saved, so it is shown as what it is.
+  const seq=turn.seq;
+  const warn=text=>{if(current(chat,turn,seq)){turn.error=`Stopped here, but ${text} Retry or Remove checks first.`;draw(chat)}};
+  turn.stopping?.then(async stopped=>{
+    if(stopped===null)return warn("your computer could not be told, so this reply may still finish and be saved.");
+    if(stopped)return;
+    const saved=await savedTurn(chat,turn);
+    if(saved&&current(chat,turn,seq)){adopt(chat,turn,saved);$("composer-note").textContent="This reply had already finished and was saved before Stop reached your computer.";drawChatList();if(chat.id===state.activeId){const note=$("composer-note").textContent;drawChat();$("composer-note").textContent=note}}
+  }).catch(()=>warn("your computer could not be asked whether this reply had already been saved."));
 }
-function cancel(chat,turn){
-  retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
-  if(!turn.replaces&&!$("message").value.trim()){$("message").value=turn.message;autosize()}
+async function cancel(chat,turn){
+  if(turn.status==="sending")retire(turn);
+  if(!await mayDrop(chat,turn))return;
+  retire(turn);discard(chat,turn);chat.turns=chat.turns.filter(t=>t!==turn);
+  if(!turn.replaces&&!$("message").value.trim()){$("message").value=turn.message;restoreFiles(turn);autosize()}
   draw(chat);$("message").focus();
 }
 function regenerate(chat,turn){
   if(pendingTurn(chat))return;
-  const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,status:"preparing",replaces:turn.id};
+  const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,files:turn.files||[],web:webOn(chat)&&searchable($("provider").value),status:"preparing",replaces:turn.id};
   chat.turns.push(again);draw(chat);run(chat,again);
 }
-function editLast(chat,turn){
-  if(turn.status==="done"&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
+async function editLast(chat,turn){
+  if(["done","local"].includes(turn.status)&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
+  if(!await mayDrop(chat,turn))return;
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
-  $("message").value=turn.message;autosize();draw(chat);$("message").focus();
+  $("message").value=turn.message;restoreFiles(turn);autosize();draw(chat);$("message").focus();discard(chat,turn);
+}
+function restoreFiles(turn){
+  // The message returns with its own files; ones attached to the draft meanwhile stay, visibly, after them.
+  if(!turn.files?.length)return;
+  state.draftFiles=[...turn.files.map(({number,...file})=>({id:uid(),name:file.name,status:"ready",file})),...state.draftFiles];drawDraftFiles();
+}
+// --- Files and web search (ADR-0025) ------------------------------------------------------------------------------
+// The server reads a file into text on this computer and forgets it; the tab holds the text until its message is sent.
+function fileNotice(text){const note=$("composer-note");note.textContent=text;note.classList.add("bad")}
+function carriedFiles(){const chat=activeChat();return chat?filesFor(chat,{id:"next"}):[]}
+async function attachFiles(list){
+  for(const picked of list){
+    const held=carriedFiles().length+state.draftFiles.filter(f=>f.status!=="error").length;
+    const entry={id:uid(),name:picked.name||"file",status:"reading"},wanted=()=>state.draftFiles.includes(entry);state.draftFiles.push(entry);drawDraftFiles();
+    try{
+      if(held>=state.files.max_files)throw new Error(`one conversation carries at most ${state.files.max_files} files`);
+      if(picked.size>state.files.max_file_bytes)throw new Error(`it is larger than ${Math.round(state.files.max_file_bytes/1048576)} MB`);
+      if(!picked.size)throw new Error("it is empty");
+      const data=await new Promise((done,fail)=>{const r=new FileReader();r.onload=()=>done(String(r.result).split(",",2)[1]||"");r.onerror=()=>fail(new Error("it could not be opened"));r.readAsDataURL(picked)});
+      const file=await api("/api/files/read",{method:"POST",body:JSON.stringify({name:entry.name,data})});
+      if(!wanted())continue;                                  // removed while it was being read
+      const others=[...carriedFiles(),...state.draftFiles.filter(f=>f.file).map(f=>f.file)],total=others.reduce((n,f)=>n+f.text.length,file.text.length);
+      if(others.reduce((n,f)=>n+(f.pages?.length||0),file.pages?.length||0)>state.files.max_request_pages){
+        if(file.kind==="image"||!file.text.trim()||file.text.startsWith("[Picture only:"))throw new Error(`this conversation already holds its limit of ${state.files.max_request_pages} page pictures`);
+        file.pages=[];file.note=("Read as text only, because this conversation holds its limit of page pictures: formulas and figures may be lost. "+(file.note||"")).slice(0,500);
+      }
+      if(total>state.files.max_request_chars)throw new Error("this conversation's files would hold too much text");
+      Object.assign(entry,{status:"ready",file});
+    }catch(e){if(!wanted())continue;Object.assign(entry,{status:"error",error:e.message})}
+    drawDraftFiles();
+  }
+}
+function drawDraftFiles(){
+  const box=$("draft-files");box.replaceChildren();box.hidden=!state.draftFiles.length;
+  for(const f of state.draftFiles){
+    const chip=el("span","pin file-chip"+(f.status==="error"?" failed":""));
+    if(f.status==="ready"){const open=button(f.name,()=>showFile(f.file),"file-open");open.title="Show the text a model would receive";chip.append(open,el("small","",fileSize(f.file)))}
+    else chip.append(el("span","",f.status==="reading"?`Reading ${f.name}…`:`${f.name} was not attached: ${f.error}`));
+    const x=button("×",()=>{const at=state.draftFiles.indexOf(f);state.draftFiles=state.draftFiles.filter(d=>d!==f);drawDraftFiles();
+      const rest=box.querySelectorAll(".pin-remove");(rest[Math.min(at,rest.length-1)]||$("message")).focus()},"pin-remove");
+    x.setAttribute("aria-label",`Remove ${f.name}`);chip.append(x);
+    box.append(chip);
+  }
+  updateComposer();
+}
+const fileSize=f=>[f.pages?.length&&f.kind!=="image"?`${f.pages.length} page${s(f.pages.length)}`:"",f.kind==="image"?"picture":`${compact([...f.text].length)} characters`].filter(Boolean).join(" · ");
+// A page picture is decoded in memory and drawn on a canvas: the page's policy loads no image from any address.
+function pagePicture(f,p,height){
+  const c=el("canvas","page-picture");c.setAttribute("role","img");c.setAttribute("aria-label",f.kind==="image"?f.name:`${f.name}, page ${p.page}`);
+  const bytes=Uint8Array.from(atob(p.data),x=>x.charCodeAt(0));
+  createImageBitmap(new Blob([bytes],{type:"image/jpeg"}),height?{resizeHeight:height,resizeQuality:"high"}:{}).then(b=>{c.width=b.width;c.height=b.height;c.getContext("2d").drawImage(b,0,0);b.close()},()=>c.replaceWith(el("p","micro","This picture cannot be shown.")));
+  return c;
+}
+function fileChip(f){const b=button(f.name,()=>showFile(f),"file-sent");b.title=`${fileSize(f)}. Show the text read from this file.`;return b}
+function showFile(f){
+  const dialog=el("dialog","model-dialog file-dialog");dialog.setAttribute("aria-label",`Text of ${f.name}`);
+  const header=el("header");header.append(el("h2","",f.name),button("Close",()=>dialog.close(),"secondary"));
+  dialog.append(header,el("p","model-note",[`${fileSize(f)} read on this computer. ${f.pages?.length?"These pictures and this text are":"This text is"} what a model can receive; the original file is not kept.`,f.note].filter(Boolean).join(" ")));
+  if(f.pages?.length){const strip=el("div","page-strip");for(const p of f.pages)strip.append(pagePicture(f,p));dialog.append(strip)}
+  const shown=f.kind==="image"?"":f.text.slice(0,100000);if(shown)dialog.append(el("pre","file-text",shown));
+  if(shown&&shown.length<f.text.length)dialog.append(el("p","model-note","The first 100,000 characters are shown here."));
+  dialog.addEventListener("close",()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+}
+function drawWeb(){
+  const b=$("web-toggle"),can=searchable($("provider").value),on=can&&webWanted();
+  const held=["preparing","review","blocked"].includes(pendingTurn(activeChat())?.status);   // its request is already fixed
+  b.disabled=!can||held;b.setAttribute("aria-pressed",String(on));b.setAttribute("aria-label",`Web search ${on?"on":"off"}`);
+  b.title=!can?"Web search is available with Claude and ChatGPT.":held?"Approve or cancel the message above first.":on?"The model searches the web when your message needs it. Press to turn this off for this conversation.":"Web search is off for this conversation. Press to let the model search when your message needs it.";
+}
+function toggleWeb(){
+  const chat=activeChat();if(chat){chat.web=!webOn(chat);if(!chat.web&&chat.grant)chat.grant.web=false}else state.draftWeb=!state.draftWeb;
+  updateComposer();
+}
+const pageKey=u=>{try{return new URL(u).href}catch{return null}};
+function pageLink(url,text){const a=el("a","web-link",text);a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.title=url;return a}
+const pageHost=u=>{try{return new URL(u).hostname.replace(/^www\./,"")}catch{return ""}};
+const TASK_STATE={waiting:"waiting",searching:"searching",done:"done",failed:"did not finish",held:"held back"};
+// The tasks sent to the searchers (ADR-0031): each searcher received the words shown here and nothing else.
+function researchView(tasks){
+  const box=el("ul","research-tasks");
+  for(const t of tasks){const li=el("li",t.state);li.append(el("span","research-title",t.title),el("small","",TASK_STATE[t.state]||t.state));
+    li.append(el("p","",t.state==="held"?`Not searched, because ${t.reason}.`:t.state==="searching"&&t.queries.length?t.queries.at(-1):t.task));box.append(li)}
+  return box;
+}
+const taskLines=turn=>(turn.research||[]).flatMap(t=>[t.state==="held"?`Held back, because ${t.reason}: ${t.task}`:`Task${t.state==="done"?"":t.state==="waiting"?" (not started)":" (did not finish)"}: ${t.task}`,...(t.queries||[]).map(q=>isQuery(q)?q:`\u201c${q}\u201d`)]);
+const isQuery=q=>!/^(Task: |Task \(|Held back, because |Held back: |Not listed: )/.test(q);     // research.KINDS
+// A task held back leaves only when the person writes it: this puts its words in the message box, to edit and send.
+function heldLine(q){
+  const line=el("p","web-query web-task",q),task=/^Held back(, because |: )/.test(q)&&q.slice(q.indexOf(": ")+2);
+  if(task){const b=button("Search this anyway",()=>{const box=$("message");box.value=[box.value.trim(),`Search the web for this: ${task}`].filter(Boolean).join("\n\n");autosize();box.focus()});b.classList.add("held-allow");b.title="Puts the task in your message, so that you can change it before you send it.";line.append(" ",b)}
+  return line;
+}
+const isFare=p=>p.title.startsWith("Live fares ")&&p.url.startsWith("https://www.google.com/travel/flights?q=");     // web.fares
+// One closed line under the reply holds every link and every search. Only a task that was held back stays in sight,
+// because the person may want to act on it.
+function sourcesView(web){
+  const box=el("div","web-sources"),held=q=>!isQuery(q)&&q.startsWith("Held back"),live=web.sources.filter(isFare),n=web.sources.length-live.length;
+  // Opened pages are listed with the searches but are not searches; those too many to list still count.
+  const searches=web.queries.reduce((sum,q)=>sum+(isQuery(q)?!q.startsWith("Opened "):Number(q.match(/^Not listed: (\d+)/)?.[1]||0)),0);
+  const count=searches?`${searches} search${searches===1?"":"es"}`:"";
+  const rest=web.queries.filter(q=>!held(q)),d=el("details","items"),lines=el("div","web-queries");
+  for(const q of rest)lines.append(el("p",isQuery(q)?"web-query":"web-query web-task",q));
+  if(web.sources.length){
+    d.append(el("summary","",[n&&(web.cited===false?`${n} page${s(n)} found, none cited`:`${n} source${s(n)}`),live.length&&`${live.length} live fare link${s(live.length)}`,count].filter(Boolean).join(" \u00b7 ")));
+    const list=el("ol");for(const p of web.sources){const li=el("li");li.append(pageLink(p.url,p.title),el("small","",pageHost(p.url)));list.append(li)}
+    d.append(list);
+    if(rest.length){const more=el("details","items");more.append(el("summary","","What was searched"),lines);d.append(more)}
+  }else if(rest.length)d.append(el("summary","",count?`Searched the web \u00b7 ${count}`:"Research tasks"),lines);
+  if(d.childElementCount)box.append(d);
+  for(const q of web.queries.filter(held))box.append(heldLine(q));
+  return box;
 }
 // Remove one exchange (your message and its reply) and keep the rest of the conversation. It leaves future context
 // only; a copy already sent to a provider is outside VELA's control. Clearing any message clears a manual title, the
@@ -564,6 +885,7 @@ async function readList(add=false){
   const seq=++listSeq;
   const data=await api("/api/conversations");
   if(seq!==listSeq)return;
+  listRead=true;
   const now=new Map(data.conversations.map(c=>[c.id,c]));
   // A conversation the vault no longer holds leaves the list, unless it is open here with something still to show.
   state.chats=state.chats.filter(c=>!(c.saved&&!c.loaded&&!now.has(c.id)));
@@ -579,6 +901,7 @@ async function readList(add=false){
   drawChatList();drawChat();
 }
 function refreshUnopened(){
+  if(!listRead){listSeq++;return}                 // the first reading is still on its way: it is dropped and repeated
   if(!state.chats.some(c=>c.saved&&!c.loaded)){listSeq++;return}
   blankUnopened();drawChatList();
   readList().catch(()=>{});
@@ -633,7 +956,7 @@ function purgeForgotten(keys,reason="forget"){
       const pending=pendingTurn(chat),keep=pending&&pending.status!=="sending"&&!usesForgotten(pending)?pending:null;
       const saved=chat.saved&&reason!=="unknown";
       invalidateFrom(chat,index,reason);
-      if(saved)reloadChat(chat,keep,0,reason).then(ok=>{if(ok&&keep&&chat.turns.includes(keep))prepare(chat,keep,chat.loaded?MEMORY_CHANGED:UNREADABLE)});
+      if(saved)reloadChat(chat,keep,0,reason).then(ok=>{if(ok&&keep&&!keep.settling&&chat.turns.includes(keep))prepare(chat,keep,chat.loaded?MEMORY_CHANGED:UNREADABLE)});
       if(saved&&keep)reading.add(keep);
     }else if(chat.saved&&chat.loaded)readTitles(chat);
     for(const turn of chat.turns)scrub(turn);
@@ -661,7 +984,7 @@ const restoredChats=r=>` Restored ${r.conversations_restored} conversation${s(r.
  +(r.conversation_turns_cleared?` Exchanges saved here and removed because they followed from something the backup says was forgotten: ${r.conversation_turns_cleared}.`:"");
 function invalidateReviews(notice,except=new Set()){
   for(const chat of state.chats)for(const turn of chat.turns)
-    if(!except.has(turn)&&turn.provider!=="local"&&["review","blocked","preparing"].includes(turn.status))prepare(chat,turn,notice);
+    if(!except.has(turn)&&turn.provider!=="local"&&!turn.settling&&["review","blocked","preparing"].includes(turn.status))prepare(chat,turn,notice);
   drawChat();drawChatList();
 }
 
@@ -719,12 +1042,13 @@ function emptyState(){
   const ideas=el("div","suggestions");
   for(const [label,text] of [["What have I recorded about…","What have I recorded about "],["Stress-test an idea","Stress-test this idea: "],["Brainstorm directions","Brainstorm directions for "]])
     ideas.append(button(label,()=>{$("message").value=text;autosize();$("message").focus()},"suggestion"));
-  box.append(ideas,button("Explore example conversations",showExamples,"text-button"),el("p","micro","Prototype: synthetic or non-sensitive data only. Conversations live only in this tab; reloading clears them."));
+  box.append(ideas,button("Explore example conversations",showExamples,"text-button"),el("p","micro","Prototype: synthetic or non-sensitive data only. Conversations are saved in your vault on this computer until you delete them."));
   return box;
 }
 function userMessage(chat,turn,isLast){
   const row=el("div","msg user");row.append(el("div","bubble",turn.message));
   const meta=el("div","msg-meta");
+  for(const f of turn.files||[])meta.append(fileChip(f));
   if(turn.pins?.length)meta.append(el("span","",`${turn.pins.length} pinned record${s(turn.pins.length)}`));
   if(turn.replaces)meta.append(el("span","","Regenerating the reply above"));
   if(isLast&&["done","local","error"].includes(turn.status))meta.append(button("Edit",()=>editLast(chat,turn)));
@@ -738,18 +1062,24 @@ function turnView(chat,turn,isLast){
   if(turn.status==="sending"){
     if(local)return pendingLine("Searching your vault…","searching");
     const wrap=el("div","msg assistant streaming"),target=`${providerName(turn.provider)}${turn.model?" · "+turn.model:""}`;
-    if(!turn.reply)wrap.append(pendingLine(`Waiting for ${target}…`,"waiting"));
+    if(turn.waiting)wrap.append(pendingLine("Reconnecting to your computer. The reply continues there…","waiting"));
+    const working=turn.research?.some(t=>["waiting","searching"].includes(t.state));
+    if(turn.research)wrap.append(researchView(turn.research));
+    if(working)wrap.append(activity("orbit",`Researching: ${turn.research.filter(t=>["done","failed"].includes(t.state)).length} of ${turn.research.filter(t=>t.state!=="held").length} searches finished`,"researching"));
+    else if(turn.research&&!turn.reply)wrap.append(activity("orbit","Writing the answer from what was found…","writing"));
+    else if(!turn.reply){if(!turn.waiting)wrap.append(pendingLine(`Waiting for ${target}…`,"waiting"))}
     else{
       const open=openVisualAt(turn.reply);                  // an unfinished visual specification is not shown as raw JSON
-      wrap.append(renderTurn(turn,undefined,open<0?turn.reply:turn.reply.slice(0,open)));
-      wrap.append(open>=0?activity("wave","Receiving a visual specification…","visual"):activity("orbit",`Streaming from ${target}`,"streaming"));
+      wrap.append(renderTurn(turn,arrivingCite,open<0?settleMarkdown(turn.reply):turn.reply.slice(0,open)));
+      if(!working)wrap.append(open>=0?activity("wave","Receiving a visual specification…","visual"):activity("orbit",`Streaming from ${target}`,"streaming"));
     }
     wrap.append(button("Stop generation",()=>stopGeneration(chat,turn),"secondary"));return wrap;
   }
   if(turn.status==="interrupted"){
     const wrap=el("div","msg assistant interrupted");if(turn.reply)wrap.append(renderTurn(turn));
     wrap.append(el("p","notice",turn.error||"Incomplete reply. Excluded from future context."));
-    wrap.append(button("Retry with fresh approval",()=>run(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));return wrap;
+    if(turn.research?.length)wrap.append(sourcesView({sources:[],queries:taskLines(turn)}));
+    wrap.append(button("Retry with fresh approval",()=>retry(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));return wrap;
   }
   if(turn.status==="review"||turn.status==="blocked")return reviewCard(chat,turn);
   if(["done","local"].includes(turn.status)){
@@ -758,7 +1088,8 @@ function turnView(chat,turn,isLast){
     return view;
   }
   const wrap=el("div","msg assistant failed");wrap.append(el("p","",turn.error||"Something went wrong."));
-  const actions=el("div","review-actions");actions.append(button("Try again",()=>run(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));
+  if(turn.research?.length)wrap.append(sourcesView({sources:[],queries:taskLines(turn)}));
+  const actions=el("div","review-actions");actions.append(button("Try again",()=>retry(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));
   wrap.append(actions);return wrap;
 }
 // `vault`: the vault said what it removed, one by one; otherwise this tab cleared everything from the first affected message on.
@@ -821,7 +1152,7 @@ function searchedPart(message){
 function reviewCard(chat,turn){
   const plan=turn.plan,provider=providerName(turn.provider),ready=!!state.providers.find(p=>p.id===turn.provider)?.ready;
   const card=el("div","msg review");card.setAttribute("role","group");card.setAttribute("aria-label",`Review before sending to ${provider}`);
-  card.append(el("div","review-title",`Review what leaves this device → ${provider}${turn.model?" / "+turn.model:""}`));
+  card.append(el("div","review-title",`${onThisComputer(turn.provider)?"Review what the model on this computer reads":"Review what leaves this device"} → ${provider}${turn.model?" / "+turn.model:""}`));
   const profile=plan.target||plan.outbound?.profile||plan.profile;
   if(profile){const details=el("details","request-profile");details.append(el("summary","","Request configuration"),el("pre","",JSON.stringify(profile,null,2)));card.append(details)}
   if(turn.notice)card.append(el("p","notice",turn.notice));
@@ -832,9 +1163,16 @@ function reviewCard(chat,turn){
     const parts=["your message"];
     if(conv.sent_messages)parts.push(`${conv.sent_messages} earlier message${s(conv.sent_messages)} of this conversation`);
     parts.push(plan.included.length?`${plan.included.length} item${s(plan.included.length)} from your memory (${memory} approved memory, ${evidence} evidence; all ${plan.disclosure.outbound_sensitivities.join(", ")})`:"no item from your memory for this message");
+    const files=plan.files?.files||[],partial=files.filter(f=>f.sent_chars<f.chars);
+    const pictures=files.reduce((n,f)=>n+f.pages.length,0),unseen=files.filter(f=>f.pages.length<f.held_pages);
+    if(files.length)parts.push(`text from ${files.length} attached file${s(files.length)}${pictures?` with ${pictures} page${s(pictures)} as picture${s(pictures)}`:""}`);
     const quoted=plan.recall?.included||[],writers=[...new Set(quoted.map(r=>r.provider).filter(p=>p!==turn.provider))];
     if(quoted.length)parts.push(`passages from ${quoted.length} earlier exchange${s(quoted.length)} in your other conversations`);
-    card.append(el("p","review-summary",`Leaves this device: ${listJoin(parts)}.`));
+    card.append(el("p","review-summary",`${onThisComputer(turn.provider)?"Goes to the model on this computer":"Leaves this device"}: ${listJoin(parts)}.`));
+    const exposed=[plan.included.length&&"your memory",quoted.length&&"your other conversations",files.length&&"your files",conv.sent_messages&&"earlier messages here"].filter(Boolean);
+    if(turn.web)card.append(el("p","warn web-warning",`The web is searched if this message needs it. ${provider} writes short search tasks, and each goes to a separate ${provider} searcher that sees only its task, not ${exposed.length?listJoin(exposed).replace(/ and ([^,]*)$/," or $1"):"your memory, files or conversations"}. A task that copies a sentence, an amount, a long number or an address from private material is held back. VELA cannot recognise a private detail put into other words, a name or a short phrase${pictures?", or words copied from a picture":""}. Every task and query is listed with the reply.`));
+    if(partial.length)card.append(el("p","micro",`Only part of ${partial.length===1?`"${partial[0].name}"`:`${partial.length} files`} fits: the opening and the passages closest to your message are sent, and the model is told so.`));
+    if(unseen.length)card.append(el("p","micro",pictures?`Some pages of ${listJoin(unseen.map(f=>`"${f.name}"`))} are sent as text only: their formulas and figures may be lost, and the model is told so.`:`${provider} receives the text of ${listJoin(unseen.map(f=>`"${f.name}"`))} but not the pages as pictures, so formulas and figures may be lost. Claude and ChatGPT can see them.`));
     if(writers.length)card.append(el("p","warn",`The earlier passages include replies written by ${listJoin(writers.map(providerName))}: approving sends them to ${provider}.`));
     if(searchedPart(turn.message))card.append(el("p","micro search-scope",searchedPart(turn.message)));
     // Admission is not redisclosure: earlier messages can repeat what memory said in an earlier turn (ADR-0008 §6.4).
@@ -850,9 +1188,18 @@ function reviewCard(chat,turn){
   }
   card.append(itemsDetails(`Memory and evidence to send (${plan.included.length})`,plan.included,plan.included.length>0&&plan.included.length<=3));
   if(plan.excluded.length)card.append(itemsDetails(`Considered but not used (${plan.excluded.length})`,plan.excluded,false));
+  if(plan.recall?.search==="words"&&plan.recall.scanned)card.append(el("p","micro","Earlier conversations were searched by their words only. The local model that finds related ideas is not installed or is still reading your saved conversations."));
   if(plan.recall?.matched){
     card.append(recallDetails(`Earlier conversations to send (${plan.recall.included.length})`,plan.recall.included,plan.recall.included.length>0&&plan.recall.included.length<=3));
     if(plan.recall.excluded.length){const more=plan.recall.excluded_omitted||0;card.append(recallDetails(`Earlier conversations found but not sent (${plan.recall.excluded.length+more})`+(more?` · first ${plan.recall.excluded.length} listed`:""),plan.recall.excluded,false))}
+  }
+  if(plan.files){
+    const d=el("details","items");d.open=true;d.append(el("summary","",`Files to send (${plan.files.files.length})`));
+    const held=filesFor(chat,turn);
+    plan.files.files.forEach((f,i)=>{const node=el("div","context-item");node.append(el("small","",[`▢ file [${f.label}]`,f.earlier?"attached earlier in this conversation":"attached to this message",f.sent_chars===f.chars?`${compact(f.chars)} characters, all sent`:`${compact(f.sent_chars)} of ${compact(f.chars)} characters sent`].join(" · ")),held[i]?fileChip(held[i]):document.createTextNode(f.name));if(f.note)node.append(el("small","file-note",f.note));
+      if(f.pages.length&&held[i]){const sent=new Set(f.pages.map(p=>p.page)),strip=el("div","page-strip small");for(const p of held[i].pages.filter(p=>sent.has(p.page)))strip.append(pagePicture(f,p,240));node.append(strip)}
+      d.append(node)});
+    card.append(d);
   }
   if(plan.outbound){const d=el("details","payload");d.append(el("summary","","Exact payload"),el("pre","",plan.outbound.messages.map(m=>`[${m.role}]\n${m.content}`).join("\n\n")));card.append(d)}
   if(plan.outbound?.request){const wire=el("details","request-profile");wire.append(el("summary","","Exact provider body including visual instructions"),el("pre","",JSON.stringify(plan.outbound.request,null,2)));card.append(wire)}
@@ -862,8 +1209,9 @@ function reviewCard(chat,turn){
   actions.append(standing,go,button("Cancel",()=>cancel(chat,turn),"secondary"));
   if(plan.recall?.included.length)actions.append(button("Send without earlier conversations",()=>{turn.recall=false;prepare(chat,turn)},"secondary"));
   else if(turn.recall===false)actions.append(button("Search earlier conversations",()=>{turn.recall=true;prepare(chat,turn)},"secondary"));
+  if(turn.web)actions.append(button("Send without web search",()=>{turn.web=false;prepare(chat,turn)},"secondary"));
   card.append(actions);
-  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent. You are asked again if the model changes, a plan is blocked or the page is reloaded. Sensitive items never leave this device. The provider's retention policy applies.`));
+  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only${turn.web?"; if it needs the web, the search tasks, and then this payload again with what was found":""}. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, the files you attach here, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent.${turn.web?" It includes web search when a message needs it. Searchers see only the tasks written for them, but a task could still carry a private detail in other words, or a name.":" It does not include web search."} You are asked again if the model changes, web search is newly turned on, a plan is blocked or the page is reloaded. ${onThisComputer(turn.provider)?"Sensitive items are not given to the model.":"Sensitive items never leave this device. The provider's retention policy applies."}`));
   return card;
 }
 // ADR-0015: passages of other saved conversations. Shown as discussion, never as memory or evidence.
@@ -875,9 +1223,11 @@ function recallNode(r){
   node.append(el("strong","recalled-title",r.title?titleOf(r.title):"Untitled conversation"));
   if(r.excerpt!==undefined){node.append(el("p","recalled-asked",`You asked: ${r.message}`),el("p","recalled-excerpt",r.excerpt))}
   else if(r.message)node.append(el("p","recalled-asked",`You asked: ${r.message}`));
+  if(RECALL_VIA[r.via])node.append(el("small","recalled-via",RECALL_VIA[r.via]+(r.via!=="meaning"&&r.matched_terms?.length?`: ${r.matched_terms.slice(0,8).join(", ")}`:"")));
   if(state.chats.some(c=>c.id===r.conversation_id))node.append(button("Open conversation ↗",()=>openConversation(r.conversation_id)));
   return node;
 }
+const RECALL_VIA={meaning:"Found because it is about something related",words:"Found by shared words",words_and_meaning:"Found by meaning and shared words"};
 const RECALL_REASON={sensitive_cloud:"used memory that may not leave this device",budget_exceeded:"left out by the size limit"};
 function recallDetails(title,items,open){
   const d=el("details","items");d.open=open;d.append(el("summary","",title));
@@ -890,31 +1240,58 @@ function itemsDetails(title,items,open){
   for(const x of items)d.append(itemNode(x));
   return d;
 }
+// While a reply arrives its labels already look like citations, so nothing shifts at the end; they open once it is complete.
+const arrivingCite=label=>el("span","cite",label);
+const ICON={copy:["M5.5 5.5h7v7h-7z","M3.5 10.5v-7h7"],redo:["M12.8 8a4.8 4.8 0 1 1-1.5-3.5","M12.8 2.2v2.9H9.9"],remove:["M3 4.5h10","M6 4.5v-1.5h4v1.5","M4.5 4.5l.6 8.5h5.8l.6-8.5"]};
+function withIcon(b,name){
+  const mark=svgEl("svg",{viewBox:"0 0 16 16","aria-hidden":"true",class:"action-icon"});for(const d of ICON[name])mark.append(svgEl("path",{d}));
+  b.replaceChildren(mark,el("span","",b.textContent));return b;
+}
+// Under a reply: what you can do with it and who wrote it, then one line that says what was sent. Everything else
+// (reported model, tokens, the memory and conversations used) is one click away and stays open once opened.
+function replyFooter(chat,turn,isLast,quoted,sentFiles){
+  const foot=el("div","reply-foot"),bar=el("div","msg-meta reply-actions");
+  bar.append(withIcon(button("Copy",e=>copy(turn.reply,e.currentTarget)),"copy"));
+  if(isLast){const target=$("provider").value;bar.append(withIcon(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)),"redo"))}
+  bar.append(withIcon(removeButton(chat,turn),"remove"));
+  // A dated or prefixed name of the same model is a detail; a different model is said at once.
+  const said=turn.reportedModel,other=said&&turn.model&&!said.includes(turn.model)&&!turn.model.includes(said)?said:"";
+  bar.append(el("span","reply-model",[providerName(turn.provider),turn.model||"",other?`answered by ${other}`:"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:""].filter(Boolean).join(" · ")));
+  const used=turn.context?.included.length,earlier=turn.receipt?.conversation?.sent_messages||0;
+  const sent=used===undefined?"":`${turn.auto?"Sent under this conversation's approval: ":"Sent "}${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}${sentFiles.length?` · ${sentFiles.length} file${s(sentFiles.length)}`:""}`;
+  const more=el("details","reply-details");more.open=!!turn.detailsOpen;more.addEventListener("toggle",()=>{turn.detailsOpen=more.open});
+  more.append(el("summary","",sent||(turn.auto?"Sent under this conversation's approval":"Reply details")));
+  const facts=el("p","reply-facts");
+  facts.append(el("span","",`Reported model: ${turn.reportedModel||"not supplied"}${turn.reportedUpstream?" · upstream: "+turn.reportedUpstream:""}`));
+  if(turn.web&&!turn.webUsed?.queries.length)facts.append(el("span","","No web search was needed"));
+  if(turn.usage)facts.append(el("span","tokens",`Tokens: ${turn.usage.input_tokens?.toLocaleString("en-US")??"?"} in / ${turn.usage.output_tokens?.toLocaleString("en-US")??"?"} out · cost unavailable`));
+  more.append(facts);
+  const few=list=>list.length>0&&list.length<=3;
+  if(quoted.length)more.append(recallDetails(`Earlier conversations used (${quoted.length})`,quoted,few(quoted)));
+  if(turn.context){more.append(itemsDetails(`Memory used (${turn.context.included.length})`,turn.context.included,few(turn.context.included)));}
+  foot.append(bar,more);
+  // What a Forget took away is said in view, never only inside the closed details.
+  const removed=turn.context?removedNote(turn.context):el("p","micro","Memory details for this reply were removed from this tab after a Forget.");
+  if(removed)foot.append(removed);
+  return foot;
+}
 function replyView(chat,turn,isLast){
   const wrap=el("div","msg assistant");const labels=new Map((turn.context?.included||[]).map(x=>[x.label,x]));
   const quoted=turn.context?.recall?.included||[],earlierLabels=new Map(quoted.map(r=>[r.label,r]));
+  const sentFiles=filesFor(chat,turn);
   const cite=label=>{
+    if(label[0]==="F"){const f=sentFiles.find(x=>x.number===Number(label.slice(1)));if(!f)return el("span","cite unknown",`[${label}]`);const chip=button(label,()=>showFile(f),"cite");chip.title=`File: ${f.name}`;return chip}
     const r=earlierLabels.get(label);
     if(r){const chip=button(label,()=>openConversation(r.conversation_id),"cite");chip.title=`Earlier conversation: ${r.title||"Untitled"}`;return chip}
     const x=labels.get(label);if(!x)return el("span","cite unknown",`[${label}]`);
     const chip=button(label,()=>openProvenance(x.type==="claim"?"claim":"record",x.id),"cite");
     chip.title=`${x.role==="approved_memory"?"Approved memory":"Evidence"}: ${x.content.length>200?x.content.slice(0,200)+"…":x.content}`;return chip;
   };
+  const pages=new Set((turn.webUsed?.sources||[]).map(p=>pageKey(p.url)));
+  cite.link=href=>{const key=pageKey(href);return key&&pages.has(key)?pageLink(href):null};
   wrap.append(renderTurn(turn,cite));
-  const used=turn.context?.included.length,earlier=turn.receipt?.conversation?.sent_messages||0;
-  const meta=el("div","msg-meta");
-  meta.append(el("span","",[providerName(turn.provider),turn.model||"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:"",
-    used===undefined?"":`sent ${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}`].filter(Boolean).join(" · ")));
-  if(turn.auto)meta.append(el("span","auto-sent","sent under this conversation's approval"));
-  meta.append(el("span","",`Reported model: ${turn.reportedModel||"not supplied"}${turn.reportedUpstream?" · upstream: "+turn.reportedUpstream:""}`));
-  if(turn.usage){meta.append(el("span","usage",`Tokens: ${turn.usage.input_tokens??"?"} in / ${turn.usage.output_tokens??"?"} out · cost unavailable`))}
-  meta.append(button("Copy",e=>copy(turn.reply,e.currentTarget)));
-  if(isLast){const target=$("provider").value;meta.append(button(target===turn.provider?"Regenerate":`Regenerate with ${providerName(target)}`,()=>regenerate(chat,turn)))}
-  meta.append(removeButton(chat,turn));
-  wrap.append(meta);
-  if(quoted.length)wrap.append(recallDetails(`Earlier conversations used (${quoted.length})`,quoted,false));
-  if(turn.context){wrap.append(itemsDetails(`Memory used (${turn.context.included.length})`,turn.context.included,false));const removed=removedNote(turn.context);if(removed)wrap.append(removed)}
-  else wrap.append(el("p","micro","Memory details for this reply were removed from this tab after a Forget."));
+  if(turn.webUsed)wrap.append(sourcesView(turn.webUsed));
+  wrap.append(replyFooter(chat,turn,isLast,quoted,sentFiles));
   return wrap;
 }
 const removedNote=ctx=>ctx?.removed?el("p","micro",`${ctx.removed} item${s(ctx.removed)} considered for this message ${ctx.removed===1?"was":"were"} removed from this tab after you forgot or deleted ${ctx.removed===1?"it":"them"}.`):null;
@@ -934,7 +1311,7 @@ function localView(chat,turn,isLast){
   meta.append(removeButton(chat,turn));
   wrap.append(meta);return wrap;
 }
-async function copy(text,btn){try{await navigator.clipboard.writeText(text);btn.textContent="Copied"}catch{btn.textContent="Copy failed"}setTimeout(()=>{btn.textContent="Copy"},1500)}
+async function copy(text,btn){const label=btn.querySelector("span")||btn;try{await navigator.clipboard.writeText(text);label.textContent="Copied"}catch{label.textContent="Copy failed"}setTimeout(()=>{label.textContent="Copy"},1500)}
 
 // --- Composer, pins and views ----------------------------------------------------------------------------------
 // Starters are editable user text, not a persistent mode or a hidden system instruction. They use the ordinary
@@ -964,9 +1341,10 @@ function updateLimit(){
 }
 function updateComposer(){
   const pending=pendingTurn(activeChat()),id=$("provider").value,p=state.providers.find(x=>x.id===id);
-  const grant=activeChat()?.grant,granted=!pending&&!!grant&&grant.provider===id&&grant.model===($("model").value||"")&&!!p?.ready;
+  const grant=activeChat()?.grant,granted=!pending&&!!grant&&(!webWanted()||!searchable(id)||grant.web)&&grant.provider===id&&grant.model===($("model").value||"")&&!!p?.ready;
 
-  $("send").disabled=!!pending;
+  $("send").disabled=!!pending||state.draftFiles.some(f=>f.status==="reading");
+  drawWeb();
   for(const b of $("study-options").querySelectorAll("button"))b.disabled=!!pending;
   $("study-status").textContent=pending?"Approve or cancel the pending message before choosing a starter.":"";
   const sending=pending?.status==="sending"&&pending.provider!=="local";
@@ -976,6 +1354,8 @@ function updateComposer(){
   $("composer-note").textContent=sending?(pending.reply?"A reply is arriving. You can scroll and read freely; Stop or Esc ends it.":`Waiting for ${providerName(pending.provider)}. You can scroll and read freely; Stop or Esc cancels.`):pending?"Approve or cancel the message above first.":
     id==="local"?"Local: searches your vault. No model is called and nothing leaves this device.":
     granted?`${providerName(id)}: messages in this conversation are sent without a review, unless one would send memory or an earlier conversation you have not reviewed here. Each reply lists what was sent.`:
+    p?.ready&&p.local_inference?`${providerName(id)}: runs on this computer. You review what the model reads before the first message.`:
+    p?.local_inference?`${p.error||"No local model is installed yet. Install one with: ollama pull"}`:
     p?.ready?`${providerName(id)}: before each message is sent you review exactly what leaves this device.`:
     `${providerName(id)} is not configured: set its API key and model, then restart VELA. You can still preview what would be sent.`;
   const over=updateLimit(),note=$("composer-note");note.classList.toggle("bad",over&&!pending);note.dataset.limit=over&&!pending?"1":"";
@@ -1055,31 +1435,42 @@ function validForgetResult(plan,result){
   };
   return result?.removed===true&&sameIds(result.record_ids,plan.records)&&sameIds(result.claim_ids,plan.claims)&&
     result.records_forgotten===plan.records.length&&result.claims_forgotten===plan.claims.length&&
-    ["exchanges_forgotten","conversations_affected","exchanges_kept"].every(k=>Number.isInteger(plan[k])&&result[k]===plan[k]);
+    ["exchanges_forgotten","conversations_affected","exchanges_kept","exchanges_kept_similar","titles_cleared"].every(k=>Number.isInteger(plan[k])&&result[k]===plan[k]);
 }
 // What Forget or deleting a claim does to saved conversations, in the server's own numbers.
 function conversationImpact(plan){
   if(!plan.exchanges_forgotten&&!plan.exchanges_kept)return "No saved conversation used it.";
-  return `${plan.exchanges_forgotten} saved exchange(s) in ${plan.conversations_affected} conversation(s) will be deleted: those that used it, and later ones that repeat it.`
+  return `${plan.exchanges_forgotten} saved exchange(s) will be deleted: those that used it, and later ones that repeat it. In all, ${plan.conversations_affected} conversation(s) will change.`
+    +(plan.titles_cleared?` ${plan.titles_cleared} conversation title(s) you wrote will be cleared, because a title can repeat it.`:"")
     +(plan.exchanges_kept?` ${plan.exchanges_kept} other exchange(s) came after or quoted one that used it and do not seem to repeat it. They stay, unless you choose otherwise in the next step.`:"");
 }
 // The plan the person confirms. Related exchanges that do not seem to repeat what is forgotten stay by default; the
 // comparison is by words and can miss a rewording, so the person can have them deleted too. Both plans are read before
 // anything is asked, and each has its own token: what changes while the person decides is refused, never added.
+// `url(action,query)` addresses one memory record or claim. A browser rewrites a path segment of `.` or `..`, which can be
+// the id of an imported record, so those ids travel in the query (Issue #23).
+const itemUrl=(base,id)=>(action="",query={})=>{
+  const dots=/^\.{0,2}$/.test(id),q=new URLSearchParams({...(dots?{id}:{}),...query}).toString();
+  return `${base}${dots?"":"/"+encodeURIComponent(id)}${action}${q?"?"+q:""}`;
+};
+const memoryUrl=id=>itemUrl("/api/memories",id);
 async function forgetPlan(url,question){
-  const plan=await api(`${url}/forget-preview`);
+  const plan=await api(url("/forget-preview"));
   if(!plan.exchanges_kept)return confirm(question(plan))?plan:null;
-  const all=await api(`${url}/forget-preview?everything=true`),same=k=>JSON.stringify(all[k])===JSON.stringify(plan[k]);
+  const all=await api(url("/forget-preview",{everything:true})),same=k=>JSON.stringify(all[k])===JSON.stringify(plan[k]);
   if(!same("records")||!same("claims")||all.exchanges_forgotten!==plan.exchanges_forgotten+plan.exchanges_kept)
     throw new Error("Your memory changed while this was being prepared. Nothing was deleted; try again.");
   if(!confirm(question(plan)))return null;
-  return confirm(`Also delete the ${plan.exchanges_kept} related exchange(s) that do not seem to repeat it?\n\nVELA compares words, so it can miss a rewording or a translation.\n\nOK deletes them too. Cancel keeps them and deletes only the rest.`)?{...all,everything:true}:plan;
+  return confirm(`Also delete the ${plan.exchanges_kept} related exchange(s) that do not seem to repeat it?\n\n${plan.exchanges_kept_similar?`${plan.exchanges_kept_similar} of them share a rare word or a number with it. `:""}VELA compares words, so it can miss a rewording, a translation, another form of a word or a single word of a long text. What you keep can be sent to a model again later.\n\nDeleting them too would change ${all.conversations_affected} conversation(s) in all and clear ${all.titles_cleared} title(s) you wrote.\n\nOK deletes them too. Cancel keeps them and deletes only the rest.`)?{...all,everything:true}:plan;
 }
-const forgetUrl=(url,plan)=>`${url}?expected_impact=${plan.impact_token}${plan.everything?"&everything=true":""}`;
+const forgetUrl=(url,plan)=>url("",{expected_impact:plan.impact_token,...(plan.everything?{everything:true}:{})});
 const exchangeKeys=plan=>plan.exchange_ids.map(i=>"exchange:"+i);
+// A reading of the library asked for before a Forget, a deletion or a restore can hold what is gone since (audit R6):
+// it is thrown away and asked for again, as a conversation is.
 async function refresh(){
-  const q=$("search").value.trim();
+  const q=$("search").value.trim(),before=vaultChanges;
   const data=await api("/api/memories"+(q?"?q="+encodeURIComponent(q):""));
+  if(before!==vaultChanges)return refresh();
   state.records=data.records;
   const available=new Set(data.records.map(x=>x.id));
   // A pinned record that is no longer listed is unpinned, so a pin is always visible where it was chosen.
@@ -1093,12 +1484,13 @@ const CLAIM_ACTIONS={proposed:["approve","reject","contest","correct"],approved:
 const claimsPage=cursor=>api("/api/claims"+(cursor?`?cursor=${encodeURIComponent(cursor)}`:""));
 async function refreshClaims(){
   // Reload as many pages as were already shown, so older claims stay visible after a decision.
-  const want=Math.max(state.claims.length,1);let claims=[],cursor=null;
+  const want=Math.max(state.claims.length,1),before=vaultChanges;let claims=[],cursor=null;
   do{const page=await claimsPage(cursor);claims=claims.concat(page.claims);cursor=page.next_cursor}while(cursor&&claims.length<want);
+  if(before!==vaultChanges)return refreshClaims();
   state.claims=claims;state.claimsCursor=cursor;drawClaims();
 }
 async function loadOlderClaims(){
-  const page=await claimsPage(state.claimsCursor);const seen=new Set(state.claims.map(c=>c.id));
+  const before=vaultChanges,page=await claimsPage(state.claimsCursor);if(before!==vaultChanges)return refreshClaims();const seen=new Set(state.claims.map(c=>c.id));
   state.claims=state.claims.concat(page.claims.filter(c=>!seen.has(c.id)));state.claimsCursor=page.next_cursor;drawClaims();
 }
 async function claimAction(c,action){
@@ -1126,13 +1518,13 @@ function drawClaims(){
     const evidence=el("div","claim-sources");
     for(const src of c.sources)evidence.append(el("div","",`Evidence ${src.id.slice(0,8)} [${src.state}]: ${src.content??"(not in this vault)"}`));
     const history=c.history.map(e=>`${e.to_status} by ${e.actor} ${displayDate(e.at)}${e.note?` (“${e.note}”)`:""}`).join(" → ");
-    evidence.append(el("div","",`History: ${history}`+(c.supersedes_id?` · replaces ${c.supersedes_id.slice(0,8)}`:"")+(c.superseded_by?` · replaced by ${c.superseded_by.slice(0,8)}`:"")));
+    evidence.append(el("div","",`History${c.history_complete?"":` (latest ${c.history.length} decisions; all are kept in your vault and backups)`}: ${history}`+(c.supersedes_id?` · replaces ${c.supersedes_id.slice(0,8)}`:"")+(c.superseded_by?` · replaced by ${c.superseded_by.slice(0,8)}`:"")));
     wrapper.append(evidence);
     const foot=el("div","record-foot");const actions=el("div","record-actions");
     for(const action of CLAIM_ACTIONS[c.status]){const btn=el("button","",action[0].toUpperCase()+action.slice(1));btn.addEventListener("click",()=>claimAction(c,action));actions.append(btn)}
     if(c.integrity==="unconfirmed"&&CLAIM_ACTIONS[c.status].length){const btn=el("button","","Revalidate");btn.addEventListener("click",()=>openRevalidation(c));actions.append(btn)}
     const del=el("button","","Delete");del.addEventListener("click",async()=>{try{
-      const url=`/api/claims/${encodeURIComponent(c.id)}`;
+      const url=itemUrl("/api/claims",c.id);
       const plan=await forgetPlan(url,plan=>`Delete this claim and its history? Its evidence is not affected.\n\n${conversationImpact(plan)}`);if(!plan)return;
       const planned=["claim:"+c.id,...exchangeKeys(plan)];
       await vaultChange(forgetUrl(url,plan),{method:"DELETE"},()=>purgeForgotten(planned,"unknown"));purgeForgotten(planned,"claim");await refreshClaims()}catch(e){alert(e.unknown?`The deletion's outcome is unknown (${e.message}): conversations in this tab that used this claim were cleared.`:e.message)}});
@@ -1176,7 +1568,7 @@ function drawRecords(){
     const remove=el("button","","Forget");remove.addEventListener("click",async()=>{
       try{
         // The server computes exactly what Forget will remove (same plan it executes); never estimate it here.
-        const url=`/api/memories/${encodeURIComponent(record.id)}`;
+        const url=memoryUrl(record.id);
         const plan=await forgetPlan(url,plan=>{
         const older=plan.records_forgotten-1;
         const shown=plan.claims.slice(0,5).map(c=>`  • [${c.status}] ${c.text}`).join("\n");
@@ -1185,7 +1577,7 @@ function drawRecords(){
         const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id),...exchangeKeys(plan)];
         const r=await vaultChange(forgetUrl(url,plan),{method:"DELETE"},()=>purgeForgotten(planned,"unknown"),result=>validForgetResult(plan,result));
         state.selected.delete(record.id);purgeForgotten(planned);
-        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s), and ${r.exchanges_forgotten} saved exchange(s) from ${r.conversations_affected} conversation(s); conversations in this tab no longer show them.${r.exchanges_kept?` ${r.exchanges_kept} related exchange(s) were kept.`:""} Backups and provider copies are not covered.`;
+        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s), and ${r.exchanges_forgotten} saved exchange(s); ${r.conversations_affected} conversation(s) changed; conversations in this tab no longer show them.${r.exchanges_kept?` ${r.exchanges_kept} related exchange(s) were kept.`:""} Backups and provider copies are not covered.`;
         try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}).`,true);return}
         setStatus(done);
       }catch(e){setStatus(e.unknown?`The Forget's outcome is unknown (${e.message}): conversations in this tab that used these items were cleared.`:e.message,true)}
@@ -1259,7 +1651,7 @@ function renderProvenance(graph){
 }
 async function openProvenance(kind,id){
  state.provFocus={kind,id};const dialog=$("prov-dialog");
- try{const graph=await api(`/api/provenance/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?hops=${$("prov-hops").value}`);renderProvenance(graph)}
+ try{const graph=await api(`/api/provenance/${encodeURIComponent(kind)}?id=${encodeURIComponent(id)}&hops=${$("prov-hops").value}`);renderProvenance(graph)}
  catch(e){$("prov-body").replaceChildren(el("p","empty",e.status===404?"This item is no longer in your vault.":`Could not load provenance: ${e.message}`))}
  if(!dialog.open)dialog.showModal();
 }
@@ -1320,13 +1712,20 @@ function startRename(){
   input.addEventListener("blur",()=>{save(true)});   // an invalid title stays open with its error; nothing is cut
 }
 async function init(){
+ // Backups, imports and restores are done on the computer (ADR-0032).
+ if(SovereignAccess.phone){document.documentElement.classList.add("on-phone");for(const row of document.querySelectorAll(".library-footer")){for(const id of ["export","import-file","import","restore"])row.querySelector("#"+id)?.setAttribute("hidden","")}
+  // Memory and Builder have no header of their own, so without this a phone could not leave them.
+  for(const intro of document.querySelectorAll(".memory-intro,.builder-intro,.usage-intro")){const menu=button("☰ Menu",e=>{e.stopPropagation();$("shell").classList.toggle("sidebar-open")},"secondary phone-menu");intro.prepend(menu)}}
  document.title=VELA_IDENTITY.name;$("brand-name").textContent=VELA_IDENTITY.name;$("brand-tagline").textContent=VELA_IDENTITY.tagline;
  const status=await api("/api/status");state.providers=status.providers;
+ if(status.files)state.files={...state.files,...status.files};
  if(status.conversation)state.conversation={...state.conversation,...status.conversation};
  applyPreferences(status.preferences);
+ $("local-only").hidden=!status.local_only?.enabled;
+ const offered=status.providers.filter(p=>p.status!=="off_local_only");   // local-only mode: a cloud route is not a choice
  const select=$("provider");select.replaceChildren();
- for(const p of status.providers){const opt=el("option","",providerName(p.id)+(p.cloud&&!p.ready?" (not configured)":""));opt.value=p.id;select.append(opt)}
- select.value=(status.providers.find(p=>p.cloud&&p.ready)||{id:"local"}).id;
+ for(const p of offered){const opt=el("option","",providerName(p.id)+(p.cloud&&!p.ready?" (not configured)":""));opt.value=p.id;select.append(opt)}
+ select.value=(offered.find(p=>p.cloud&&p.ready)||{id:"local"}).id;
  updateModels();
  select.addEventListener("change",()=>{updateModels();const chat=activeChat();if(chat){chat.provider=select.value;chat.model=$("model").value}updateComposer();drawChat()});
  $("model").addEventListener("change",()=>{const chat=activeChat();if(chat)chat.model=$("model").value;updateComposer()});
@@ -1339,8 +1738,15 @@ async function init(){
  $("connections-close").addEventListener("click",()=>$("connections-dialog").close());
  $("export-chat").addEventListener("click",exportConversation);
  $("text-file").addEventListener("change",loadTextAttachment);
+ $("chat-files").addEventListener("change",()=>{const picked=[...$("chat-files").files];$("chat-files").value="";attachFiles(picked);$("message").focus()});
+ $("web-toggle").addEventListener("click",toggleWeb);
+ const dropsFiles=e=>[...(e.dataTransfer?.types||[])].includes("Files");
+ $("chat-view").addEventListener("dragover",e=>{if(dropsFiles(e)){e.preventDefault();$("composer").classList.add("dropping")}});
+ $("chat-view").addEventListener("dragleave",e=>{if(!$("chat-view").contains(e.relatedTarget))$("composer").classList.remove("dropping")});
+ $("chat-view").addEventListener("drop",e=>{if(!dropsFiles(e))return;e.preventDefault();$("composer").classList.remove("dropping");attachFiles([...e.dataTransfer.files])});
+ $("message").addEventListener("paste",e=>{const pasted=[...(e.clipboardData?.files||[])];if(pasted.length&&!e.clipboardData.getData("text/plain")){e.preventDefault();attachFiles(pasted)}});
  $("composer").addEventListener("submit",e=>{e.preventDefault();send()});
- $("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
+ $("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!SovereignAccess.phone){e.preventDefault();send()}});
  $("message").addEventListener("input",()=>{autosize();if(updateLimit()||$("composer-note").dataset.limit)updateComposer()});
  $("messages").addEventListener("scroll",()=>{follow.on=atBottom($("messages"));showJump()},{passive:true});
  $("jump-latest").addEventListener("click",jumpToLatest);
@@ -1362,7 +1768,7 @@ async function init(){
  $("add-claim").addEventListener("click",async()=>{const text=$("claim-text").value.trim();const source_ids=selectedRecords().map(x=>x.id);if(!text||!source_ids.length){alert("Select at least one source record and write the claim.");return}try{await api("/api/claims",{method:"POST",body:JSON.stringify({text,source_ids})});$("claim-text").value="";await refreshClaims()}catch(e){alert(e.message)}});
  $("refresh").addEventListener("click",()=>refresh().catch(e=>alert(e.message)));
  $("search").addEventListener("keydown",e=>{if(e.key==="Enter")refresh().catch(err=>alert(err.message))});
- $("edit-form").addEventListener("submit",async e=>{e.preventDefault();if(recordTooLong($("edit-text").value)){alert(recordTooLong($("edit-text").value));return}try{await api(`/api/memories/${encodeURIComponent(state.editId)}/correct`,{method:"POST",body:JSON.stringify({content:$("edit-text").value})});state.selected.delete(state.editId);$("edit-dialog").close();$("search").value="";await refresh();setStatus("Correction saved as new active revision.")}catch(err){alert(err.message)}});
+ $("edit-form").addEventListener("submit",async e=>{e.preventDefault();if(recordTooLong($("edit-text").value)){alert(recordTooLong($("edit-text").value));return}try{await api(memoryUrl(state.editId)("/correct"),{method:"POST",body:JSON.stringify({content:$("edit-text").value})});state.selected.delete(state.editId);$("edit-dialog").close();$("search").value="";await refresh();setStatus("Correction saved as new active revision.")}catch(err){alert(err.message)}});
  $("cancel-edit").addEventListener("click",()=>$("edit-dialog").close());
  $("prov-close").addEventListener("click",()=>$("prov-dialog").close());
  $("prov-hops").addEventListener("change",()=>{if(state.provFocus)openProvenance(state.provFocus.kind,state.provFocus.id)});
@@ -1386,7 +1792,7 @@ async function init(){
   try{await refresh();if(trusted)await mergeSavedConversations()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
   setStatus(done)};
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));
- try{await loadConversations()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
+ try{await loadConversations();await joinRunning()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
  drawChatList();drawChat();autosize();
  await refresh();
 }
@@ -1413,7 +1819,7 @@ function updateEffort(preferred=$("effort").value){   // a redraw keeps the chos
 function showConnections(){
   const box=$("connections-body");box.replaceChildren();
   for(const p of state.providers){
-    const section=el("section","connection-row");section.append(el("h3","",providerName(p.id)),el("p","",p.cloud?(p.ready?"Configured — live connection not verified by this interface.":"Awaiting API key and model configuration."):"Local evidence retrieval. No generative model."));
+    const section=el("section","connection-row");section.append(el("h3","",providerName(p.id)),el("p","",p.cloud?(p.status==="off_local_only"?"Off.":p.ready?"Configured — live connection not verified by this interface.":p.local_inference?"Not ready.":"Awaiting API key and model configuration."):"Local evidence retrieval. No generative model."));
     if(p.error)section.append(el("p","notice",p.error));
     for(const m of p.models||[]){section.append(el("p","micro",`${m.id} · ${m.capabilities?.streaming?"streaming":"non-streaming"}${m.capabilities?.history===false?" · new conversations only (reasoning replay unsupported)":""}${p.completedModels?.[m.id]?` · successful response in this tab at ${p.completedModels[m.id]}`:" · no successful response observed in this tab"}`))}
     box.append(section);
@@ -1424,7 +1830,7 @@ function showConnections(){
 function exportConversation(){
   const chat=activeChat();if(!chat||!chat.turns.length){alert("There is no conversation to export.");return}
   if(!confirm("Export a user-held copy? Future deletion and Forget cannot erase downloaded copies. This file is not a vault backup."))return;
-  const data={format:"sovereign.transcript.v0",scope:"user-held copy; not canonical memory or restorable backup",title:chatTitle(chat),exported_at:new Date().toISOString(),messages:chat.turns.filter(t=>t.status!=="cleared").map(t=>({id:t.id,status:t.status,user:t.message,assistant:t.reply||null,provider:t.provider,model:t.model||null,usage:t.usage||null,configuration:t.options||{},reported_model:t.reportedModel||null,reported_upstream:t.reportedUpstream||null,visualization_version:t.visuals?SovereignUI.version:null,origin:t.status==="fixture"?"synthetic_fixture":"conversation"}))};
+  const data={format:"sovereign.transcript.v0",scope:"user-held copy; not canonical memory or restorable backup",title:chatTitle(chat),exported_at:new Date().toISOString(),messages:chat.turns.filter(t=>t.status!=="cleared").map(t=>({id:t.id,status:t.status,user:t.message,assistant:t.reply||null,files:(t.files||[]).map(f=>f.name),web:t.webUsed||null,provider:t.provider,model:t.model||null,usage:t.usage||null,configuration:t.options||{},reported_model:t.reportedModel||null,reported_upstream:t.reportedUpstream||null,visualization_version:t.visuals?SovereignUI.version:null,origin:t.status==="fixture"?"synthetic_fixture":"conversation"}))};
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
   const a=el("a");a.href=url;a.download="sovereign-conversation.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
