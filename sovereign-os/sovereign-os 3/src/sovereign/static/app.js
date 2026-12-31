@@ -503,11 +503,11 @@ function researchView(tasks){
     li.append(el("p","",t.state==="held"?`Not searched, because ${t.reason}.`:t.state==="searching"&&t.queries.length?t.queries.at(-1):t.task));box.append(li)}
   return box;
 }
-const taskLines=turn=>(turn.research||[]).flatMap(t=>[t.state==="held"?`Held back, because ${t.reason}: ${t.task}`:`Task${t.state==="done"?"":t.state==="waiting"?" (not started)":" (did not finish)"}: ${t.task}`,...(t.queries||[])]);
-const isQuery=q=>!/^(Task: |Task \(|Held back, because |Not listed: )/.test(q);     // research.KINDS
+const taskLines=turn=>(turn.research||[]).flatMap(t=>[t.state==="held"?`Held back, because ${t.reason}: ${t.task}`:`Task${t.state==="done"?"":t.state==="waiting"?" (not started)":" (did not finish)"}: ${t.task}`,...(t.queries||[]).map(q=>isQuery(q)?q:`\u201c${q}\u201d`)]);
+const isQuery=q=>!/^(Task: |Task \(|Held back, because |Held back: |Not listed: )/.test(q);     // research.KINDS
 // A task held back leaves only when the person writes it: this puts its words in the message box, to edit and send.
 function heldLine(q){
-  const line=el("p","web-query web-task",q),task=q.startsWith("Held back, because ")&&!q.endsWith("\u2026")&&q.slice(q.indexOf(": ")+2);
+  const line=el("p","web-query web-task",q),task=/^Held back(, because |: )/.test(q)&&q.slice(q.indexOf(": ")+2);
   if(task){const b=button("Search this anyway",()=>{const box=$("message");box.value=[box.value.trim(),`Search the web for this: ${task}`].filter(Boolean).join("\n\n");autosize();box.focus()});b.classList.add("held-allow");b.title="Puts the task in your message, so that you can change it before you send it.";line.append(" ",b)}
   return line;
 }
@@ -518,7 +518,7 @@ function sourcesView(web){
     const list=el("ol");for(const p of web.sources){const li=el("li");li.append(pageLink(p.url,p.title),el("small","",pageHost(p.url)));list.append(li)}
     box.append(list);
   }
-  if(web.queries.length){const d=el("details","items");d.append(el("summary","",web.queries.some(isQuery)?`Searched the web (${web.queries.filter(isQuery).length})`:"Research tasks"));for(const q of web.queries)d.append(isQuery(q)?el("p","web-query",q):heldLine(q));if(web.queries.some(q=>q.startsWith("Held back, ")))d.open=true;box.append(d)}
+  if(web.queries.length){const d=el("details","items");d.append(el("summary","",web.queries.some(isQuery)?`Searched the web (${web.queries.filter(isQuery).length})`:"Research tasks"));for(const q of web.queries)d.append(isQuery(q)?el("p","web-query",q):heldLine(q));if(web.queries.some(q=>q.startsWith("Held back")&&!isQuery(q)))d.open=true;box.append(d)}
   return box;
 }
 // Remove one exchange (your message and its reply) and keep the rest of the conversation. It leaves future context

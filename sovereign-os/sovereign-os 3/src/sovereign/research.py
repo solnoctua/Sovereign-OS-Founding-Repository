@@ -66,16 +66,22 @@ TEXT_SHA256 = hashlib.sha256("\n".join((LEAD, SEARCHER, websearch.PROMPT)).encod
 
 _WORD = re.compile(r"[^\W_]+")
 _UNSPACED = r"\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff"     # Thai, Lao, Burmese, Khmer, Japanese, Chinese
-_GROUPED = re.compile(r"(?<![\d.,])\d{1,3}(?:(?:[.,'\u2019 ]\d{2,3})*[.,'\u2019 ]\d{3})(?!\d)")     # 1,200 or 1.200 or 1,25,000
-_MONEY = r"(?:[\u20ac$\u00a3\u00a5\u20b9\u5143\u5186]|(?:eur|usd|gbp|chf|inr|jpy|cny|euros?|dollars?|pounds?|francs?|rupees?|yen|yuan)(?![^\W\d_]))"
-_NUMBER = re.compile(rf"(?P<before>{_MONEY}\s?)?(?P<number>\d+)(?:[.,]\d{{1,2}}(?!\d))?(?P<after>\s?{_MONEY})?")
-_CHAIN = re.compile(r"\d+(?:[\W_]{1,3}\d+)*")
+_GROUPED = re.compile(r"(?<![\d.,])\d{1,3}(?P<s>[.,'\u2019 ])(?:\d{2,3}(?P=s)){0,6}\d{3}(?!\d)")     # 1,200 or 1.200 or 1,25,000
+_GROUPED_TIGHT = re.compile(_GROUPED.pattern.replace("\\u2019 ]", "\\u2019]"))                       # the same, but "3 950" is two numbers
+_MONEY = (r"(?:[$\u5143\u5186]|(?:(?:us|canadian|australian|swiss|british)\s)?(?:eur|usd|gbp|chf|inr|jpy|cny|cad|aud|nzd|sek|nok|dkk|pln|czk|huf|ron|mxn|brl|"
+          r"ars|clp|cop|pen|aed|sar|ils|sgd|hkd|krw|thb|zar|rub|uah|euros?|dollars?|pounds?|francs?|rupees?|yen|yuan|kron[aeo]r?|kr|zlotych|zloty|z[l\u0142]|liras?|"
+          r"pesos?|reais|real|rubles?|won|dirhams?|riyals?|shekels?|baht|rand)(?![^\W\d_]))")       # _plain writes every currency sign as $
+_NUMBER = re.compile(rf"(?P<before>{_MONEY}[:\s]{{0,2}})?(?P<number>\d+)(?:[.,]\d{{1,2}}(?!\d))?(?P<after>(?=(?:\s?(?:-|\u2013|to|a|y|and)\s?\d+(?:[.,]\d{{1,2}})?)?\s?{_MONEY}))?")
+_CHAIN = re.compile(r"\d+(?:[^\w,:;]{1,3}\d+)*")
+_DATE = re.compile(r"(?:(?:19|20)\d\d \d\d? \d\d?|\d\d? \d\d? (?:19|20)\d\d|\d\d? \d\d? \d\d)")
 _YEAR = re.compile(r"(?:19|20)\d\d")
-_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_WEB_LINE = re.compile(r"\]\(https?://")
-_LABEL = re.compile(r"\[[A-Z]\d+\]")
-_STREET = re.compile(r"street|st|road|rd|avenue|ave|lane|drive|square|court|terrace|calle|avenida|avda|plaza|paseo|carrer|ronda|camino|rue|boulevard|"
-                     r"via|viale|piazza|rua|platz|\w*(?:strasse|gasse|weg|straat|laan)")
+_ADDRESS = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_WEB_LINE = re.compile(r"\]\(https?://[^)\s]*\)?")
+_LABEL = re.compile(r"\b[MECF]\d{1,3}\b")
+_STREET_LAST = re.compile(r"street|st|road|rd|avenue|ave|lane|drive|square|court|terrace|way|close|crescent|gardens|\w{3,}(?:strasse|str|gasse|weg|platz|straat|laan)")
+_COMPOUND = re.compile(r"\w{3,}(?:strasse|str|gasse|weg|platz|straat|laan)")
+_STREET_FIRST = re.compile(r"calle|avenida|avda|plaza|paseo|carrer|ronda|camino|rue|boulevard|via|viale|piazza|rua")
+_UNITS = frozenset("wheel tb gb hour hours minute minutes min km mile miles metre metres meter meters day days week weeks by".split())
 _COMMON = frozenset(
     "a an and are as at be been best but by can could do does for from get good had has have he her his how i if in is it its many me more most much my "
     "no not of on one or our she should so some than that the their them then there these they this to up us was way we were what when where which "
@@ -84,12 +90,19 @@ _COMMON = frozenset(
 RUN, REPLY_RUN, LONG = 5, 8, 7      # words; words or characters of a script without spaces; digits
 
 
-def _plain(text: str) -> str:
-    """One spelling for text that means the same: width, case, accents, digits of other scripts, 85k and 85,000."""
-    text = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in unicodedata.normalize("NFKD", text)
-                   if unicodedata.category(c)[0] != "M" and unicodedata.category(c) != "Cf").casefold()
-    text = re.sub(r"(?<=\d)\s?k(?![^\W_])", "000", text)
-    return _GROUPED.sub(lambda m: re.sub(r"\D", "", m[0]), text)
+def _visible(text: str) -> str:
+    """Width and digits of other scripts made one, characters that cannot be seen removed."""
+    return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+
+
+def _plain(text: str, grouped=_GROUPED) -> str:
+    """One spelling for text that means the same: case, accents, currency signs, 85k and 85,000, 1.2 million."""
+    text = "".join("$" if unicodedata.category(c) == "Sc" else c for c in unicodedata.normalize("NFKD", _visible(text))
+                   if unicodedata.category(c)[0] != "M").casefold()
+    text = re.sub(r"\bc/\s?", "calle ", text)
+    text = re.sub(r"(?<![\d.,])(\d{1,6})(?:[.,](\d{1,6}))?\s?(?:million|millones|millon|mio)\b", lambda m: m[1] + (m[2] or "").ljust(6, "0"), text)
+    text = re.sub(r"(?<=\d)(?<!\b401)\s?k(?![^\W_])", "000", text)        # not the pension plan
+    return grouped.sub(lambda m: re.sub(r"\D", "", m[0]), text)
 
 
 def _words(plain: str) -> list[str]:
@@ -106,14 +119,16 @@ def _runs(words: list[str]) -> dict[int, set[tuple[str, ...]]]:
 
 
 def _streets(words: list[str]) -> set[tuple[str, ...]]:
-    """A house number with its street: 14 Elm Road, Calle Mayor 14."""
+    """A house number with its street, the number written last: 14 Elm Road and Elm Road 14, Calle Mayor 14, Hauptstrasse 5."""
     out = set()
-    for size in (2, 3, 4):
-        for i in range(len(words) - size + 1):
-            part = words[i:i + size]
-            for number, name in ((part[0], part[1:]), (part[-1], part[:-1])):
-                if re.fullmatch(r"\d{1,4}[a-z]?", number) and any(_STREET.fullmatch(w) for w in name) and (size > 2 or not re.fullmatch(r"st|via|court|drive|square", name[0])):
-                    out.add(tuple(part))
+    for i, number in enumerate(words):
+        if re.fullmatch(r"\d{1,4}[a-z]?", number):
+            for size in (1, 2, 3):
+                for name in (words[i + 1:i + 1 + size], words[max(i - size, 0):i]):
+                    if len(name) == size and (
+                            _STREET_LAST.fullmatch(name[-1]) and (size > 1 or _COMPOUND.fullmatch(name[0])) and not any(w in _COMMON or w in _UNITS or w.isdigit() for w in name[:-1])
+                            or size > 1 and _STREET_FIRST.fullmatch(name[0]) and name[-1] not in _COMMON and not name[-1].isdigit()):
+                        out.add((*name, number))
     return out
 
 
@@ -121,29 +136,30 @@ class _Figures:
     """The numbers of one text. `exact` are written numbers (True: with a currency); `long` are pieces of long ones, such as
     telephone, card, account and identity numbers and full dates, however their digits are grouped."""
 
-    def __init__(self, text: str):
-        written, plain = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in unicodedata.normalize("NFKC", text)), _plain(text)
-        separated = {re.sub(r"\D", "", m[0]) for m in _GROUPED.finditer(written)}
+    def __init__(self, text: str, every_reading: bool = False):
+        plain = _plain(text)
+        separated = {re.sub(r"\D", "", m[0]) for m in _GROUPED.finditer(_visible(text))}
         self.exact, self.long = {}, {}
-        for m in _NUMBER.finditer(plain):
-            number, money = m["number"].lstrip("0"), bool(m["before"] or m["after"])
-            if money or not _YEAR.fullmatch(number) or number in separated:
-                self.exact[number] = self.exact.get(number, False) or money
+        for reading in (plain, _plain(text, _GROUPED_TIGHT)) if every_reading else (plain,):
+            for m in _NUMBER.finditer(reading):
+                number, money = m["number"].lstrip("0"), m["before"] is not None or m["after"] is not None
+                if money or not _YEAR.fullmatch(number) or number in separated:
+                    self.exact[number] = self.exact.get(number, False) or money
         for m in _CHAIN.finditer(plain):
             groups = re.findall(r"\d+", m[0])
-            digits = "".join(groups)
-            if all(_YEAR.fullmatch(g) for g in groups) or len(groups) == 2 and _YEAR.fullmatch(groups[0]) and len(digits) <= LONG:
-                continue                       # years, 2027-03, Regulation 2016/679
-            shown = re.sub(r"\D+", " ", m[0])
+            digits, shown = "".join(groups), " ".join(groups)
+            date_like = len(groups) == 3 and bool(_DATE.fullmatch(shown))
+            if not date_like and any(map(_YEAR.fullmatch, groups)) and sum(len(g) for g in groups if not _YEAR.fullmatch(g)) < LONG:
+                continue                       # years and what stands beside them: 14 2027, 2025-2026, Regulation 2016/679
             for i in range(len(digits) - LONG + 1):
                 self.long[digits[i:i + LONG]] = shown
-            if len(digits) == LONG - 1:
+            if len(digits) == LONG - 1 and (date_like or len(groups) == 1):
                 self.long[digits] = shown
 
     def telling(self) -> dict[str, bool]:
         """Those that say something about a person: any amount of money from three digits, else four digits that are not round."""
         return {n: money for n, money in self.exact.items()
-                if (len(n) >= 3 if money else len(n) >= 4 and not re.fullmatch(r"\d0+", n))}
+                if (len(n) >= 3 if money else len(n) >= 4 and not re.fullmatch(r"\d{1,2}0{2,}", n))}
 
 
 def _private_text(block: str) -> str:
@@ -185,7 +201,7 @@ class Guard:
         replies = "\n".join(m["content"] for m in messages[1:-1] if m["role"] == "assistant")
         private = _private_text(block)
         # A line of an earlier reply that links to a page states a public fact, unless it also cites the person's records.
-        public = [bool(_WEB_LINE.search(x)) and not _LABEL.search(x) for x in replies.splitlines()]
+        public = [bool(_WEB_LINE.search(x)) and not _LABEL.search(_WEB_LINE.sub(" ", x)) for x in replies.splitlines()]
         uncited, self.public = ("\n".join(x for x, y in zip(replies.splitlines(), public) if y == wanted) for wanted in (False, True))
         self.own, self.pictures, self.findings = _Figures(own), bool(messages[-1].get("images")), _Figures(self.public)
         own_words, words = _words(_plain(own)), _words(_plain(private))
@@ -194,14 +210,17 @@ class Guard:
         self.streets = (_streets(words) | _streets(_words(_plain(uncited)))) - _streets(own_words)
         self.figures, self.long = {}, {}
         for text in (private, uncited):
-            found = _Figures(text)
+            found = _Figures(text, every_reading=True)
             for number, money in found.telling().items():
                 self.figures[number] = self.figures.get(number, False) or money
             self.long.update(found.long)
         self.figures = {n: m for n, m in self.figures.items() if n not in self.own.exact}
         self.long = {n: m for n, m in self.long.items() if n not in self.own.long}
-        addresses = lambda text: {a.casefold() for a in _ADDRESS.findall(unicodedata.normalize("NFKC", text))}
-        self.addresses = addresses(private + "\n" + replies) - addresses(own)
+        self.addresses = self._addresses(private + "\n" + replies) - self._addresses(own)
+
+    @staticmethod
+    def _addresses(text: str) -> set[str]:
+        return {a.casefold().strip("_") for a in _ADDRESS.findall(_visible(text))}
 
     def learned(self, findings: str) -> None:
         """Figures that a search returned are public: with a picture in the request they may be used in a second round."""
@@ -209,9 +228,8 @@ class Guard:
 
     def held(self, task: str) -> str | None:
         """Why this task may not leave, in words for the person, or None."""
-        for address in _ADDRESS.findall(unicodedata.normalize("NFKC", task)):
-            if address.casefold() in self.addresses:
-                return f"it repeats the address {address}"
+        for address in self._addresses(task) & self.addresses:
+            return f"it repeats the address {address}"
         figures, words = _Figures(task), _words(_plain(task))
         for number, money in figures.exact.items():
             if number in self.figures and (len(number) > 3 or money):
@@ -278,7 +296,7 @@ def _snapshot(tasks: list[dict]) -> dict:
     return {"type": "research", "tasks": [{k: t[k] for k in ("title", "task", "state", "queries", "reason") if k in t} for t in tasks]}
 
 
-KINDS = ("Task: ", "Task (", "Held back, because ", "Not listed: ")      # how app.js tells these lines from queries
+KINDS = ("Task: ", "Task (", "Held back, because ", "Held back: ", "Not listed: ")      # how app.js tells these lines from queries
 
 
 def _listed(tasks: list[dict]) -> list[str]:
@@ -286,7 +304,7 @@ def _listed(tasks: list[dict]) -> list[str]:
     share, lines = (websearch.MAX_QUERIES - 2 * len(tasks)) // max(len(tasks), 1), []
     for t in tasks:
         line = f"Held back, because {t['reason']}: {t['task']}" if t["state"] == "held" else f"Task{'' if t['state'] == 'done' else ' (did not finish)'}: {t['task']}"
-        lines.append(line if len(line) <= 490 else line[:489] + "\u2026")
+        lines.append(line if len(line) <= 500 else f"Held back: {t['task']}")          # the vault takes 500; the task stays whole
         lines += [f"\u201c{q[:488]}\u201d" if q.startswith(KINDS) else q for q in t["queries"][:share]]
         if len(t["queries"]) > share:
             lines.append(f"Not listed: {len(t['queries']) - share} more searches of this task")
@@ -343,7 +361,7 @@ async def run(call, messages: list[dict], profile: dict, error):
             break
         asked = block.tasks(limits.pop(0))
         unreadable = asked is None
-        fresh = [{**t, "queries": [], **({"state": "held", "reason": why} if (why := guard.held(t["title"] + "\n" + t["task"])) else {"state": "waiting"})}
+        fresh = [{**t, "queries": [], **({"state": "held", "reason": why} if (why := guard.held(t["task"])) else {"state": "waiting"})}
                  for t in asked or []]
         tasks += fresh
         if fresh:

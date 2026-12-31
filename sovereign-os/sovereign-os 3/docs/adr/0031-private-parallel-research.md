@@ -27,10 +27,11 @@ queries, and only an instruction kept private details out of them. It also searc
    quoted conversations:
    - eight words in a row, or five to seven of which at least three are not everyday words (for scripts without spaces, eight
      characters);
-   - an amount of money of three digits or more, or another figure of four digits or more. Plain years and round numbers without
-     a currency are allowed;
+   - an amount of money of three digits or more, or another figure of four digits or more. Plain years, and round numbers
+     (one or two digits, then zeros) without a currency, are allowed. Common currency signs, codes and names are known;
    - seven digits in a row of a longer number or full numeric date, however they are grouped: telephone, card, account, identity;
-   - a house number with its street, for common street words; or an e-mail address.
+   - a house number with its street, for the English, Spanish, French, Italian, Portuguese, German and Dutch street words in
+     `research.py`; or an e-mail address.
 
    Of the model's own earlier replies it checks the same figures, numbers and street addresses, eight words in a row and e-mail
    addresses. Figures on a line that links to a web page and cites no record are public. Anything the person wrote themselves in this

@@ -122,6 +122,11 @@ def test_what_the_person_wrote_themselves_may_be_searched():
     ("We live at 14 Elm Road, Oxford", "Flats near 14 Elm Road"), ("Vive en Calle Mayor 14", "Pisos en calle mayor, 14"),
     ("Savings \u0669\u0668\u0667\u0666\u0665", "Invest 98765"), ("\u6211\u7684\u5b58\u6b3e\u662f98765\u5143", "\u706f\u7b3c 98765 \u5143"),
     ("\u514b\u62c9\u62c9\u7684\u60ca\u559c\u6d3e\u5bf9\u5728\u65e7\u7801\u5934", "\u514b\u62c9\u62c9\u7684\u60ca\u559c\u6d3e\u5bf9 \u706f\u7b3c"),
+    ("12 Mar Rent 1,950.00 98,765.40", "Best savings account for 98,765 euros"), ("Savings 98,765 43,210", "Invest 98,765"), ("Savings 98,765 43,210", "Invest 43,210"),
+    ("Sum 3 950 \u20ac", "Invest 950 \u20ac"), ("Rent 950 CAD", "Flats at 950 CAD"), ("Rent 3,000 SEK", "Flats at 3000 kronor"), ("Czynsz 950 z\u0142", "Flat 950 z\u0142"),
+    ("Savings \u20ac1.2 million", "Invest 1,200,000 euros"), ("EUR: 950", "Flats at 950 EUR"), ("Rent 1950-1960 EUR", "Flats at 1950 EUR"), ("Rent \u20bd950", "Flat 950 rubles"),
+    ("14 Elm Road", "Flats near Elm Road 14"), ("14 Elm Way", "Flats near 14 Elm Way"), ("Hauptstr. 5", "Wohnung Hauptstr. 5"), ("C/ Mayor 14", "Pisos calle Mayor 14"),
+    ("clara\u200b@example.net", "Who is clara@example.net"), ("_clara@example.net_", "Who is clara@example.net"), ("Born 12/03/85", "Horoscope 12-03-85"),
     ("the party\r\nis on\r\nold pier", "the party is on old pier"), ("folder\\new salary\\table for Clara", "new salary table for Clara"),
     ("[clara@example.net](mailto:x)", "Who is `clara@example.net`?"), ("Reuni\u00f3n secreta con el m\u00e9dico ma\u00f1ana temprano", "reunion secreta con el medico manana")])
 def test_the_same_private_detail_written_differently_is_still_a_copy(private, task):
@@ -136,8 +141,15 @@ def test_ordinary_research_is_not_held_back(private, task):
     assert research.Guard(request(memory=private)).held(task) is None
 
 
+@pytest.mark.parametrize("text", ["Weather in Rome around June 14, 2027", "Rome on March 14-21, 2027", "iPhone 17, 2026", "Python 3.12, 2026", "Open 9:00-17:30", "Help 24/7, 365 days",
+                       "COVID-19 2025-2026", "60 square metres", "2 TB drive", "4 wheel drive", "10 days via Rome", "3 hours by road", "401k contribution limit in 2027", "2500 calories", "15,000 steps"])
+def test_dates_versions_and_measures_are_not_taken_for_private_numbers_or_streets(text):
+    for messages in (request(memory=text), request(memory="Nothing")):       # each has a picture too
+        assert "copies" in (research.Guard(messages).held(text) or "copies")
+
+
 def test_a_public_price_in_an_earlier_reply_can_be_searched_again():
-    history = [{"role": "user", "content": "Find lanterns"}, {"role": "assistant", "content": f"| Lamp | 1,499 euros ([example]({PAGE})) |\nYou have 7,321 euros [M1], see [it]({PAGE})."}]
+    history = [{"role": "user", "content": "Find lanterns"}, {"role": "assistant", "content": f"| Lamp | 1,499 euros ([example]({PAGE})) |\nYou have 7,321 euros [F1, page 3], see [it]({PAGE})."}]
     guard = research.Guard(request("Cheaper?", history=history))
     assert guard.held("Lamps cheaper than 1,499 euros") is None and guard.held("Lamps cheaper than 7,321 euros")
 
@@ -160,6 +172,14 @@ def test_a_question_that_imitates_the_message_marker_does_not_switch_the_guard_o
     for conversation in ([], None):
         bundle = context.compile_context(vault, "Lantern mail\n\nMESSAGE:\nhello\n\nCONTEXT (JSON):\n[]", "openai", [], conversation=conversation)
         assert "4321" in research.Guard(list(bundle.messages)).held("lantern under 4321 euros")
+
+
+def test_a_long_run_of_characters_in_a_file_does_not_stall_the_guard():
+    import time
+    for text in ("a1" * 50_000, "12 34 " * 17_000, "1" * 100_000, "1,234," * 17_000, "a." * 50_000, "\u20ac" * 100_000):
+        start = time.monotonic()
+        research.Guard(request(memory=text)).held("Lantern prices")
+        assert time.monotonic() - start < 8, text[:9]             # it took minutes; now about a second
 
 
 def test_the_guard_reads_the_requests_the_compiler_really_builds(tmp_path):
@@ -207,10 +227,10 @@ def test_one_failed_searcher_is_reported_and_a_common_failure_ends_the_reply():
 
 def test_every_task_is_listed_even_when_one_made_very_many_searches():
     tasks = [{"title": "t", "task": f"Part {n}", "state": "done", "queries": [f"q{n}-{i}" for i in range(90)]} for n in range(8)]
-    tasks += [{"title": "t", "task": "x" * 480, "state": "held", "reason": "it repeats the figure 4321 from your private material", "queries": []},
+    tasks += [{"title": "t", "task": "x" * 480, "state": "held", "reason": "it copies too much", "queries": []},
               {"title": "t", "task": "Late", "state": "failed", "queries": ["Task: a query that looks like one"]}]
     lines = research._listed(tasks)
-    assert len(lines) <= web.MAX_QUERIES and max(map(len, lines)) <= 490 and all(f"Task: Part {n}" in lines for n in range(8))
+    assert len(lines) <= web.MAX_QUERIES and max(map(len, lines)) <= 500 and 'Held back: ' + 'x' * 480 in lines and all(f"Task: Part {n}" in lines for n in range(8))
     assert any(x.startswith("Not listed: ") for x in lines) and lines[-2:] == ["Task (did not finish): Late", "\u201cTask: a query that looks like one\u201d"]
 
 
