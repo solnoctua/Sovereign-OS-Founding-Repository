@@ -39,7 +39,7 @@ NOT_HERE = "This phone may not open Sovereign."
 # What a proxy adds. On this computer's own address it means that something forwards Sovereign without the phone rules.
 FORWARDED = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "tailscale-user-login",
              "tailscale-funnel-request")
-_HOST = re.compile(r"(127\.0\.0\.1|localhost|testserver)(:[0-9]{1,5})?")
+_HOST = re.compile(r"(127\.0\.0\.1|localhost)(:[0-9]{1,5})?")
 
 
 def new_secret() -> str:
@@ -192,15 +192,19 @@ def refusal(access: Access, scope, path: str, headers, backup_bytes: int) -> tup
         if (headers.get("x-forwarded-proto") != "https" or "tailscale-funnel-request" in headers
                 or headers.get("tailscale-user-login", "").lower() != record["login"].lower()):
             return 403, NOT_HERE
-        origins = {f"https://{host}"}
+        own = f"https://{host}"
     else:
         if not _HOST.fullmatch(host):
             return 400, "Invalid host header"
         if any(name in headers for name in FORWARDED):
             return 403, "Sovereign does not answer through a proxy on this address."
-        host_port = host.partition(":")[2] or "80"
-        origins = {f"http://127.0.0.1:{host_port}", f"http://localhost:{host_port}", "http://testserver"}
-    if origin and origin not in origins:
+        # Only the page this very address served: `localhost` and `127.0.0.1` are two origins to a browser, and to this check.
+        name, _, port = host.partition(":")
+        port, serving = int(port or 80), (scope.get("server") or ("", None))[1]
+        if serving is not None and port != serving:
+            return 400, "Invalid host header"
+        own = f"http://{name}" + (f":{port}" if port != 80 else "")
+    if origin and origin != own:
         return 403, "Cross-origin request denied"
     method = scope.get("method", "GET")     # a WebSocket has none
     if not in_api(path):

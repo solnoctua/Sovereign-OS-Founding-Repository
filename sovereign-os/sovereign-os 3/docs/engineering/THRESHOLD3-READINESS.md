@@ -66,7 +66,7 @@ Known limits:
 
 | Command | What it does |
 |---|---|
-| `backup --image /abs/NAME.sparseimage --url http://127.0.0.1:8765 [--header-file F]` | Creates a new AES-256 image and mounts it at a private 0700 mount point (`-nobrowse`). Streams `/api/export` **directly into the encrypted volume** (no plaintext copy outside it). Checks it is a format 3 export. Writes `manifest.json` (sha256, schema, export time and counts, never content). Detaches, then writes `NAME.sparseimage.sha256` beside the image |
+| `backup --image /abs/NAME.sparseimage --url http://127.0.0.1:8765 [--header-file F]` | Creates a new AES-256 image and mounts it at a private 0700 mount point (`-nobrowse`). Streams `/api/export` **directly into the encrypted volume** (no plaintext copy outside it). Checks it is a format 4 export, or format 3 with `--without-conversations`. Writes `manifest.json` (sha256, schema, export time and counts, never content). Detaches, then writes `NAME.sparseimage.sha256` beside the image |
 | `verify --image …` | Checks the sidecar checksum, mounts the image read-only and re-checks the export against the manifest |
 | `restore --image … --url http://127.0.0.1:PORT --confirm-trusted-restore` | Mounts read-only, checks the target's `/api/health`, and streams `{"confirm_trusted_restore": true, "backup": …}` to `/api/restore` through a pipe. Prints only the result counts |
 
@@ -78,7 +78,7 @@ Safeguards:
 - Restore runs only with the explicit flag.
 - The passphrase goes to `hdiutil -stdinpass` through the shell built-in `printf`, so it is never in argv, a file or the environment.
 - Detach happens in a `trap`.
-- `--header-file` (mode 0600 required) feeds extra headers to `curl -H @file`. This is ready for the future bearer token without putting it in argv.
+- `--header-file` (mode 0600 required) feeds extra headers to `curl -H @file`. It carries the bearer token, which every `/api` route now requires, without putting it in argv.
 
 **Tested 2026-12-05, synthetic data only, before the script and format changed on 2026-12-31. Repeat on a Mac before relying on it.** Two uvicorn instances ran from this branch on ports 8790 and 8791, with throwaway vaults in the job temp folder. The data was three synthetic records, one claim and one Forget. Nothing was sent to port 8765.
 
@@ -92,7 +92,7 @@ Safeguards:
 | existing image, Git work tree destination, non-loopback URL, short passphrase, header file not 0600, restore without flag | each refused, exit 1 |
 | `--header-file` with a synthetic header | exit 0 |
 | restore into a second instance | exit 0. `imported 2, claims_restored 1`, tombstone carried. The target also kept one record of its own: restore merges, so **the drill target must be empty** |
-| export unreachable, or not format 3, after the image was created | exit 1, and the incomplete image is removed (a retry is not blocked) |
+| export unreachable, or not format 3 or 4, after the image was created | exit 1, and the incomplete image is removed (a retry is not blocked) |
 | `--from-file` with a synthetic empty export, then verify | exit 0 |
 | mounts left behind | none (`hdiutil info`) |
 
@@ -118,7 +118,7 @@ bash scripts/encrypted_backup.sh backup --image "/Volumes/<OfflineDisk>/vela-$(d
 bash scripts/encrypted_backup.sh verify --image "/Volumes/<OfflineDisk>/vela-$(date +%Y%m%d).sparseimage"
 ```
 
-Add `--header-file` with the running instance's `authorization.header` (0600, in the vault's folder, removed when Sovereign stops). Rehearse on the same Mac first with `python3 scripts/backup_drill.py --header-file <that file>`.
+Add `--header-file` with the running instance's `authorization.header` (0600, in Sovereign's state folder, removed when Sovereign stops; that is the vault's folder unless `SOVEREIGN_DB_PATH` puts the vault elsewhere). Rehearse on the same Mac first with `python3 scripts/backup_drill.py --header-file <that file>`.
 
 ### Fresh-account restore drill (checklist)
 
@@ -153,7 +153,7 @@ The goal is to prove that only the image and the passphrase from the password ma
 - Origin, when present, must be the same origin.
 - `/api` writes must be JSON (DELETE excepted).
 - `/api` responses are `no-store`.
-- No authentication. Any local process, **including processes of other macOS users**, can call every route, including `GET /api/export`, the ADR-0014 conversation routes and `POST /api/restore`.
+- *(Before ADR-0019; since 2026-12-31 every route needs a token.)* No authentication. Any local process, **including processes of other macOS users**, can call every route, including `GET /api/export`, the ADR-0014 conversation routes and `POST /api/restore`.
 
 ### What a token adds
 

@@ -1435,12 +1435,13 @@ function validForgetResult(plan,result){
   };
   return result?.removed===true&&sameIds(result.record_ids,plan.records)&&sameIds(result.claim_ids,plan.claims)&&
     result.records_forgotten===plan.records.length&&result.claims_forgotten===plan.claims.length&&
-    ["exchanges_forgotten","conversations_affected","exchanges_kept"].every(k=>Number.isInteger(plan[k])&&result[k]===plan[k]);
+    ["exchanges_forgotten","conversations_affected","exchanges_kept","exchanges_kept_similar","titles_cleared"].every(k=>Number.isInteger(plan[k])&&result[k]===plan[k]);
 }
 // What Forget or deleting a claim does to saved conversations, in the server's own numbers.
 function conversationImpact(plan){
   if(!plan.exchanges_forgotten&&!plan.exchanges_kept)return "No saved conversation used it.";
   return `${plan.exchanges_forgotten} saved exchange(s) in ${plan.conversations_affected} conversation(s) will be deleted: those that used it, and later ones that repeat it.`
+    +(plan.titles_cleared?` ${plan.titles_cleared} conversation title(s) you wrote will be cleared, because a title can repeat it.`:"")
     +(plan.exchanges_kept?` ${plan.exchanges_kept} other exchange(s) came after or quoted one that used it and do not seem to repeat it. They stay, unless you choose otherwise in the next step.`:"");
 }
 // The plan the person confirms. Related exchanges that do not seem to repeat what is forgotten stay by default; the
@@ -1460,7 +1461,7 @@ async function forgetPlan(url,question){
   if(!same("records")||!same("claims")||all.exchanges_forgotten!==plan.exchanges_forgotten+plan.exchanges_kept)
     throw new Error("Your memory changed while this was being prepared. Nothing was deleted; try again.");
   if(!confirm(question(plan)))return null;
-  return confirm(`Also delete the ${plan.exchanges_kept} related exchange(s) that do not seem to repeat it?\n\nVELA compares words, so it can miss a rewording or a translation.\n\nOK deletes them too. Cancel keeps them and deletes only the rest.`)?{...all,everything:true}:plan;
+  return confirm(`Also delete the ${plan.exchanges_kept} related exchange(s) that do not seem to repeat it?\n\n${plan.exchanges_kept_similar?`${plan.exchanges_kept_similar} of them share a rare word or a number with it. `:""}VELA compares words, so it can miss a rewording, a translation, another form of a word or a single word of a long text. What you keep can be sent to a model again later.\n\nOK deletes them too. Cancel keeps them and deletes only the rest.`)?{...all,everything:true}:plan;
 }
 const forgetUrl=(url,plan)=>url("",{expected_impact:plan.impact_token,...(plan.everything?{everything:true}:{})});
 const exchangeKeys=plan=>plan.exchange_ids.map(i=>"exchange:"+i);

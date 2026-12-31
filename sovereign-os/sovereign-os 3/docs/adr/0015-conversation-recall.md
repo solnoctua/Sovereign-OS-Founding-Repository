@@ -46,7 +46,8 @@ question. That is the single largest gap between this application and the produc
    - every exchange that rests on such a one, however indirectly (it quotes it, or comes after it in its conversation),
      **if its own text repeats the item** (`_repeating`). The comparison is by words and errs towards deleting: a word of the
      item that fewer than three other places of the vault hold (two such words for a long item, four for a very long one),
-     any such number, or half of the item's words. Case, accents, width, invisible characters, `_`, and the marks inside a
+     any such number, or half of the item's words. However common they are elsewhere, a number of five digits or more counts,
+     and so does the whole item: all its words and numbers. Case, accents, width, invisible characters, `_`, and the marks inside a
      number make no difference, and a word of four letters or more also counts inside a longer one. An item without
      comparable words, or in Korean or a script written without spaces, counts as repeated everywhere.
 
@@ -55,12 +56,15 @@ question. That is the single largest gap between this application and the produc
 
    The others stay and can still be continued and quoted. They keep every other reference and restriction that reached
    them; one that was restricted to this device before stays restricted for good, whatever the
-   reason was. The preview says how many stay, and the person can have those deleted too (`everything=true`), which is the full reach built first. The impact
-   token binds the choice, what goes and what stays. The same rule holds for deleting a claim and for tombstones that a
+   reason was. The preview says how many stay, how many of those share some telling words with the item but too few to count
+   as repeating it (`exchanges_kept_similar`), and how many manual titles are cleared (`titles_cleared`). The person can
+   have the kept ones deleted too (`everything=true`), which is the full reach built first. The impact token binds the
+   choice, what goes, what stays, what is similar, and the titles that are cleared. The same rule holds for deleting a claim and for tombstones that a
    trusted restore applies, which cannot ask and so keep the default.
    - One exception: removing a local search that also used a sensitive item restricts the cloud exchange directly after it.
    - **What this gives up.** A rewording, a translation, another form of a word, a word split in two (`am-ber`) or a hint that shares no telling word
-     is kept, and may later be sent to a cloud model. The dialog and the notice in the conversation say so.
+     is kept, and may later be sent to a cloud model. So is a single telling word of a long item. The dialog says all of
+     this before the choice; the notice left in a conversation says only that something was removed and that related text may remain.
    - Restoring an older backup still withholds everything that rests on an item forgotten here: that is a copy coming
      back, not a deletion.
    - An exchange whose link was lost, by an older version or because nothing here or in the backup holds what it quoted,

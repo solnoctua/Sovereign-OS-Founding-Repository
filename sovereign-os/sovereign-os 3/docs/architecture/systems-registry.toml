@@ -129,13 +129,13 @@ canonical_write = false
 personal_data = "content (the person's messages and model replies; never memory or authority)"
 credentials = "none"
 egress = "none"
-persistent_state = "same vault file: tables conversations, conversation_turns, conversation_turn_refs (schema 6), conversation_turn_files, conversation_turn_file_pages, conversation_turn_web (schema 7); in backup format 5, except page pictures; a trusted restore keeps those already here except what its tombstones reach (ADR-0020, ADR-0025, PROPOSED)"
+persistent_state = "same vault file: tables conversations, conversation_turns, conversation_turn_refs, and restores, a count of trusted restores that is not exported (schema 6), conversation_turn_files, conversation_turn_file_pages, conversation_turn_web (schema 7); in backup format 5, except page pictures; a trusted restore keeps those already here except what its tombstones reach (ADR-0020, ADR-0025, PROPOSED)"
 upstream = "native: src/sovereign/store.py, src/sovereign/app.py"
 code = ["src/sovereign/store.py"]
 version_or_commit = "schema 6 (ADR-0014, PROPOSED; local branch, not merged)"
 license = "project"
 boundary = "Only the server writes turns, from the bundle it compiled. Triggers on tombstones and claim_tombstones remove the earliest dependent turn and its suffix, and the manual title. Not encrypted at rest; unauthenticated local clients can read and delete it, as with the vault."
-exit_test = "drop the three tables and triggers and set user_version 5; records and claims are untouched (ADR-0014 rollback)"
+exit_test = "drop the four tables and the triggers and set user_version 5; records and claims are untouched (ADR-0014 rollback)"
 documentation = "docs/adr/0014-saved-conversations.md; docs/adr/0008-conversation-threads.md"
 
 [[system]]
