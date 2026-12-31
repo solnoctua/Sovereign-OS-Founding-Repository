@@ -1679,14 +1679,46 @@ def test_a_new_conversation_shows_and_cites_the_earlier_conversation_it_quotes(p
 def test_the_usage_board_separates_what_was_counted_here_from_what_a_vendor_reported(page, server):
     page.locator("#usage summary").click()
     board = page.locator("#usage-body")
-    expect(board.locator("[data-account=kimi]")).to_contain_text("Sent from here: 0 answers in 5 hours")
+    expect(board.locator("[data-account=kimi]")).to_contain_text("From Sovereign: 0 messages in 5 hours")
     say(page, "A synthetic question about tides.", "kimi")
     approve(page)
     expect(page.locator(".msg.assistant").last).to_be_visible()
-    expect(board.locator("[data-account=kimi]")).to_contain_text("Sent from here: 1 answer in 5 hours")   # refreshed by the saved turn
-    expect(board.locator(".usage-vendor")).to_have_count(0)            # no vendor reported anything: no figure is shown
-    expect(board.locator(".usage-meter")).to_have_count(0)
-    expect(board).to_contain_text("Saved conversations in Sovereign only")
+    expect(board.locator("[data-account=kimi]")).to_contain_text("From Sovereign: 1 message in 5 hours")   # refreshed by the saved turn
+    expect(board.locator(".usage-meter")).to_have_count(0)             # an API key has no plan limit: no bar is drawn
+    expect(board).to_contain_text("Bars come only from what the provider reports")
+    board.get_by_role("button", name="Refresh").click()
+    expect(board.locator("[data-account=kimi]")).to_contain_text("1 message in 5 hours")
+    assert page.errors == []
+
+
+def test_plan_limits_are_drawn_only_from_what_the_provider_reported(page, server):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    plan = lambda route, figure, reported: {  # noqa: E731
+        "id": route, "billing": "subscription", "ready": True, "vendor_figure": figure, "reported": reported,
+        "limit_reached_at": None, "manage_url": "https://example.invalid/usage",
+        "counted": {k: {"answers": 3, "input_tokens": 1200, "output_tokens": 300, "answers_without_token_counts": 0}
+                    for k in ("five_hours", "seven_days", "thirty_days")}}
+    said = [{"window": "five_hour", "status": "allowed", "utilization": 0.37, "at": now.isoformat(),
+             "resets_at": (now + timedelta(hours=2, minutes=13, seconds=30)).isoformat()}]
+    body = {"as_of": now.isoformat(), "counted_scope": "", "accounts": [
+        plan("claude-subscription", "runtime", said), plan("chatgpt-subscription", "not_offered", [])]}
+    page.route("**/api/usage", lambda route: route.fulfill(json=body))
+    page.locator("#usage summary").click()
+    claude, chatgpt = page.locator("[data-account=claude-subscription]"), page.locator("[data-account=chatgpt-subscription]")
+    session = claude.locator(".usage-row").first
+    expect(session).to_contain_text("Current session")
+    expect(session).to_contain_text("37% used")
+    expect(session).to_contain_text("Resets in 2 hr 13 min")
+    assert session.locator(".usage-meter i").evaluate("b => b.style.width") == "37%"
+    weekly = claude.locator(".usage-row").nth(1)                        # nothing reported for it: no share is drawn
+    expect(weekly).to_contain_text("Not reported yet")
+    expect(weekly.locator(".usage-meter i")).to_have_count(0)
+    expect(chatgpt.locator(".usage-row")).to_have_count(2)
+    expect(chatgpt.locator(".usage-meter i")).to_have_count(0)          # OpenAI shares no figure: never a bar
+    expect(chatgpt).to_contain_text("Not shared")
+    expect(chatgpt).to_contain_text("From Sovereign: 3 messages in 5 hours")
+    assert page.errors == []
 
 
 def test_removing_the_exchange_that_used_a_memory_does_not_free_later_ones_from_forget_in_the_tab(page, server):

@@ -3,18 +3,21 @@
 Two kinds of figure, never merged:
 
 * ``reported``: what the vendor's own software said about the plan (a window, a state, sometimes a fraction and a
-  reset time). Only Claude's runtime reports this. It is kept in process memory, holds no content, and is gone on
-  restart. OpenAI documents no remaining-usage figure for plan usage; its guidance is to link to ChatGPT's own
+  reset time). Only Claude's runtime reports this, and only when the state changes, so the last statement is kept
+  beside the vault (``usage-reported.json``, like the interface preferences) to survive a restart. It holds no
+  content: windows, fractions and times only. A window whose reset time has passed is no longer shown. OpenAI documents no remaining-usage figure for plan usage; its guidance is to link to ChatGPT's own
   usage settings, so that route carries the link and says so.
 * ``counted``: answers and tokens Sovereign itself recorded on saved conversation turns. This is not the plan's
   total: use in the vendor's own apps and deleted conversations are not in it.
 
-Nothing here makes a request and nothing here is stored.
+Nothing here makes a request, and no message, reply, title or identifier is stored.
 """
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import os
+from pathlib import Path
 import threading
 
 WINDOWS = {"five_hours": timedelta(hours=5), "seven_days": timedelta(days=7), "thirty_days": timedelta(days=30)}
@@ -28,6 +31,60 @@ VENDOR_FIGURE = {"claude-subscription": "runtime", "chatgpt-subscription": "not_
 _lock = threading.Lock()
 _reported: dict[str, dict[str, dict]] = {}
 _limit: dict[str, str] = {}
+
+
+_path: Path | None = None
+
+
+def configure(vault_path: str) -> None:
+    """Keep vendor statements beside this vault and load the ones already there. Anything malformed is ignored."""
+    global _path
+    path = Path(vault_path).expanduser().resolve().with_name("usage-reported.json")
+    try:
+        stored = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        stored = {}
+    with _lock:
+        _path = path
+        _reported.clear()
+        _limit.clear()
+        if not isinstance(stored, dict):
+            return
+        for route, windows in (stored.get("reported") or {}).items() if isinstance(stored.get("reported"), dict) else ():
+            for window, entry in windows.items() if isinstance(windows, dict) else ():
+                if (route in VENDOR_FIGURE and window in REPORTED_WINDOWS and isinstance(entry, dict)
+                        and entry.get("status") in REPORTED_STATUS and _time(entry.get("at"))
+                        and (entry.get("resets_at") is None or _time(entry.get("resets_at")))
+                        and (entry.get("utilization") is None or (isinstance(entry.get("utilization"), (int, float))
+                                                                  and 0 <= entry["utilization"] <= 1))):
+                    _reported.setdefault(route, {})[window] = {
+                        "window": window, "status": entry["status"], "utilization": entry.get("utilization"),
+                        "resets_at": entry.get("resets_at"), "at": entry["at"]}
+        for route, at in (stored.get("limit") or {}).items() if isinstance(stored.get("limit"), dict) else ():
+            if route in VENDOR_FIGURE and _time(at):
+                _limit[route] = at
+
+
+def _time(value) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo else None
+
+
+def _persist() -> None:
+    """Called with the lock held. A failure to write never reaches a reply: the figures stay in memory."""
+    if _path is None:
+        return
+    try:
+        tmp = _path.with_name(_path.name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump({"reported": _reported, "limit": _limit}, out)
+        os.replace(tmp, _path)
+    except OSError:
+        pass
 
 
 def _stamp(moment: datetime) -> str:
@@ -46,16 +103,21 @@ def report(route: str, window, status, utilization=None, resets_at=None, now: da
     with _lock:
         _reported.setdefault(route, {})[window] = {"window": window, "status": status, "utilization": used,
                                                    "resets_at": resets, "at": _stamp(now or datetime.now(timezone.utc))}
+        _persist()
 
 
 def limit_reached(route: str, now: datetime | None = None) -> None:
     """The vendor refused a request for a limit. That is all that is known: no window and no reset time is inferred."""
     with _lock:
         _limit[route] = _stamp(now or datetime.now(timezone.utc))
+        _persist()
 
 
 def reset() -> None:
+    """Forget everything held in this process and stop writing (tests)."""
+    global _path
     with _lock:
+        _path = None
         _reported.clear()
         _limit.clear()
 
@@ -102,7 +164,9 @@ def board(rows, accounts: list[dict], now: datetime | None = None) -> dict:
             out.append({"id": route, "billing": account.get("billing"), "ready": bool(account.get("ready")),
                         "counted": {name: dict(counted.get(route, {}).get(name, empty)) for name in WINDOWS},
                         "vendor_figure": VENDOR_FIGURE.get(route, "not_available"),
-                        "reported": sorted((dict(v) for v in _reported.get(route, {}).values()), key=lambda v: v["window"]),
+                        # A window that has reset since the vendor last spoke is no longer what the account shows.
+                        "reported": sorted((dict(v) for v in _reported.get(route, {}).values()
+                                            if not v["resets_at"] or _time(v["resets_at"]) > now), key=lambda v: v["window"]),
                         "limit_reached_at": _limit.get(route), "manage_url": MANAGE.get(route)})
     return {"as_of": _stamp(now), "accounts": out,
             "counted_scope": "Saved conversations in Sovereign only. Use in the vendor's own apps and deleted conversations are not counted."}

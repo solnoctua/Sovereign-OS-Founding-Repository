@@ -162,6 +162,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
     vault = Vault(db_path or os.getenv("SOVEREIGN_DB_PATH", "./data/sovereign.db"))
+    usage.configure(vault.path)
     app.state.vault = vault
 
     @app.exception_handler(store.VaultTextUnreadable)

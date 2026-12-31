@@ -48,32 +48,50 @@ function sync(chat,path,options){
   return api(`/api/conversations/${encodeURIComponent(chat.id)}${path||""}`,options).catch(e=>{
     if(e.status!==404)$("composer-note").textContent=`This change was not saved on this computer: ${e.message}`;return null});
 }
-// Model usage board. A vendor's own statement about the plan and Sovereign's own count are shown as separate lines:
-// a count from here is never presented as the account's number.
-const USAGE_WINDOW={five_hour:"5-hour window",seven_day:"7-day window",seven_day_opus:"7-day Opus window",seven_day_sonnet:"7-day Sonnet window",overage:"Extra usage"};
-const USAGE_STATE={allowed:"within the limit",allowed_warning:"close to the limit",rejected:"limit reached"};
+// Usage, laid out as Claude's and ChatGPT's own usage pages show it: one row per limit with a bar, the share used and
+// when it resets. A bar is drawn only from a figure the vendor's own software reported. What Sovereign itself sent
+// is a separate line under it and is never drawn as a share of a plan.
+const USAGE_ROWS={"claude-subscription":["five_hour","seven_day"],"chatgpt-subscription":["five_hour","seven_day"]};
+const USAGE_WINDOW={five_hour:"Current session",seven_day:"Weekly · all models",seven_day_opus:"Weekly · Opus",seven_day_sonnet:"Weekly · Sonnet",overage:"Extra usage"};
+const CHATGPT_WINDOW={five_hour:"5-hour limit",seven_day:"Weekly limit"};
+const USAGE_NAME={"claude-subscription":"Claude","chatgpt-subscription":"ChatGPT"};
 const compact=n=>n>=1e6?`${(n/1e6).toFixed(1)}M`:n>=1e3?`${(n/1e3).toFixed(1)}k`:String(n);
 const clock=iso=>{const d=new Date(iso);return Number.isNaN(d.getTime())?"":d.toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"})};
+function resetsIn(iso,now=Date.now()){
+  const ms=new Date(iso).getTime()-now;if(Number.isNaN(ms)||ms<=0)return "";
+  const minutes=Math.round(ms/60000),hours=Math.floor(minutes/60);
+  if(minutes<60)return `Resets in ${Math.max(1,minutes)} min`;
+  return hours<24?`Resets in ${hours} hr ${minutes%60} min`:`Resets ${clock(iso)}`;
+}
+function ago(iso,now=Date.now()){
+  const minutes=Math.round((now-new Date(iso).getTime())/60000);
+  return !(minutes>=1)?"just now":minutes<60?`${minutes} min ago`:minutes<1440?`${Math.floor(minutes/60)} hr ago`:clock(iso);
+}
+function usageRow(label,value,detail,share,high){
+  const row=el("div","usage-row");const top=el("div","usage-top");top.append(el("span","usage-label",label),el("span","usage-value",value));
+  const meter=el("div","usage-meter"+(share===null?" unknown":high?" high":""));meter.setAttribute("role","img");meter.setAttribute("aria-label",`${label}: ${value}`);
+  if(share!==null){const bar=el("i");bar.style.width=`${Math.round(share*100)}%`;meter.append(bar)}
+  row.append(top,meter);if(detail)row.append(el("small","usage-detail",detail));return row;
+}
 function usageAccount(a){
-  const box=el("div","usage-account");box.dataset.account=a.id;box.append(el("strong","",providerName(a.id)));
-  const vendor=a.id.startsWith("chatgpt")?"OpenAI":"Claude";
-  for(const r of a.reported){
-    const parts=[USAGE_WINDOW[r.window]||r.window];
-    if(typeof r.utilization==="number")parts.push(`${Math.round(r.utilization*100)}% used`);
-    parts.push(USAGE_STATE[r.status]||r.status);
-    if(r.resets_at)parts.push(`resets ${clock(r.resets_at)}`);
-    box.append(el("span","usage-vendor",`${vendor} reported at ${clock(r.at)}: ${parts.join(" · ")}`));
-    if(typeof r.utilization==="number"){const m=el("div","usage-meter"+(r.status==="allowed"?"":" high"));const bar=el("i");bar.style.width=`${Math.round(r.utilization*100)}%`;m.append(bar);box.append(m)}
+  const box=el("div","usage-account");box.dataset.account=a.id;
+  const plan=a.billing==="subscription";
+  box.append(el("strong","",plan?`${USAGE_NAME[a.id]||providerName(a.id)} plan`:providerName(a.id)));
+  if(plan){
+    const said=new Map(a.reported.map(r=>[r.window,r]));
+    const windows=[...new Set([...(USAGE_ROWS[a.id]||[]),...said.keys()])];
+    for(const w of windows){
+      const r=said.get(w),label=(a.vendor_figure==="runtime"?USAGE_WINDOW:CHATGPT_WINDOW)[w]||USAGE_WINDOW[w]||w;
+      if(r&&typeof r.utilization==="number")box.append(usageRow(label,`${Math.round(r.utilization*100)}% used`,[resetsIn(r.resets_at),`reported ${ago(r.at)}`].filter(Boolean).join(" · "),r.utilization,r.status!=="allowed"));
+      else if(r)box.append(usageRow(label,r.status==="rejected"?"Limit reached":r.status==="allowed_warning"?"Close to limit":"Within limit",[resetsIn(r.resets_at),`reported ${ago(r.at)}`].filter(Boolean).join(" · "),null,false));
+      else box.append(usageRow(label,a.vendor_figure==="runtime"?"Not reported yet":"Not shared",
+        a.vendor_figure==="runtime"?"Claude reports this when it changes.":"OpenAI does not give apps this figure.",null,false));
+    }
+    if(a.limit_reached_at)box.append(el("small","usage-limit",`A request was refused for a usage limit ${ago(a.limit_reached_at)}. No reset time was given.`));
   }
-  if(a.limit_reached_at)box.append(el("span","usage-limit",`${vendor} refused a request for a usage limit at ${clock(a.limit_reached_at)}. No reset time was given.`));
-  if(!a.reported.length&&a.billing==="subscription")box.append(el("span","",a.vendor_figure==="runtime"
-    ?"Claude has not reported a plan limit since Sovereign started. It reports when the state changes."
-    :"OpenAI does not tell apps how much of your plan is left. Its usage page has the real figure."));
-  const c=a.counted,five=c.five_hours,week=c.seven_days,month=c.thirty_days;
-  const tokens=week.input_tokens+week.output_tokens;
-  box.append(el("span","",`Sent from here: ${five.answers} answer${s(five.answers)} in 5 hours · ${week.answers} in 7 days · ${month.answers} in 30 days`));
-  if(week.answers)box.append(el("span","",`${compact(tokens)} tokens in 7 days`+(week.answers_without_token_counts?` (${week.answers_without_token_counts} answer${s(week.answers_without_token_counts)} came without a count)`:"")));
-  if(a.manage_url){const link=el("a","",`Open ${vendor==="OpenAI"?"ChatGPT":vendor} usage page ↗`);link.href=a.manage_url;link.target="_blank";link.rel="noopener noreferrer";box.append(link)}
+  const c=a.counted,five=c.five_hours,week=c.seven_days;
+  box.append(el("small","usage-detail",`From Sovereign: ${five.answers} message${s(five.answers)} in 5 hours · ${week.answers} this week`+(week.answers?` · ${compact(week.input_tokens+week.output_tokens)} tokens`:"")));
+  if(a.manage_url){const link=el("a","",`View in ${USAGE_NAME[a.id]} ↗`);link.href=a.manage_url;link.target="_blank";link.rel="noopener noreferrer";box.append(link)}
   return box;
 }
 async function loadUsage(){
@@ -81,8 +99,13 @@ async function loadUsage(){
   try{
     const data=await api("/api/usage");body.replaceChildren();
     if(!data.accounts.length)body.append(el("p","usage-note","No model account is connected yet."));
-    for(const a of data.accounts)body.append(usageAccount(a));
-    if(data.accounts.length)body.append(el("p","usage-note",data.counted_scope));
+    // Plans first, as the person's own subscriptions are what the limits are about.
+    for(const a of [...data.accounts].sort((x,y)=>(y.billing==="subscription")-(x.billing==="subscription")))body.append(usageAccount(a));
+    if(data.accounts.length){
+      const foot=el("p","usage-note",`Updated ${new Date(data.as_of).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})} · `);
+      const again=el("button","usage-refresh","Refresh");again.type="button";again.addEventListener("click",loadUsage);foot.append(again);
+      body.append(foot,el("p","usage-note","Bars come only from what the provider reports. Sovereign's own count covers saved conversations here, not use in the provider's apps."));
+    }
   }catch(e){body.replaceChildren(el("p","usage-note",`Usage could not be loaded: ${e.message}`))}
 }
 function saveTitle(chat){return sync(chat,"",{method:"PATCH",body:JSON.stringify({title:chat.customTitle||null})})}

@@ -126,3 +126,36 @@ def test_the_api_counts_saved_turns_and_records_a_refusal_for_a_limit_without_in
     openai = account(client.get("/api/usage").json(), "openai")
     assert openai["limit_reached_at"] and openai["reported"] == [] and openai["counted"]["five_hours"]["answers"] == 1
     assert "tides" not in json.dumps(client.get("/api/usage").json())          # no content, title or id on the board
+
+
+def test_what_the_provider_said_survives_a_restart_and_a_window_that_has_reset_is_no_longer_shown(tmp_path):
+    vault = str(tmp_path / "vault.db")
+    usage.configure(vault)
+    usage.report("claude-subscription", "five_hour", "allowed", 0.4, (NOW + timedelta(hours=2)).timestamp(), now=NOW)
+    usage.report("claude-subscription", "seven_day", "allowed_warning", 0.8, (NOW + timedelta(days=3)).timestamp(), now=NOW)
+    usage.limit_reached("chatgpt-subscription", now=NOW)
+    stored = tmp_path / "usage-reported.json"
+    assert stored.stat().st_mode & 0o777 == 0o600
+    usage.reset()                                                      # the server stops
+    assert account(usage.board([], ACCOUNTS, NOW), "claude-subscription")["reported"] == []
+    usage.configure(vault)                                             # and starts again
+    assert [r["window"] for r in account(usage.board([], ACCOUNTS, NOW), "claude-subscription")["reported"]] == ["five_hour", "seven_day"]
+    assert account(usage.board([], ACCOUNTS, NOW), "chatgpt-subscription")["limit_reached_at"] == "2026-12-31T12:00:00+00:00"
+    later = usage.board([], ACCOUNTS, NOW + timedelta(hours=3))        # the session window has reset by now
+    assert [r["window"] for r in account(later, "claude-subscription")["reported"]] == ["seven_day"]
+
+
+def test_a_tampered_or_unreadable_file_is_ignored_and_holds_no_content(tmp_path):
+    vault = str(tmp_path / "vault.db")
+    (tmp_path / "usage-reported.json").write_text(json.dumps({"reported": {
+        "claude-subscription": {"five_hour": {"status": "allowed", "utilization": 9, "at": "2026-12-31T12:00:00+00:00"},
+                                "made_up": {"status": "allowed", "at": "2026-12-31T12:00:00+00:00"},
+                                "seven_day": {"status": "allowed", "utilization": 0.5, "at": "not a time", "note": "text"}},
+        "someone-else": {"five_hour": {"status": "allowed", "at": "2026-12-31T12:00:00+00:00"}}}, "limit": {"x": "y"}}))
+    usage.configure(vault)
+    assert all(a["reported"] == [] and a["limit_reached_at"] is None for a in usage.board([], ACCOUNTS, NOW)["accounts"])
+    (tmp_path / "usage-reported.json").write_text("{not json")
+    usage.configure(vault)
+    assert usage.board([], ACCOUNTS, NOW)["accounts"]
+    usage.report("claude-subscription", "five_hour", "allowed", 0.1, None, now=NOW)
+    assert set(json.loads((tmp_path / "usage-reported.json").read_text())) == {"reported", "limit"}
