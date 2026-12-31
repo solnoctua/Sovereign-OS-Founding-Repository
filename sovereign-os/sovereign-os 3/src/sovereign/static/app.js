@@ -1173,8 +1173,8 @@ async function init(){
   // so every conversation is cleared now, synchronously, before the refresh or any other request can fail or wait.
   if(trusted)clearAllConversations("restore");
   invalidateReviews("Your vault changed since this preview. Review the updated context before sending.");
-  const skipped=r.records_skipped?` ${r.records_skipped} records were skipped because they would replace, resurrect or re-support existing evidence.`:"";
-  const done=(trusted?`Restored ${r.imported} records and ${r.claims_restored} claims (${r.approved_claims_restored} approved).${restoredChats(r)}`:`Imported ${r.imported} records; ${r.claims_imported_as_proposed} claims arrived as unverified proposals.${Array.isArray(payload.conversations)&&payload.conversations.length?" Conversations in the file were ignored; only Restore backup brings them back.":""}`)+skipped;
+  const skipped=r.records_skipped?` ${r.records_skipped} records were skipped because they would replace, resurrect or re-support existing evidence, or follow a record that differs here.`:"";
+  const done=(trusted?`Restored ${r.imported} records and ${r.claims_restored} claims (${r.approved_claims_restored} approved).${r.claims_skipped_conflict?` Claims left out because they conflict with what is saved here: ${r.claims_skipped_conflict}.`:""}${restoredChats(r)}`:`Imported ${r.imported} records; ${r.claims_imported_as_proposed} claims arrived as unverified proposals.${Array.isArray(payload.conversations)&&payload.conversations.length?" Conversations in the file were ignored; only Restore backup brings them back.":""}`)+skipped;
   try{await refresh();if(trusted)await mergeSavedConversations()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
   setStatus(done)};
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));

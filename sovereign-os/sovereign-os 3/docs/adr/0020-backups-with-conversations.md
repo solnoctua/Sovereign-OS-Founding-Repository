@@ -19,15 +19,24 @@
    forgotten here, not restored, or here under the same id with another identity) stays out, and so does everything that
    rests on it: later turns of that conversation, turns that quote any of these, and so on (ADR-0015, decision 6). Those
    conversations lose their manual title, and `cleared` counts the turns, so the conversation says so. "Identity" is the
-   record's evidence fingerprint, or the claim's text, evidence links and predecessor: an imported file cannot plant an
-   item that a restored exchange then takes for its own. References are written and restored exactly as stored.
+   record's evidence fingerprint, or the claim's text, evidence links and predecessor, and the identity of everything it
+   follows or cites, as far back as the backup lists it.
+   - A record or claim that follows or cites one whose identity differs here is not restored either, nor is what follows it
+     (`_bound_elsewhere`). So a file imported earlier cannot plant a harmless predecessor that makes a restored correction
+     cloud-eligible. They are counted in `records_skipped` and `claims_skipped_conflict`, and the interface shows both.
+     Forgetting the planted record and restoring again brings its corrections back, restricted to this device.
+   - One exception, as before: a claim that pins another version of a record held here is restored, visibly as a mismatch,
+     without authority and restricted.
+   - References are written and restored as stored, with one addition (decision 4).
 3. **Conversations already in the target are kept.** The backup's tombstones still remove every turn
    that rests on what they name. Founder decision 2026-11-29 cleared everything because a restore's effect could not be traced
    through conversation text; since ADR-0014 every saved reply names what it was compiled with, so it can be traced as
    far as Forget itself traces it. This applies to every format.
 4. **Local wins.** A conversation id (or turn id) already here leaves the local conversation as it is; two versions are
    never merged. So restoring twice changes nothing, and an exchange removed from a conversation that still exists stays
-   removed. The result reports `conversations_restored`, `conversation_turns_restored`,
+   removed. A restored turn that quotes such an exchange is restricted to this device, because its link leads nowhere, and
+   takes over the references of everything the backup says is behind it, so a later Forget still reaches it. If the turn
+   id it quotes belongs to a different exchange here, it is withheld. The result reports `conversations_restored`, `conversation_turns_restored`,
    `conversations_skipped_existing`, `conversation_turns_withheld` and `conversation_turns_cleared` (local).
 5. **Untrusted import ignores conversations**, and the interface says so.
 6. **Validation** is as strict as storage and the interface together: exact fields, types, bounds, ids the API can
@@ -81,7 +90,11 @@
 - **Backups are now more sensitive.** They hold full transcripts, and so does the plain file the Export button downloads.
 - If a conversation here is older than the one in the backup, the local one still wins; the count says it was skipped.
 - What rests on a withheld or forgotten turn is found through the quotations and order in the file and in the vault. A turn
-  whose quoted exchange is in neither keeps its own references and is restricted to this device.
+  whose quoted exchange is in neither keeps its own references and is restricted to this device; Forget cannot reach it
+  through what it quoted.
+- A backup says nothing about the identity of an item it only names. If a record in it follows a record that it neither
+  lists nor marks as forgotten, and one with that id is here, the restore attaches it, as it always has. An export of
+  this application holds such a record only if it was imported, or kept from before the claims schema, without its predecessor.
 - **Memory.** Export, import and restore hold the whole file in memory. A real backup needs a few times its size. A file
   made of tiny values needs about 24 times (measured: 48 MiB took 1.1 GiB), so a hostile 384 MiB file could take about 9
   GiB and end the process. Nothing is written in that case. Import only files whose origin you know.
@@ -98,7 +111,7 @@
 ## Validation
 
 - `tests/test_backup_conversations.py`: every row of every table round-trips; formats 1 to 3; Forget before, in and after
-  the backup, directly and through recall; a non-empty target, items planted under a backup's ids included; references written out by an earlier version; about 50 malformed inputs refused with nothing written;
+  the backup, directly and through recall; a non-empty target, items planted under a backup's ids or as predecessors included; an exchange removed here and quoted in the backup; references written out by an earlier version; about 50 malformed inputs refused with nothing written;
   the size limit.
 - `tests/test_conversation_recall.py`: the same round trip for turns the application itself saved.
 - `tests/test_backup_scripts.py`: both scripts end to end between real local instances, with stand-ins for `hdiutil`,

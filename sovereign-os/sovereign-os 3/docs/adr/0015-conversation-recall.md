@@ -42,7 +42,9 @@ question. That is the single largest gap between this application and the produc
 6. **Forget removes everything that rests on the forgotten item**, in one transaction: exchanges that used it, exchanges
    that quote those, everything after either in the same conversation, and so on to any depth (`Vault._resting_on`). The
    same holds for deleting a claim and for tombstones that a trusted restore applies. The preview counts exactly what
-   goes, and the impact token binds it. No references are copied and the schema stays 6. A tombstone written by raw SQL
+   goes, and the impact token binds it. References are copied only where a link would be lost (ADR-0007 §20) and the schema stays 6.
+   An exchange whose link was already lost, by an older version or because nothing here or in the backup holds what it
+   quoted, is reached only through the references it holds itself. A tombstone written by raw SQL
    reaches only direct references (ADR-0014).
    - **Known cost.** Conversations that quote across topics become one connected web, and one Forget can remove much of
      it. Measured in a synthetic vault: 1,000 records, 25 topics, three same-topic quotations per exchange.
