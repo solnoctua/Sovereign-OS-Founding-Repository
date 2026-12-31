@@ -243,8 +243,13 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         else:
             response = await call_next(request)
         path = get_route_path(request.scope)
+        record = guard.phones.current() if guard.phones is not None else None
+        # No picture is loaded from anywhere but this folder of icons: browsers apply this policy to a page's icon too.
+        # A request that was let in has one of Sovereign's exact addresses as its Host, so it can be named here.
+        host = request.headers.get("host", "")
+        pictures = "'none'" if refused else f"http{'s' if record and host == record['host'] else ''}://{host}/assets/icons/"
         response.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; connect-src 'self'; "
-            "img-src 'none'; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+            f"img-src {pictures}; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
             "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         if path=="/artifact-sandbox" and not refused:
             response.headers["Content-Security-Policy"]=("default-src 'none'; connect-src 'none'; worker-src blob:; "

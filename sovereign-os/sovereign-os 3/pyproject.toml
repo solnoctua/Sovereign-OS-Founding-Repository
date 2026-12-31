@@ -21,7 +21,7 @@ phone = ["cryptography>=42,<52", "segno>=1.6,<2"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-sovereign = ["static/*", "static/vendor/*", "static/vendor/fonts/*"]
+sovereign = ["static/*", "static/icons/*", "static/vendor/*", "static/vendor/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

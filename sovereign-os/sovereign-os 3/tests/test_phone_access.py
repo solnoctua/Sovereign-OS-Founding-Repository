@@ -263,3 +263,13 @@ def test_the_number_of_phones_is_bounded(app, client, phones):
         paired(app, client)
     assert client.post(phone.PAIR_PATH, json=Passkey().create(pair_code(app))).status_code == 401
     assert len(phones.current()["devices"]) == phone.MAX_PHONES
+
+
+def test_pictures_load_only_from_the_icon_folder(client, computer, phones):
+    policy = "Content-Security-Policy"
+    assert f"img-src https://{HOST}/assets/icons/; " in client.get("/").headers[policy]
+    local = computer.get("/")
+    assert local.status_code == 200 and f"img-src http://{local.request.url.netloc.decode()}/assets/icons/; " in local.headers[policy]
+    assert client.get("/assets/app.webmanifest").headers["content-type"].startswith("application/manifest+json")
+    phones.turn_off()
+    assert "img-src 'none'; " in client.get("/").headers[policy]

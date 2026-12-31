@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import http.client
 import http.server
+import json
 import os
 import ssl
 import threading
@@ -119,6 +120,10 @@ def phones(streamed, tmp_path):
     streamed["app"].state.access.phones = found
     streamed["phones"] = found
     return found
+
+
+LOADS = """src=>new Promise(done=>{addEventListener('securitypolicyviolation',()=>done('blocked'),{once:true});
+    const i=new Image();i.onload=()=>done(true);i.onerror=()=>setTimeout(()=>done('missing'),200);i.src=src})"""
 
 
 def open_paired(page, server):
@@ -378,3 +383,26 @@ def test_a_locked_phone_finds_its_reply_after_reload(iphone, streamed, phones, s
     shot(page, "phone-reply")
     assert page.evaluate("activeChat().turns.map(t=>t.status)") == ["done"]
     assert page.errors == []
+
+
+def test_added_to_the_home_screen_it_is_an_app_that_unlocks_with_the_same_passkey(iphone, streamed, phones):
+    page = iphone
+    open_paired(page, streamed)
+    found = page.cdp.send("Page.getAppManifest")
+    manifest = json.loads(found["data"])
+    assert found["errors"] == [] and manifest["display"] == "standalone" and manifest["start_url"] == "/"
+    icons = [i["src"] for i in manifest["icons"]] + [page.locator("link[rel=apple-touch-icon]").get_attribute("href")]
+    for icon in icons:                                       # the page's own policy lets the icon load, and nothing else
+        assert page.evaluate(LOADS, icon) is True
+    assert page.evaluate(LOADS, "/assets/other.png") == "blocked"
+    for theme in ("light", "dark"):
+        page.evaluate("t=>{document.documentElement.dataset.theme=t}", theme)
+        page.wait_for_timeout(50)
+        assert page.evaluate("""()=>document.querySelector('meta[name=theme-color]').content.toUpperCase()===
+            getComputedStyle(document.documentElement).getPropertyValue('--surface-canvas').trim().toUpperCase()""")
+    page.goto(f"https://{HOST}{manifest['start_url']}")       # what the icon opens: no pairing link, nothing remembered
+    expect(page.locator("#locked h1")).to_have_text("Locked")
+    page.click("#phone-unlock")
+    expect(page.locator("#locked")).to_be_hidden()
+    expect(page.locator("#provider")).to_have_value("openai")
+    assert len(phones.current()["devices"]) == 1

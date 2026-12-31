@@ -20,4 +20,7 @@ const VELA_IDENTITY=Object.freeze({
   const root=document.documentElement,query=window.matchMedia?.("(prefers-color-scheme: dark)");
   root.dataset.theme=query?.matches?"dark":"light";
   query?.addEventListener?.("change",e=>{if(!root.dataset.themeChosen)root.dataset.theme=e.matches?"dark":"light"});
+  // The bar above the page on an iPhone (ADR-0032) follows whichever theme is shown: --surface-canvas in style.css.
+  const bar=()=>{document.querySelector("meta[name=theme-color]").content=root.dataset.theme==="light"?"#FAF9F6":"#19252D"};
+  bar();new MutationObserver(bar).observe(root,{attributeFilter:["data-theme"]});
 })();

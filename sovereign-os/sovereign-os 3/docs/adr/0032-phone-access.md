@@ -46,6 +46,13 @@
   machine); **a password** (can be guessed, phished or reused); **a long-lived cookie** (ADR-0008 §6, and it would open
   Sovereign to anyone holding the unlocked phone).
 
+## On the Home Screen
+
+Added from Safari, the page opens as an app: its own icon and window, without Safari's bars (`static/app.webmanifest`).
+It is the same page at the same address, so it uses the same passkey and needs no second pairing. A pairing QR code
+opens in Safari; afterwards the icon works too. There is no service worker and no offline copy: with the computer asleep
+it cannot open. The page, which loaded no pictures before, may now load them from its own icon folder and nowhere else.
+
 ## Limits
 
 - **An unlocked phone with an open page is open** for up to 30 idle minutes.

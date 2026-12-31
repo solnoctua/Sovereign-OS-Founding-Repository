@@ -17,7 +17,8 @@ Decision and limits: [ADR-0032](../adr/0032-phone-access.md). Synthetic or non-s
    In an environment made with `uv`, the first line is `uv pip install -e '.[subscriptions,phone]'`.
    The first `phone on` may print a Tailscale link to approve HTTPS. If macOS asks for permissions, they are for Python.
 3. Scan the QR code with the iPhone's Camera, open the page in Safari, and tap **Pair with Face ID**.
-4. In Safari, Share → Add to Home Screen.
+4. In Safari, tap Share, then **Add to Home Screen**, and leave **Open as Web App** on. From then on open **VELA** from its
+   icon and unlock with Face ID. It runs full screen, like an app, and needs no second pairing.
 
 Keep the Mac plugged in with the lid open.
 
