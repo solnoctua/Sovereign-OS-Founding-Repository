@@ -27,7 +27,7 @@ class Refused(Exception):
 
 def default_folder() -> Path:
     if sys.platform == "darwin":
-        return Path.home() / "Library/Application Support/Sovereign"
+        return Path.home() / "Library/Application Support/Sovereign.noindex"
     data = os.getenv("XDG_DATA_HOME", "")
     return (Path(data) if data.startswith("/") else Path.home() / ".local/share") / "sovereign"
 

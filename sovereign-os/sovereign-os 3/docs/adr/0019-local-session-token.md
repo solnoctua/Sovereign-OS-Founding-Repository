@@ -23,7 +23,7 @@
    passes. Sessions live in server memory, end after 12 idle hours or when the server stops, and number at most 32.
 4. **Difference from the review.** The review had the launcher request a code from the server. Here the holder of the
    secret signs one itself. That needs no second endpoint and no network client in the application package.
-5. **The vault.** The default is `~/Library/Application Support/Sovereign/sovereign.db` on macOS and
+5. **The vault.** The default is `~/Library/Application Support/Sovereign.noindex/sovereign.db` on macOS and
    `~/.local/share/sovereign/sovereign.db` (or `$XDG_DATA_HOME`) on Linux: folder 0700, file 0600, outside every Git
    worktree. `SOVEREIGN_DB_PATH` still overrides it. Start is refused, before the vault is opened, if the folder, the
    vault or a side file is a link, belongs to someone else, or is open to group or others.

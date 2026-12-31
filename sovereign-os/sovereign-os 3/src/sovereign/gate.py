@@ -74,10 +74,10 @@ def fetch_status(port: int) -> int:
 def default_vault(home: Path, system: str, environ) -> Path:
     """Where Sovereign keeps its vault when nothing else is set.
 
-    Replace this body with a call to the application's own helper once that is merged and importable without opening
-    a vault; until then the two must be kept equal by hand."""
+    Equal to `private_files.default_folder()`; repeated because this module imports nothing of the application
+    (tests/test_gate.py keeps the two equal). `.noindex` keeps Spotlight out of the folder."""
     if system == "darwin":
-        return home / "Library/Application Support/Sovereign/sovereign.db"
+        return home / "Library/Application Support/Sovereign.noindex/sovereign.db"
     data = environ.get("XDG_DATA_HOME", "")
     return (Path(data) if data.startswith("/") else home / ".local/share") / "sovereign/sovereign.db"
 

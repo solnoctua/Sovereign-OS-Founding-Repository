@@ -28,7 +28,7 @@ It prints a link and opens it in your browser. The link works once, for 60 secon
 
 A reload loses an unsent draft, a reply that is still arriving and conversation approvals. Saved conversations and memory stay.
 
-**The first start after this change.** The vault moved out of the clone, to `~/Library/Application Support/Sovereign/sovereign.db` (Linux: `~/.local/share/sovereign/sovereign.db`). If there is an earlier `./data/sovereign.db`, Sovereign stops and asks. Stop any older Sovereign first, then choose:
+**The first start after this change.** The vault moved out of the clone, to `~/Library/Application Support/Sovereign.noindex/sovereign.db` (Linux: `~/.local/share/sovereign/sovereign.db`). If there is an earlier `./data/sovereign.db`, Sovereign stops and asks. Stop any older Sovereign first, then choose:
 
 ```sh
 python -m sovereign --copy-existing   # copy it to the private folder; the original stays

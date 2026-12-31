@@ -59,7 +59,7 @@ def test_default_vault_is_private_and_outside_git(home, monkeypatch):
     assert vault == private_files.default_folder() / "sovereign.db" and home in vault.parents
     assert mode(vault.parent) == 0o700 and mode(vault) == 0o600
     monkeypatch.setattr(sys, "platform", "darwin")
-    assert private_files.default_folder() == home / "Library/Application Support/Sovereign"
+    assert private_files.default_folder() == home / "Library/Application Support/Sovereign.noindex"
 
 
 def test_default_folder_inside_a_git_worktree_is_refused(home):
@@ -239,7 +239,7 @@ def test_start_open_enter_and_stop(home, stop):
     try:
         output = read_until(ours, r"Press Enter")
         code = re.search(CODE, output).group(1)
-        folder = home / ("Library/Application Support/Sovereign" if sys.platform == "darwin" else ".local/share/sovereign")
+        folder = home / ("Library/Application Support/Sovereign.noindex" if sys.platform == "darwin" else ".local/share/sovereign")
         run = json.loads((folder / private_files.RUN_FILE).read_text())
         assert mode(folder) == 0o700 and {mode(p) for p in folder.iterdir()} == {0o600}
         assert (folder / private_files.HEADER_FILE).read_text() == f"Authorization: Bearer {run['secret']}\n"

@@ -44,7 +44,7 @@ class Mac:
 def world(tmp_path):
     """A home that meets every machine requirement, and a function that checks it."""
     home, project = tmp_path / "home", tmp_path / "project"
-    folder = home / "Library/Application Support/Sovereign"
+    folder = home / "Library/Application Support/Sovereign.noindex"
     for path in (folder, home / "Downloads", home / ".config/sovereign", project, tmp_path / "disk"):
         path.mkdir(parents=True)
     folder.chmod(0o700)
@@ -68,6 +68,16 @@ def world(tmp_path):
 
     w.check = check
     return w
+
+
+def plain(world, tool: str) -> str | None:
+    """A vault outside any .noindex folder for mdutil, which is asked only then; the default vault for other tools."""
+    if tool != "mdutil":
+        return None
+    folder = world.home / "Plain"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    (folder / "v.db").touch(0o600)
+    return str(folder / "v.db")
 
 
 def tree(root: Path) -> dict:
@@ -105,7 +115,7 @@ def test_everything_in_order_exits_zero_but_opens_nothing(world, capsys, tmp_pat
     ("backup", "hdiutil", "verschlüsselt: JA\n", UNKNOWN),
 ])
 def test_tool_answers(world, name, tool, answer, expected):
-    assert world.check(name, runner=Mac(**{tool: answer})).status == expected
+    assert world.check(name, vault=plain(world, tool), runner=Mac(**{tool: answer})).status == expected
 
 
 @pytest.mark.parametrize("answer", ["", "\x00garbage\n\n", (127, "", "not found"), OSError(CANARY),
@@ -113,7 +123,7 @@ def test_tool_answers(world, name, tool, answer, expected):
 @pytest.mark.parametrize("name,tool", [("filevault", "fdesetup"), ("time-machine", "isexcluded"), ("swap", "sysctl"),
                                        ("spotlight", "mdutil"), ("backup", "hdiutil")])
 def test_a_probe_that_errors_or_answers_garbage_is_never_a_pass(world, name, tool, answer):
-    result = world.check(name, runner=Mac(**{tool: answer}))
+    result = world.check(name, vault=plain(world, tool), runner=Mac(**{tool: answer}))
     assert result.status == UNKNOWN and CANARY not in result.summary
 
 
@@ -123,7 +133,7 @@ def test_a_probe_that_errors_or_answers_garbage_is_never_a_pass(world, name, too
 def test_time_machine_destination_when_not_excluded(world, answer, expected):
     result = world.check("time-machine", runner=Mac(isexcluded="[Included]    /x\n", destinationinfo=answer))
     assert result.status == expected
-    assert result.fix == "tmutil addexclusion \"$HOME\"/'Library/Application Support/Sovereign'"
+    assert result.fix == "tmutil addexclusion \"$HOME\"/'Library/Application Support/Sovereign.noindex'"
 
 
 def test_filevault_does_not_vouch_for_another_volume(world):
@@ -136,8 +146,9 @@ def test_a_noindex_folder_passes_while_indexing_is_on(world):
     (folder / "v.db").touch(0o600)
     on = Mac(mdutil=f"{DATA}:\n\tIndexing enabled. \n")
     assert world.check("spotlight", vault=str(folder / "v.db"), runner=on).status == PASS
-    (world.folder / ".metadata_never_index").touch()            # honoured at the root of a volume only
-    assert world.check("spotlight", runner=on).status == UNKNOWN
+    vault = plain(world, "mdutil")
+    Path(vault).with_name(".metadata_never_index").touch()      # honoured at the root of a volume only
+    assert world.check("spotlight", vault=vault, runner=on).status == UNKNOWN
 
 
 @pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal", "-backup"])
@@ -379,3 +390,12 @@ def test_control_characters_in_a_path_never_reach_the_terminal(world):
     (folder / "v.db").touch(0o644)
     for result in gate.Gate(str(folder / "v.db"), **world.probes).results():
         assert (result.summary + (result.fix or "")).isprintable()
+
+
+@pytest.mark.parametrize("system", ["darwin", "linux"])
+def test_default_vault_is_the_one_the_application_uses(monkeypatch, tmp_path, system):
+    from sovereign import private_files
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setattr(private_files.sys, "platform", system)
+    assert gate.default_vault(tmp_path, system, {}) == private_files.default_folder() / "sovereign.db"
