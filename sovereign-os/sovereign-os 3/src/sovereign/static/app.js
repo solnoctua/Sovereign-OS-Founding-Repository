@@ -505,7 +505,7 @@ function sourcesView(web){
     box.append(sourceCards(web.sources.slice(0,SOURCES_SHOWN)));const rest=web.sources.slice(SOURCES_SHOWN);
     if(rest.length){const more=el("details","items");more.append(el("summary","",`${rest.length} more source${s(rest.length)}`),sourceCards(rest,SOURCES_SHOWN+1));box.append(more)}
   }
-  if(web.queries.length){const d=el("details","items");d.append(el("summary","",`Searched the web (${web.queries.length})`));for(const q of web.queries)d.append(el("p","web-query",q));box.append(d)}
+  if(web.queries.length){const d=el("details","items");d.append(el("summary","",`Searched the web (${web.queries.length})`));const list=el("div","web-queries");for(const q of web.queries)list.append(el("p","web-query",q));d.append(list);box.append(d)}
   return box;
 }
 // Remove one exchange (your message and its reply) and keep the rest of the conversation. It leaves future context
@@ -832,11 +832,12 @@ function replyFooter(chat,turn,isLast,quoted,sentFiles){
   const said=turn.reportedModel,other=said&&turn.model&&!said.includes(turn.model)&&!turn.model.includes(said)?said:"";
   bar.append(el("span","reply-model",[providerName(turn.provider),turn.model||"",other?`answered by ${other}`:"",turn.ms?`${(turn.ms/1000).toFixed(1)} s`:""].filter(Boolean).join(" · ")));
   const used=turn.context?.included.length,earlier=turn.receipt?.conversation?.sent_messages||0;
-  const sent=used===undefined?"":`${turn.auto?"Sent under this conversation's approval: ":"Sent "}${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}${sentFiles.length?` · ${sentFiles.length} file${s(sentFiles.length)}`:""}${turn.web&&!turn.webUsed?.queries.length?" · no web search was needed":""}`;
+  const sent=used===undefined?"":`${turn.auto?"Sent under this conversation's approval: ":"Sent "}${used} memory item${s(used)}${earlier?` and ${earlier} earlier message${s(earlier)}`:""}${quoted.length?` · quoted ${quoted.length} earlier exchange${s(quoted.length)}`:""}${sentFiles.length?` · ${sentFiles.length} file${s(sentFiles.length)}`:""}`;
   const more=el("details","reply-details");more.open=!!turn.detailsOpen;more.addEventListener("toggle",()=>{turn.detailsOpen=more.open});
   more.append(el("summary","",sent||(turn.auto?"Sent under this conversation's approval":"Reply details")));
   const facts=el("p","reply-facts");
   facts.append(el("span","",`Reported model: ${turn.reportedModel||"not supplied"}${turn.reportedUpstream?" · upstream: "+turn.reportedUpstream:""}`));
+  if(turn.web&&!turn.webUsed?.queries.length)facts.append(el("span","","No web search was needed"));
   if(turn.usage)facts.append(el("span","tokens",`Tokens: ${turn.usage.input_tokens?.toLocaleString("en-US")??"?"} in / ${turn.usage.output_tokens?.toLocaleString("en-US")??"?"} out · cost unavailable`));
   more.append(facts);
   const few=list=>list.length>0&&list.length<=3;

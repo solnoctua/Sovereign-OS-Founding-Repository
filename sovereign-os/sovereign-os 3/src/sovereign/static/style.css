@@ -578,7 +578,8 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 .file-text{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto;font:12px/1.55 var(--font-mono)}
 .web-link{color:var(--accent-text);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;overflow-wrap:anywhere}
 .web-sources{margin:var(--space-5) 0 0;font-size:13px}
-.web-query{margin:4px 0;color:var(--text-secondary)}
+.web-queries{max-height:240px;overflow:auto}
+.web-query{margin:4px 0;overflow-wrap:anywhere;color:var(--text-secondary)}
 @media (max-width:600px){
   .composer-right{flex:1 1 100%;width:100%}
   .composer-right .model-picker{flex:1 1 0;min-width:0}

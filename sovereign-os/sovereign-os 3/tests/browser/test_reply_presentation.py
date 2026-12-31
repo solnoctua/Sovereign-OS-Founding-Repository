@@ -172,13 +172,15 @@ def test_bars_stand_side_by_side_on_named_groups_and_can_be_read_without_a_point
 
 def test_many_web_sources_stay_short_and_details_stay_open_across_redraws(page):
     page.evaluate("""()=>{const t={id:'t',status:'done',message:'q',reply:'Answer.',provider:'ollama',model:'m',pins:[],files:[],
-        web:true,webUsed:{queries:['a'],sources:Array.from({length:9},(_,i)=>({url:'https://example.com/'+i,title:'Page '+i}))},
+        web:true,webUsed:{queries:Array.from({length:300},(_,i)=>'Opened https://example.com/'+i),sources:Array.from({length:9},(_,i)=>({url:'https://example.com/'+i,title:'Page '+i}))},
         context:{included:[],excluded:[]},usage:{input_tokens:8412,output_tokens:3},seq:0};
         const c={id:'c',turns:[t],loaded:true,fixture:true,updated:1};state.chats=[c];state.activeId='c';drawChat()}""")
     reply = page.locator(".msg.assistant")
     assert reply.locator(".source-card:visible").count() == 4
     reply.get_by_text("5 more sources").click()
     expect(reply.locator(".source-card:visible")).to_have_count(9)
+    reply.get_by_text("Searched the web (300)").click()
+    assert reply.locator(".web-queries").evaluate("n=>n.clientHeight<=240&&n.scrollHeight>n.clientHeight")
     summary = reply.locator(".reply-details > summary")
     expect(summary).to_contain_text("Sent 0 memory items")          # what was sent is always in view
     expect(reply.locator(".tokens")).to_be_hidden()
