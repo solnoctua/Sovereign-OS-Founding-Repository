@@ -67,7 +67,9 @@ def test_an_ended_session_locks_in_place_and_keeps_the_draft(browser, server):
     page = open_page(browser, server)
     page.fill("#message", "An unsent synthetic draft")
     server["app"].state.access._sessions.clear()                        # idle limit reached
-    page.locator("button[data-view=usage]").click()                   # a read: refused, then repeated after unlocking
+    # A read: refused, then repeated after unlocking. Called directly, because a read the page is still making as it
+    # starts can be refused first, and the lock it raises then covers the button.
+    page.evaluate("showView('usage')")
     expect(page.locator("#locked")).to_contain_text("This session ended")
     page.goto(one_time_link(server))
     expect(page.locator("#locked")).to_be_hidden()

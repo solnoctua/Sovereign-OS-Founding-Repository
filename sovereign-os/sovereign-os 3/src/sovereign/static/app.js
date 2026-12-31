@@ -161,10 +161,13 @@ function storedTurn(t){
     status:t.kind==="local"?"local":"done",context:{included:t.included,excluded:[],recall:{included:t.recalled||[],excluded:[]}},pins:[],visuals:true,options:{},seq:0,stored:true,refs:t.refs||[]};
   remember(turn);return turn;
 }
+// The first reading of the list is numbered like every later one (audit R4): if the vault changes while it is on its
+// way, its answer is dropped and the list is read again, so a title forgotten meanwhile cannot appear. Conversations
+// started in this tab meanwhile are kept.
+let listRead=false;
 async function loadConversations(){
-  const data=await api("/api/conversations");
-  state.chats=data.conversations.map(c=>({id:c.id,turns:[],loaded:false,saved:true,customTitle:c.custom_title,
-    archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)}));
+  for(let tries=0;!listRead&&tries<5;tries++)await readList(true);
+  if(!listRead)throw new Error("the vault kept changing while the list was read");
 }
 function savedTurns(data){
   const turns=data.turns.map(storedTurn);
@@ -226,17 +229,49 @@ function discardReply(chat,turn){
 const CHANGED_ELSEWHERE="This conversation changed since this tab last read it, so it now shows what is saved. Review what this message would send.";
 const vaultChannel=typeof BroadcastChannel==="function"?new BroadcastChannel("sovereign-vault"):null;
 function tellOtherTabs(){try{vaultChannel?.postMessage({type:"vault-changed"})}catch{}}
+// Another tab changed the vault and this tab cannot tell what went. Everything the app itself put on screen is read
+// again or dropped now (audit R5, R6): saved conversations are read from the vault; a reply on its way stops showing
+// its text and, however it ends, is replaced by what the vault holds; a conversation that was never saved keeps only
+// the message not sent yet, which is compiled again; the library is read again and an editor filled from a record
+// that is gone is closed. What the person typed and has not sent stays.
+function settleStale(chat,turn){
+  retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
+  return reloadChat(chat,null,1);
+}
 function vaultChangedElsewhere(){
   vaultChanges++;
   SovereignModels.clearTransient();
   for(const chat of state.chats){
-    if(!chat.loaded||!chat.saved)continue;
     const pending=pendingTurn(chat);
-    if(pending?.status==="sending"){chat.stale=true;continue}     // its save is refused if it was affected; read again after
+    if(pending?.status==="sending"){
+      // Its text leaves the screen now. When it ends, by completion, error or Stop, the vault says what stays.
+      Object.assign(pending,{stale:true,reply:"",context:null,receipt:null,plan:null});
+      if(chat.saved&&chat.loaded)reloadChat(chat,pending);          // the turns before it, as the vault holds them now
+      else{for(const t of chat.turns)if(t!==pending)retire(t);chat.turns=[pending];chat.grant=null}
+      draw(chat);continue;
+    }
+    if(chat.saved&&!chat.loaded)continue;          // only a title and a first message: refreshUnopened below
+    if(!chat.saved){
+      // Never saved, so the vault has nothing to read back: replies shown here cannot be checked and go.
+      const gone=chat.turns.filter(t=>t!==pending&&t.status!=="cleared");
+      for(const t of gone)retire(t);
+      if(gone.length)chat.turns=[{id:uid(),status:"cleared",count:gone.length,reason:"changed",seq:0},...(pending?[pending]:[])];
+      chat.grant=null;
+      if(pending)prepare(chat,pending,MEMORY_CHANGED);else draw(chat);
+      continue;
+    }
     reloadChat(chat,pending).then(ok=>{if(ok&&pending&&chat.turns.includes(pending))prepare(chat,pending,CHANGED_ELSEWHERE)});
   }
   refreshUnopened();
-  if(!$("memory-view").hidden)refresh().catch(()=>{});
+  // The library and anything filled from it. A failed read leaves it empty, not stale.
+  state.records=[];state.claims=[];state.selected=new Set();drawRecords();drawContext();drawClaims();
+  refresh().catch(()=>{}).finally(closeEditorOfMissingRecord);
+}
+function closeEditorOfMissingRecord(){
+  const dialog=$("edit-dialog");
+  if(!dialog?.open||state.records.some(r=>r.id===state.editId))return;
+  $("edit-text").value="";state.editId=null;dialog.close();
+  setStatus("The record you were correcting is no longer in your vault, so the editor was closed.",true);
 }
 if(vaultChannel)vaultChannel.onmessage=e=>{if(e.data?.type==="vault-changed")vaultChangedElsewhere()};
 function archiveChat(chat,archived){
@@ -394,8 +429,9 @@ async function runLocal(chat,turn){
   try{
     const data=await api("/api/ask",{method:"POST",body:JSON.stringify({question:turn.message,provider:"local",source_ids:turn.pins,...saveIds(chat,turn)})});
     if(!current(chat,turn,seq))return;
+    if(turn.stale)return settleStale(chat,turn);
     Object.assign(turn,{context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"local"});remember(turn);afterSave(chat,data.saved,turn);if(!current(chat,turn,seq))return;finish(chat,turn);
-  }catch(e){if(!current(chat,turn,seq))return;turn.status="error";turn.error=`Could not search your vault: ${e.message}`}
+  }catch(e){if(!current(chat,turn,seq))return;if(turn.stale)return settleStale(chat,turn);turn.status="error";turn.error=`Could not search your vault: ${e.message}`}
   draw(chat);
 }
 const STILL_HELD="Your vault still holds an item this tab treats as forgotten, after a deletion whose outcome it could not confirm. Nothing was sent, and nothing can be approved until it is resolved: delete it again in Memory and try again, or reload the page to start afresh.";
@@ -436,9 +472,15 @@ async function prepare(chat,turn,notice=null){
 // the person has already been shown in a review here. A plan that would send a memory item or an earlier exchange not
 // yet reviewed in this conversation brings the review back; approving it adds them. It never covers a blocked plan, a
 // provider that is not configured, or a reply another provider wrote inside this conversation.
-const NEW_PRIVATE="This message would send memory or an earlier conversation you have not reviewed in this conversation yet. Later messages that send only what you have reviewed here go without a review again.";
-const planKeys=plan=>[...(plan?.included||[]).map(itemKey),...(plan?.recall?.included||[]).map(r=>`turn:${r.turn_id}`)];
-const sameTarget=(chat,turn)=>!!chat.grant&&chat.grant.provider===turn.provider&&chat.grant.model===(turn.model||"");
+const NEW_PRIVATE="This message would send memory or a passage of an earlier conversation you have not reviewed in this conversation yet. Later messages that send only what you have reviewed here go without a review again.";
+// What was reviewed is the text itself, not only where it came from: recall picks passages for each question, so two
+// questions can quote different parts of one earlier exchange, and a passage not yet shown is new (audit R2).
+const planKeys=plan=>[...(plan?.included||[]).map(i=>`${itemKey(i)}\u0000${i.content??""}`),
+  ...(plan?.recall?.included||[]).map(r=>`turn:${r.turn_id}\u0000${r.message??""}\u0000${r.excerpt??""}`)];
+// The destination is the provider, the model and every setting sent with it. On a router such as OpenRouter the
+// upstream is one of those settings and decides which company receives the conversation (audit R3).
+const settingsKey=o=>JSON.stringify(Object.entries(o||{}).filter(([,v])=>v!==undefined&&v!==null&&v!=="").sort(([a],[b])=>a<b?-1:a>b?1:0));
+const sameTarget=(chat,turn)=>!!chat.grant&&chat.grant.provider===turn.provider&&chat.grant.model===(turn.model||"")&&chat.grant.settings===settingsKey(turn.options);
 const unseen=(chat,turn)=>planKeys(turn.plan).some(k=>!chat.grant.seen.has(k));
 function covered(chat,turn){
   const plan=turn.plan;
@@ -447,7 +489,7 @@ function covered(chat,turn){
 }
 function approveConversation(chat,turn){
   if(turn.status!=="review")return;
-  chat.grant={provider:turn.provider,model:turn.model||"",seen:new Set(sameTarget(chat,turn)?chat.grant.seen:[])};
+  chat.grant={provider:turn.provider,model:turn.model||"",settings:settingsKey(turn.options),seen:new Set(sameTarget(chat,turn)?chat.grant.seen:[])};
   return approve(chat,turn);
 }
 function revokeGrant(chat){chat.grant=null;updateComposer()}
@@ -463,12 +505,14 @@ async function approve(chat,turn){
     }else{
       const data=await api("/api/ask",{method:"POST",body:JSON.stringify(body),signal:turn.controller.signal});
       if(!current(chat,turn,seq))return;
+      if(turn.stale)return settleStale(chat,turn);
       Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});afterSave(chat,data.saved,turn);
       if(!current(chat,turn,seq))return;
       remember(turn);finish(chat,turn);
     }
   }catch(e){
     if(!current(chat,turn,seq))return;
+    if(turn.stale)return settleStale(chat,turn);
     // A refusal for stale history has no code of its own: compile again, once, and read the reason there.
     if(e.status===403&&!turn.rechecked){turn.rechecked=true;return prepare(chat,turn)}
     if(e.status===409)return prepare(chat,turn,"Your memory, model configuration or conversation changed since the preview. Review the updated context before sending.");
@@ -493,12 +537,13 @@ async function streamReply(chat,turn,seq,body,started){
         if(done)throw new Error("Unexpected event after completion.");
         if(event.type==="start"){
           if(startedEvent||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Streaming target mismatch.");
-          startedEvent=true;Object.assign(turn,{context:event.context,receipt:event.receipt});remember(turn);
+          startedEvent=true;if(turn.stale)continue;Object.assign(turn,{context:event.context,receipt:event.receipt});remember(turn);
           if(usesForgotten(turn)){invalidateFrom(chat,chat.turns.indexOf(turn),"forget");draw(chat);return}
           scrub(turn);
         }else if(event.type==="delta"){
           if(!startedEvent||typeof event.text!=="string")throw new Error("Invalid streaming text.");
           if(turn.reply.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
+          if(turn.stale)continue;
           turn.reply+=event.text;
           // Throttled redraw with a trailing draw, so text that arrives just before a pause is never left unshown.
           clearTimeout(turn.drawTimer);
@@ -506,7 +551,7 @@ async function streamReply(chat,turn,seq,body,started){
           else turn.drawTimer=setTimeout(()=>{if(current(chat,turn,seq)&&turn.status==="sending"){draw(chat);lastDraw=performance.now()}},110);
         }else if(event.type==="done"){
           if(!startedEvent||event.complete!==true||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Incomplete streaming response.");
-          done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved,turn);
+          done=true;if(turn.stale)continue;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved,turn);
         }else if(event.type==="error"){
           if(event.code==="refusal")turn.reply="";
           throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
@@ -516,11 +561,13 @@ async function streamReply(chat,turn,seq,body,started){
     }
     buffer+=decoder.decode();if(buffer.trim()||!done)throw new Error("Stream ended before confirmed completion.");
     if(!current(chat,turn,seq))return;
+    if(turn.stale){settleStale(chat,turn);return}
     Object.assign(turn,{status:"done",ms:performance.now()-started,plan:null});remember(turn);finish(chat,turn);
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
 function stopGeneration(chat,turn){
   if(turn.status!=="sending")return;
+  if(turn.stale){settleStale(chat,turn);return}
   retire(turn);turn.status="interrupted";turn.error="Stopped. This incomplete reply is excluded from future context. The provider may already have processed or billed the request.";draw(chat);
 }
 function cancel(chat,turn){
@@ -564,6 +611,7 @@ async function readList(add=false){
   const seq=++listSeq;
   const data=await api("/api/conversations");
   if(seq!==listSeq)return;
+  listRead=true;
   const now=new Map(data.conversations.map(c=>[c.id,c]));
   // A conversation the vault no longer holds leaves the list, unless it is open here with something still to show.
   state.chats=state.chats.filter(c=>!(c.saved&&!c.loaded&&!now.has(c.id)));
@@ -579,6 +627,7 @@ async function readList(add=false){
   drawChatList();drawChat();
 }
 function refreshUnopened(){
+  if(!listRead){listSeq++;return}                 // the first reading is still on its way: it is dropped and repeated
   if(!state.chats.some(c=>c.saved&&!c.loaded)){listSeq++;return}
   blankUnopened();drawChatList();
   readList().catch(()=>{});
@@ -1078,9 +1127,12 @@ async function forgetPlan(url,question){
 }
 const forgetUrl=(url,plan)=>`${url}?expected_impact=${plan.impact_token}${plan.everything?"&everything=true":""}`;
 const exchangeKeys=plan=>plan.exchange_ids.map(i=>"exchange:"+i);
+// A reading of the library asked for before a Forget, a deletion or a restore can hold what is gone since (audit R6):
+// it is thrown away and asked for again, as a conversation is.
 async function refresh(){
-  const q=$("search").value.trim();
+  const q=$("search").value.trim(),before=vaultChanges;
   const data=await api("/api/memories"+(q?"?q="+encodeURIComponent(q):""));
+  if(before!==vaultChanges)return refresh();
   state.records=data.records;
   const available=new Set(data.records.map(x=>x.id));
   // A pinned record that is no longer listed is unpinned, so a pin is always visible where it was chosen.
@@ -1094,12 +1146,13 @@ const CLAIM_ACTIONS={proposed:["approve","reject","contest","correct"],approved:
 const claimsPage=cursor=>api("/api/claims"+(cursor?`?cursor=${encodeURIComponent(cursor)}`:""));
 async function refreshClaims(){
   // Reload as many pages as were already shown, so older claims stay visible after a decision.
-  const want=Math.max(state.claims.length,1);let claims=[],cursor=null;
+  const want=Math.max(state.claims.length,1),before=vaultChanges;let claims=[],cursor=null;
   do{const page=await claimsPage(cursor);claims=claims.concat(page.claims);cursor=page.next_cursor}while(cursor&&claims.length<want);
+  if(before!==vaultChanges)return refreshClaims();
   state.claims=claims;state.claimsCursor=cursor;drawClaims();
 }
 async function loadOlderClaims(){
-  const page=await claimsPage(state.claimsCursor);const seen=new Set(state.claims.map(c=>c.id));
+  const before=vaultChanges,page=await claimsPage(state.claimsCursor);if(before!==vaultChanges)return refreshClaims();const seen=new Set(state.claims.map(c=>c.id));
   state.claims=state.claims.concat(page.claims.filter(c=>!seen.has(c.id)));state.claimsCursor=page.next_cursor;drawClaims();
 }
 async function claimAction(c,action){
