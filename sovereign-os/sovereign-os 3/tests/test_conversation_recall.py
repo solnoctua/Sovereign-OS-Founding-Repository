@@ -257,6 +257,30 @@ def test_a_reply_that_shares_no_word_with_the_message_is_quoted_from_its_opening
     assert found["included"][0]["excerpt"] == "Pitting comes first.\n\nThen bearing wear."
 
 
+def test_a_backup_of_turns_saved_by_the_application_restores_and_keeps_recall_and_forget(client, researched, tmp_path):
+    """ADR-0020 against rows the real ask path wrote (items, usage, inherited references), not hand-made ones."""
+    source = client.post("/api/memories", json={"content": "NVIDIA neocloud utilisation note.", "sensitivity": "private"}).json()
+    hold(client, researched, [("What does my NVIDIA utilisation note say about the neocloud?", NVIDIA_RESEARCH[0][1])], "anthropic", "used")
+    say(client, "Where is NVIDIA's neocloud utilisation risk?", "openai", "derived", "derived-0")
+    say(client, "NVIDIA utilisation note", "openai", "again", "again-0")
+    assert client.post("/api/ask", json={"question": "NVIDIA neocloud", "conversation_id": "local", "turn_id": "l"}).json()["saved"]["stored"]
+    backup = client.get("/api/export").json()
+    other = TestClient(create_app(str(tmp_path / "other.db")))
+    restored = other.post("/api/restore", json={"confirm_trusted_restore": True, "backup": backup})
+    assert restored.status_code == 200, restored.text
+    assert {**other.get("/api/export").json(), "exported_at": 0} == {**backup, "exported_at": 0}
+    conversations = [c["id"] for c in client.get("/api/conversations").json()["conversations"]]
+    assert "derived" in conversations and len(conversations) == 7
+    read = lambda c: [c.get(f"/api/conversations/{i}").json() for i in conversations]   # noqa: E731
+    assert read(other) == read(client)
+    question = "Compare NVIDIA infrastructure ownership with railways"
+    assert preview(other, question, "openai", "new")["recall"]["included"] == preview(client, question, "openai", "new")["recall"]["included"] != []
+    for c in (client, other):
+        assert c.delete(f"/api/memories/{source['id']}").status_code == 200
+    assert read(other) == read(client)
+    assert other.get("/api/conversations/used").json()["turns"] == []
+
+
 TURN = dict(kind="cloud", provider="anthropic", model="m", reported_model=None, usage=None)
 
 

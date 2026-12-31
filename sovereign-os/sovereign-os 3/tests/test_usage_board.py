@@ -3,9 +3,11 @@
 The board shows two kinds of figure and never merges them: what a vendor's own software reported about the plan, and
 what Sovereign itself counted on saved turns. Where a vendor reports nothing, the board says so rather than estimate.
 """
+import time
 import asyncio
 from datetime import datetime, timedelta, timezone
 import json
+import os
 
 from fastapi.testclient import TestClient
 import pytest
@@ -75,9 +77,9 @@ def test_the_claude_runtime_report_reaches_the_board(monkeypatch):
     sdk = pytest.importorskip("claude_agent_sdk")
     monkeypatch.setenv("SOVEREIGN_CLAUDE_SUBSCRIPTION", "1")
     from sovereign import subscription
-    for name in subscription.rerouted():                # a developer's own shell must not decide this test
+    for name in [n for n in os.environ if n.startswith(subscription.ROUTING)]:   # a developer's own shell must not decide
         monkeypatch.delenv(name)
-    info = sdk.RateLimitInfo(status="allowed_warning", resets_at=1798722000, rate_limit_type="five_hour", utilization=0.9)
+    info = sdk.RateLimitInfo(status="allowed_warning", resets_at=int(time.time()) + 3600, rate_limit_type="five_hour", utilization=0.9)
 
     async def query(*, prompt, options):
         yield sdk.SystemMessage(subtype="init", data={"tools": [], "mcp_servers": [], "apiKeySource": "none"})

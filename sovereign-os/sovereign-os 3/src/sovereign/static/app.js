@@ -11,7 +11,7 @@ const providerName=id=>PROVIDER_NAME[id]||id;
 const s=n=>n===1?"":"s";
 function setStatus(message, bad=false){const p=$("capture-status");p.textContent=message;p.style.color=bad?"#e6a9a2":"#9ebda7"}
 async function api(url, options={}){
-  const r=await fetch(url,{...options,headers:{...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});
+  const r=await SovereignAccess.fetch(url,{...options,headers:{...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});
   if(!r.ok){
     let data=null;try{data=await r.json()}catch{data=null}
     const err=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${r.status}`);err.status=r.status;throw err;
@@ -143,7 +143,11 @@ async function loadUsage(){
 }
 function saveTitle(chat){return sync(chat,"",{method:"PATCH",body:JSON.stringify({title:chat.customTitle||null})})}
 // The first saved turn creates the conversation on the server; a title chosen before it is sent then.
-function afterSave(chat,saved){
+// A reply that was not saved never travels as history: the server sends only exchanges it can trace (ADR-0007 §20).
+const NOT_SAVED={forgotten:"something it was written from was forgotten or removed meanwhile",
+  history_changed:"an earlier message it was written from was forgotten or removed meanwhile"};
+function afterSave(chat,saved,turn){
+  if(saved?.stored===false&&saved.reason!=="not_requested")turn.unsaved=NOT_SAVED[saved.reason]||"it could not be written to the vault";
   if(!saved?.stored)return;
   if(!$("usage-view").hidden)loadUsage();
   const first=!chat.saved;chat.saved=true;
@@ -160,7 +164,7 @@ async function loadConversations(){
     archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)}));
 }
 async function openChat(chat){
-  if(!chat.loaded){
+  if(!chat.loaded&&!pendingTurn(chat)){
     try{
       const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
       chat.turns=data.turns.map(storedTurn);chat.customTitle=data.custom_title;
@@ -227,12 +231,12 @@ function clip(text,limit){
   return pieces.slice(0,headEnd).join("")+omission(total-head-tail)+pieces.slice(tailStart).join("");
 }
 // The earlier complete cloud exchanges a turn carries, oldest first, and how many eligible earlier messages this
-// browser left out (its request limit) or shortened. Local, failed, pending and cleared turns never travel, and
+// browser left out (its request limit) or shortened. Local, failed, unsaved, pending and cleared turns never travel, and
 // neither does any turn's compiled context: memory is compiled afresh for every message.
 function historyBefore(chat,turn){
   const stop=chat.turns.findIndex(t=>t.id===(turn.replaces||turn.id));
   const limit=state.conversation.max_message_chars,cap=Math.floor(state.conversation.max_request_messages/2)*2;
-  const eligible=chat.turns.slice(0,stop<0?chat.turns.length:stop).filter(t=>t.status==="done"&&t.provider!=="local"&&t.reply)
+  const eligible=chat.turns.slice(0,stop<0?chat.turns.length:stop).filter(t=>t.status==="done"&&t.provider!=="local"&&t.reply&&!t.unsaved)
     .flatMap(t=>[{role:"user",content:t.message},{role:"assistant",content:t.reply,provider:t.provider}]);
   const kept=eligible.slice(-cap);let clipped=0;
   const history=kept.map(m=>{const content=clip(m.content,limit);if(content!==m.content)clipped++;return {...m,content}});
@@ -251,14 +255,16 @@ function remember(turn){
   const quoted=(ctx?.recall?.included||[]).flatMap(r=>r.refs||[]);
   // `refs`: a reopened turn's durable dependencies as the server holds them. They stand even when an item or a quoted
   // conversation can no longer be shown, so a later Forget still clears this turn in the tab as it does on the server.
-  turn.used=[...new Set([...(ctx?.included||[]).map(itemKey),...quoted,...(turn.refs||[])])];turn.listed=[...turn.used,...(ctx?.excluded||[]).map(itemKey)];
+  // The server names every saved exchange a Forget removes, so the turn also answers to its own id and to those it quotes.
+  const exchanges=[turn.id,...(ctx?.recall?.included||[]).map(r=>r.turn_id)].map(i=>"exchange:"+i);
+  turn.used=[...new Set([...(ctx?.included||[]).map(itemKey),...quoted,...exchanges,...(turn.refs||[])])];turn.listed=[...turn.used,...(ctx?.excluded||[]).map(itemKey)];
 }
 const usesForgotten=turn=>(turn.used||[]).some(k=>state.forgotten.has(k));
 const listsForgotten=turn=>(turn.listed||[]).some(k=>state.forgotten.has(k));
 const REASONS={forget:"the first of them used memory you have since forgotten",
   claim:"the first of them used a claim you have since deleted",
-  restore:"a trusted restore can change your vault, and this tab cannot tell which messages depended on what it changed",
-  unknown:"a deletion or restore may have changed your vault, and this tab could not confirm whether it did"};
+  restore:"a trusted restore can change your vault, and this tab cannot tell which messages depended on what it changed. Open the conversation again to see what is saved",
+  unknown:"a deletion or restore may have changed your vault, and this tab could not confirm whether it did. Open the conversation again to see what is saved"};
 // Conservative suffix invalidation (ADR-0008 §6): Sovereign cannot trace every way later text repeats earlier text,
 // so it clears the first affected turn and every turn after it: your messages, replies, previews and pending
 // requests. Earlier turns stay. One content-free notice takes their place.
@@ -267,7 +273,11 @@ function invalidateFrom(chat,index,reason){
   for(const t of removed)retire(t);
   const count=removed.reduce((n,t)=>n+(t.status==="cleared"?t.count:1),0);
   // A manual title can repeat any cleared message, and the tab cannot trace that, so clearing goes with it (F-6).
-  if(chat.customTitle){chat.customTitle=null;saveTitle(chat)}
+  // After a restore, or when the outcome is unknown, the vault decides what is still saved: this tab only stops showing
+  // the title and the messages, and opening the conversation again reads the vault (ADR-0020).
+  const vaultDecides=reason==="restore"||reason==="unknown";
+  if(chat.customTitle){chat.customTitle=null;if(!vaultDecides)saveTitle(chat)}
+  if(vaultDecides&&chat.saved)chat.loaded=false;
   chat.turns=[...chat.turns.slice(0,index),{id:uid(),status:"cleared",count,reason,seq:0}];
 }
 // A turn keeps for display only what is still in the vault: forgotten items are removed from its context and preview,
@@ -316,7 +326,7 @@ async function runLocal(chat,turn){
   try{
     const data=await api("/api/ask",{method:"POST",body:JSON.stringify({question:turn.message,provider:"local",source_ids:turn.pins,...saveIds(chat,turn)})});
     if(!current(chat,turn,seq))return;
-    Object.assign(turn,{context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"local"});remember(turn);afterSave(chat,data.saved);finish(chat,turn);
+    Object.assign(turn,{context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"local"});remember(turn);afterSave(chat,data.saved,turn);finish(chat,turn);
   }catch(e){if(!current(chat,turn,seq))return;turn.status="error";turn.error=`Could not search your vault: ${e.message}`}
   draw(chat);
 }
@@ -368,7 +378,7 @@ async function approve(chat,turn){
     }else{
       const data=await api("/api/ask",{method:"POST",body:JSON.stringify(body),signal:turn.controller.signal});
       if(!current(chat,turn,seq))return;
-      Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});afterSave(chat,data.saved);
+      Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});afterSave(chat,data.saved,turn);
       remember(turn);finish(chat,turn);
     }
   }catch(e){
@@ -380,7 +390,7 @@ async function approve(chat,turn){
   draw(chat);
 }
 async function streamReply(chat,turn,seq,body,started){
-  const response=await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:turn.controller.signal});
+  const response=await SovereignAccess.fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:turn.controller.signal});
   if(!response.ok){let data=null;try{data=await response.json()}catch{}const e=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${response.status}`);e.status=response.status;throw e}
   if(!response.headers.get("content-type")?.includes("application/x-ndjson")||!response.body)throw new Error("Unexpected streaming response.");
   const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let buffer="",done=false,startedEvent=false,lastDraw=0;
@@ -408,7 +418,7 @@ async function streamReply(chat,turn,seq,body,started){
           else turn.drawTimer=setTimeout(()=>{if(current(chat,turn,seq)&&turn.status==="sending"){draw(chat);lastDraw=performance.now()}},110);
         }else if(event.type==="done"){
           if(!startedEvent||event.complete!==true||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Incomplete streaming response.");
-          done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved);
+          done=true;Object.assign(turn,{usage:event.usage,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved,turn);
         }else if(event.type==="error"){
           if(event.code==="refusal")turn.reply="";
           throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
@@ -504,6 +514,21 @@ function clearAllConversations(reason){
   for(const chat of state.chats)if(chat.turns.some(t=>t.status!=="cleared"))invalidateFrom(chat,0,reason);
   drawChat();drawChatList();
 }
+// After a restore (ADR-0020): conversations it brought back join the list, and titles are the vault's.
+async function mergeSavedConversations(){
+  const data=await api("/api/conversations");
+  for(const c of data.conversations){
+    const saved={saved:true,customTitle:c.custom_title,archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)};
+    const chat=state.chats.find(x=>x.id===c.id);
+    if(chat)Object.assign(chat,saved);else state.chats.push({id:c.id,turns:[],loaded:false,...saved});
+  }
+  state.chats.sort((a,b)=>(b.updated||0)-(a.updated||0));
+  drawChatList();drawChat();
+}
+const restoredChats=r=>` Restored ${r.conversations_restored} conversation${s(r.conversations_restored)} (${r.conversation_turns_restored} exchange${s(r.conversation_turns_restored)}).`
+ +(r.conversations_skipped_existing?` Conversations already saved here and left as they are: ${r.conversations_skipped_existing}.`:"")
+ +(r.conversation_turns_withheld?` Exchanges in the backup left out because they followed from something forgotten or not restored: ${r.conversation_turns_withheld}.`:"")
+ +(r.conversation_turns_cleared?` Exchanges saved here and removed because they followed from something the backup says was forgotten: ${r.conversation_turns_cleared}.`:"");
 function invalidateReviews(notice){
   for(const chat of state.chats)for(const turn of chat.turns)
     if(turn.provider!=="local"&&["review","blocked","preparing"].includes(turn.status))prepare(chat,turn,notice);
@@ -597,8 +622,11 @@ function turnView(chat,turn,isLast){
     wrap.append(button("Retry with fresh approval",()=>run(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));return wrap;
   }
   if(turn.status==="review"||turn.status==="blocked")return reviewCard(chat,turn);
-  if(turn.status==="done")return replyView(chat,turn,isLast);
-  if(turn.status==="local")return localView(chat,turn,isLast);
+  if(["done","local"].includes(turn.status)){
+    const view=turn.status==="done"?replyView(chat,turn,isLast):localView(chat,turn,isLast);
+    if(turn.unsaved)view.append(el("p","notice",`This exchange was not saved: ${turn.unsaved}. It stays in this tab until you close it and is not sent with later messages.`));
+    return view;
+  }
   const wrap=el("div","msg assistant failed");wrap.append(el("p","",turn.error||"Something went wrong."));
   const actions=el("div","review-actions");actions.append(button("Try again",()=>run(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));
   wrap.append(actions);return wrap;
@@ -890,8 +918,15 @@ function validForgetResult(plan,result){
     return ids.size===expected.length&&expected.every(item=>ids.has(item.id));
   };
   return result?.removed===true&&sameIds(result.record_ids,plan.records)&&sameIds(result.claim_ids,plan.claims)&&
-    result.records_forgotten===plan.records.length&&result.claims_forgotten===plan.claims.length;
+    result.records_forgotten===plan.records.length&&result.claims_forgotten===plan.claims.length&&
+    ["exchanges_forgotten","conversations_affected"].every(k=>Number.isInteger(plan[k])&&result[k]===plan[k]);
 }
+// What Forget or deleting a claim does to saved conversations, in the server's own numbers.
+function conversationImpact(plan){
+  if(!plan.exchanges_forgotten)return "No saved conversation used it.";
+  return `${plan.exchanges_forgotten} saved exchange(s) in ${plan.conversations_affected} conversation(s) will be deleted: every exchange that used it, every one that quotes such an exchange, directly or not, and everything after either in the same conversation.`;
+}
+const exchangeKeys=plan=>plan.exchange_ids.map(i=>"exchange:"+i);
 async function refresh(){
   const q=$("search").value.trim();
   const data=await api("/api/memories"+(q?"?q="+encodeURIComponent(q):""));
@@ -946,7 +981,10 @@ function drawClaims(){
     const foot=el("div","record-foot");const actions=el("div","record-actions");
     for(const action of CLAIM_ACTIONS[c.status]){const btn=el("button","",action[0].toUpperCase()+action.slice(1));btn.addEventListener("click",()=>claimAction(c,action));actions.append(btn)}
     if(c.integrity==="unconfirmed"&&CLAIM_ACTIONS[c.status].length){const btn=el("button","","Revalidate");btn.addEventListener("click",()=>openRevalidation(c));actions.append(btn)}
-    const del=el("button","","Delete");del.addEventListener("click",async()=>{if(!confirm("Delete this claim and its history? Its evidence is not affected."))return;try{await vaultChange(`/api/claims/${encodeURIComponent(c.id)}`,{method:"DELETE"},()=>purgeForgotten(["claim:"+c.id],"unknown"));purgeForgotten(["claim:"+c.id],"claim");await refreshClaims()}catch(e){alert(e.unknown?`The deletion's outcome is unknown (${e.message}): conversations in this tab that used this claim were cleared.`:e.message)}});
+    const del=el("button","","Delete");del.addEventListener("click",async()=>{try{
+      const plan=await api(`/api/claims/${encodeURIComponent(c.id)}/forget-preview`),planned=["claim:"+c.id,...exchangeKeys(plan)];
+      if(!confirm(`Delete this claim and its history? Its evidence is not affected.\n\n${conversationImpact(plan)}`))return;
+      await vaultChange(`/api/claims/${encodeURIComponent(c.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"));purgeForgotten(planned,"claim");await refreshClaims()}catch(e){alert(e.unknown?`The deletion's outcome is unknown (${e.message}): conversations in this tab that used this claim were cleared.`:e.message)}});
     const why=el("button","","Provenance");why.addEventListener("click",()=>openProvenance("claim",c.id));
     actions.append(why,del);foot.append(el("span","",displayDate(c.created_at)),actions);wrapper.append(foot);container.append(wrapper)
   }
@@ -958,7 +996,7 @@ function openRevalidation(c){
  const list=$("reval-evidence");list.replaceChildren();const boxes=[];
  for(const src of c.sources){
   const row=el("label","reval-source");const box=document.createElement("input");box.type="checkbox";box.disabled=src.state!=="active";
-  const body=el("div","record-main");body.append(el("small","",`source ${src.id.slice(0,8)} · ${src.state}${src.sensitivity?" · "+src.sensitivity.toUpperCase():""}`),document.createTextNode(src.content??"(not in this vault)"));
+  const body=el("div","record-main");body.append(el("small","",`source ${src.id.slice(0,8)} · ${src.state}${src.sensitivity?" · stored label "+src.sensitivity.toUpperCase():""}`),document.createTextNode(src.content??"(not in this vault)"));
   row.append(box,body);boxes.push(box);list.append(row);
  }
  const ok=c.support==="supported";
@@ -981,7 +1019,7 @@ function drawRecords(){
     const ck=el("input");ck.type="checkbox";ck.checked=state.selected.has(record.id);
     ck.setAttribute("aria-label","Pin record for conversations");ck.addEventListener("change",()=>{if(ck.checked){if(state.selected.size>=8){ck.checked=false;alert("Pin up to eight sources.");return}state.selected.add(record.id)}else state.selected.delete(record.id);drawContext()});
     const txt=el("div","record-main",record.content);top.append(ck,txt);wrapper.append(top);
-    const foot=el("div","record-foot");const t=el("span","tag"+(record.sensitivity==="sensitive"?" sensitive":""),record.sensitivity.toUpperCase());
+    const foot=el("div","record-foot");const t=el("span","tag"+(record.effective_sensitivity==="private"?"":" sensitive"),sensitivityTag(record.effective_sensitivity,record.sensitivity_basis));if(record.sensitivity_basis)t.title=BASIS_LABEL[record.sensitivity_basis]||BASIS_LABEL.own;
     const created=el("span","",displayDate(record.created_at));const actions=el("div","record-actions");
     const edit=el("button","","Correct");edit.addEventListener("click",()=>{$("edit-text").value=record.content;state.editId=record.id;$("edit-dialog").showModal()});
     const remove=el("button","","Forget");remove.addEventListener("click",async()=>{
@@ -991,11 +1029,11 @@ function drawRecords(){
         const older=plan.records_forgotten-1;
         const shown=plan.claims.slice(0,5).map(c=>`  • [${c.status}] ${c.text}`).join("\n");
         const rest=plan.claims_forgotten>5?`\n  …and ${plan.claims_forgotten-5} more`:"";
-        if(!confirm(`Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\nThey are removed from the active vault and will not return on import or restore. In this tab's conversations, everything from the first message that used them onward is cleared. Backups and copies already sent to a provider may retain them.`))return;
-        const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id)];
+        if(!confirm(`Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\n${conversationImpact(plan)}\n\nThey are removed from the active vault and will not return on import or restore. Backups and copies already sent to a provider may retain them. Later revisions of what you forget, and claims that replaced the claims it removes, stay restricted to this device.`))return;
+        const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id),...exchangeKeys(plan)];
         const r=await vaultChange(`/api/memories/${encodeURIComponent(record.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"),result=>validForgetResult(plan,result));
-        state.selected.delete(record.id);purgeForgotten([...r.record_ids.map(i=>"record:"+i),...r.claim_ids.map(i=>"claim:"+i)]);
-        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s); conversations in this tab no longer show them. Backups and provider copies are not covered.`;
+        state.selected.delete(record.id);purgeForgotten(planned);
+        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s), and ${r.exchanges_forgotten} saved exchange(s) from ${r.conversations_affected} conversation(s); conversations in this tab no longer show them. Backups and provider copies are not covered.`;
         try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}).`,true);return}
         setStatus(done);
       }catch(e){setStatus(e.unknown?`The Forget's outcome is unknown (${e.message}): conversations in this tab that used these items were cleared.`:e.message,true)}
@@ -1011,16 +1049,20 @@ function drawContext(){
   const pins=$("pins");pins.replaceChildren();pins.hidden=!chosen.length;if(!chosen.length)return;
   pins.append(el("span","pins-label","Pinned for your next messages:"));
   for(const r of chosen){
-    const chip=el("span","pin"+(r.sensitivity==="sensitive"?" sensitive":""),r.content.length>40?r.content.slice(0,40)+"…":r.content);chip.title=r.content;
+    const chip=el("span","pin"+(r.effective_sensitivity==="private"?"":" sensitive"),r.content.length>40?r.content.slice(0,40)+"…":r.content);chip.title=r.content;
     const x=button("×",()=>{state.selected.delete(r.id);drawRecords();drawContext()},"pin-remove");x.setAttribute("aria-label","Unpin");chip.append(x);pins.append(chip);
   }
   pins.append(button("Clear",()=>{state.selected.clear();drawRecords();drawContext()}));
 }
-const REASON_LABEL={invalid_state:"record in an unrecognized state — never used",superseded:"superseded",rejected:"rejected",contested:"contested",not_authoritative:"not approved memory",stale:"evidence corrected",orphaned:"evidence missing or unverified",revalidation_required:"made before schema 5 — awaits your revalidation",evidence_set_mismatch:"evidence links differ from their commitment — never used",sensitive_cloud:"sensitive — stays on this device",not_relevant:"not relevant to the message",duplicate:"duplicate content",budget_exceeded:"context budget exceeded"};
+// Effective sensitivity (ADR-0007): why an item stays on this device. Local text only; it names no other item.
+const BASIS_LABEL={own:"sensitive — stays on this device",evidence:"cites sensitive or unverifiable evidence — stays on this device",lineage:"corrects or supersedes something sensitive — stays on this device",lineage_unresolved:"an earlier version is missing or its history cannot be verified — stays on this device",active_with_correction:"a later correction exists, but this record is still marked current — stays on this device"};
+const sensitivityTag=(effective,basis)=>effective.toUpperCase()+(basis&&basis!=="own"?" · INHERITED":"");
+const REASON_LABEL={invalid_state:"record in an unrecognized state — never used",superseded:"superseded",rejected:"rejected",contested:"contested",not_authoritative:"not approved memory",stale:"evidence corrected",orphaned:"evidence missing or unverified",revalidation_required:"made before schema 5 — awaits your revalidation",evidence_set_mismatch:"evidence links differ from their commitment — never used",sensitive_cloud:BASIS_LABEL.own,not_relevant:"not relevant to the message",duplicate:"duplicate content",budget_exceeded:"context budget exceeded"};
 function itemNode(x){
  const node=el("div","context-item"+(x.role?"":" excluded"));
- const kind=x.role==="approved_memory"?"◆ approved memory":x.role==="evidence"?"▤ evidence":`✕ ${REASON_LABEL[x.reason]||x.reason}`;
- const meta=[x.label?`${kind} [${x.label}]`:kind,x.type==="claim"?`claim ${x.id.slice(0,8)} · ${x.status} · ${storedDate(x.created_at)?`recorded ${storedDate(x.created_at)}`:"recorded date not available"} · evidence ${x.source_ids.map(i=>i.slice(0,8)).join(", ")}`:`source ${x.id.slice(0,8)} · ${storedDate(x.created_at)||"date not available"}`,x.sensitivity.toUpperCase()];
+ const kind=x.role==="approved_memory"?"◆ approved memory":x.role==="evidence"?"▤ evidence":`✕ ${(x.reason==="sensitive_cloud"&&BASIS_LABEL[x.sensitivity_basis])||REASON_LABEL[x.reason]||x.reason}`;
+ const meta=[x.label?`${kind} [${x.label}]`:kind,x.type==="claim"?`claim ${x.id.slice(0,8)} · ${x.status} · ${storedDate(x.created_at)?`recorded ${storedDate(x.created_at)}`:"recorded date not available"} · evidence ${x.source_ids.map(i=>i.slice(0,8)).join(", ")}`:`source ${x.id.slice(0,8)} · ${storedDate(x.created_at)||"date not available"}`,sensitivityTag(x.sensitivity,x.sensitivity_basis)];
+ if(x.reason!=="sensitive_cloud"&&x.sensitivity_basis&&x.sensitivity_basis!=="own")meta.push(BASIS_LABEL[x.sensitivity_basis]);
  if(x.relevance.pinned)meta.push("PINNED");
  node.append(el("small","",meta.join(" · ")),document.createTextNode(x.content.length>280?x.content.slice(0,280)+"…":x.content));
  const why=el("button","text-button","Provenance ↗");why.type="button";why.addEventListener("click",()=>openProvenance(x.type==="claim"?"claim":"record",x.id));node.append(why);return node;
@@ -1032,7 +1074,7 @@ const provKey=x=>`${x.kind}:${x.id}`;
 function claimStatusLabel(c){return c.authoritative?"APPROVED MEMORY":c.status==="approved"?"APPROVED · NO LONGER AUTHORITATIVE":c.status.toUpperCase()+" · NOT AUTHORITATIVE"}
 function provItem(graph,node,note){
  const row=el("div","prov-item");const body=el("div","prov-text");
- const kind=node.kind==="claim"?[`claim · ${claimStatusLabel(node)} · ${SUPPORT_LABEL[node.support]}`,node.integrity!=="committed"?INTEGRITY_LABEL[node.integrity]||"EVIDENCE SET UNKNOWN":""].filter(Boolean).join(" · "):`source record · ${node.status.toUpperCase()} · ${node.sensitivity.toUpperCase()}`;
+ const kind=node.kind==="claim"?[`claim · ${claimStatusLabel(node)} · ${SUPPORT_LABEL[node.support]}`,node.integrity!=="committed"?INTEGRITY_LABEL[node.integrity]||"EVIDENCE SET UNKNOWN":""].filter(Boolean).join(" · "):`source record · ${node.status.toUpperCase()} · STORED LABEL ${node.sensitivity.toUpperCase()}`;
  body.append(el("small","",[kind,displayDate(node.created_at),note].filter(Boolean).join(" · ")),document.createTextNode(node.text_truncated?node.text+"…":node.text));
  const actions=el("div","record-actions");
  if(provKey(node)!==provKey(graph.focus)){const go=el("button","","Open");go.type="button";go.addEventListener("click",()=>openProvenance(node.kind,node.id));actions.append(go)}
@@ -1097,7 +1139,7 @@ function applyPreferences(prefs){
 let renaming=null;   // {chat, close}: the single open title editor
 function startRename(){
   const chat=activeChat();if(!chat||renaming)return;
-  const slot=$("title-slot"),h=$("chat-title"),input=el("input","title-input");
+  const slot=$("title-slot"),h=$("chat-title"),input=el("input","title-input");input.setAttribute("autocorrect","off");
   const initial=chatTitle(chat);
   Object.assign(input,{id:"title-input",type:"text",value:initial});
   input.setAttribute("aria-label","Conversation title");input.setAttribute("aria-describedby","title-help");
@@ -1138,8 +1180,8 @@ async function init(){
  $("model").addEventListener("change",()=>{const chat=activeChat();if(chat)chat.model=$("model").value;updateComposer()});
  $("connections").addEventListener("click",showConnections);
  $("visual-examples").addEventListener("click",showExamples);
- $("appearance").addEventListener("click",()=>{const root=document.documentElement,light=root.dataset.theme!=="light";root.dataset.theme=light?"light":"dark";root.dataset.themeChosen="1";themeLabel();
-   api("/api/preferences",{method:"PUT",body:JSON.stringify({theme:root.dataset.theme})}).catch(()=>{$("appearance").title+=" Not saved: the server could not store it."})});
+ $("appearance").addEventListener("click",()=>{const root=document.documentElement,light=root.dataset.theme!=="light";root.dataset.theme=light?"light":"dark";root.dataset.themeChosen="1";themeLabel();$("appearance").title="Saving this choice…";
+   api("/api/preferences",{method:"PUT",body:JSON.stringify({theme:root.dataset.theme})}).then(themeLabel,()=>{$("appearance").title="Not saved: the server could not store this choice."})});
  themeLabel();
  window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener?.("change",()=>queueMicrotask(themeLabel));   // brand.js follows the system
  $("connections-close").addEventListener("click",()=>$("connections-dialog").close());
@@ -1168,28 +1210,28 @@ async function init(){
  $("add-claim").addEventListener("click",async()=>{const text=$("claim-text").value.trim();const source_ids=selectedRecords().map(x=>x.id);if(!text||!source_ids.length){alert("Select at least one source record and write the claim.");return}try{await api("/api/claims",{method:"POST",body:JSON.stringify({text,source_ids})});$("claim-text").value="";await refreshClaims()}catch(e){alert(e.message)}});
  $("refresh").addEventListener("click",()=>refresh().catch(e=>alert(e.message)));
  $("search").addEventListener("keydown",e=>{if(e.key==="Enter")refresh().catch(err=>alert(err.message))});
- $("edit-form").addEventListener("submit",async e=>{e.preventDefault();if(recordTooLong($("edit-text").value)){alert(recordTooLong($("edit-text").value));return}try{const original=state.records.find(r=>r.id===state.editId);await api(`/api/memories/${encodeURIComponent(state.editId)}/correct`,{method:"POST",body:JSON.stringify({content:$("edit-text").value,sensitivity:original.sensitivity})});state.selected.delete(state.editId);$("edit-dialog").close();$("search").value="";await refresh();setStatus("Correction saved as new active revision.")}catch(err){alert(err.message)}});
+ $("edit-form").addEventListener("submit",async e=>{e.preventDefault();if(recordTooLong($("edit-text").value)){alert(recordTooLong($("edit-text").value));return}try{await api(`/api/memories/${encodeURIComponent(state.editId)}/correct`,{method:"POST",body:JSON.stringify({content:$("edit-text").value})});state.selected.delete(state.editId);$("edit-dialog").close();$("search").value="";await refresh();setStatus("Correction saved as new active revision.")}catch(err){alert(err.message)}});
  $("cancel-edit").addEventListener("click",()=>$("edit-dialog").close());
  $("prov-close").addEventListener("click",()=>$("prov-dialog").close());
  $("prov-hops").addEventListener("change",()=>{if(state.provFocus)openProvenance(state.provFocus.kind,state.provFocus.id)});
  $("reval-cancel").addEventListener("click",()=>$("reval-dialog").close());
  $("reval-confirm").addEventListener("click",confirmRevalidation);
  $("reval-reconstruct").addEventListener("click",()=>{const c=state.reval;$("reval-dialog").close();claimAction(c,"correct")});
- $("export").addEventListener("click",()=>{window.location.href="/api/export"});
+ $("export").addEventListener("click",()=>SovereignAccess.download("/api/export","sovereign-export.json").catch(e=>setStatus(`Nothing was exported: ${e.message}`,true)));
  const loadFile=async(trusted)=>{const file=$("import-file").files[0];if(!file){alert("Choose an export file first.");return}
   let payload,r;
   try{payload=JSON.parse(await file.text())}catch(e){setStatus(e.message,true);return}
-  if(trusted&&!confirm("Trusted restore: only for your own Sovereign backup. It restores prior approvals and applies its deletions to this vault. Every conversation in this tab is cleared. Continue?"))return;
+  if(trusted&&!confirm("Trusted restore: only for your own Sovereign backup. It restores prior approvals and applies its deletions to this vault. It also brings back the saved conversations in the backup; conversations already saved here are kept, except messages that used something the backup says was forgotten. Open conversations are closed. Continue?"))return;
   try{r=trusted?await vaultChange("/api/restore",{method:"POST",body:JSON.stringify({confirm_trusted_restore:true,backup:payload})},()=>clearAllConversations("unknown"))
                :await api("/api/import",{method:"POST",body:JSON.stringify(payload)})}
-  catch(e){setStatus(e.unknown?`The restore's outcome is unknown (${e.message}): your vault may have changed, so every conversation in this tab was cleared.`:e.message,true);return}
+  catch(e){setStatus(e.unknown?`The restore's outcome is unknown (${e.message}): your vault may have changed, so every conversation open in this tab was closed. Reload the page to see what is saved.`:e.message,true);return}
   // A committed restore is a vault-state boundary (F-4): it can change canonical state in ways this tab cannot trace,
   // so every conversation is cleared now, synchronously, before the refresh or any other request can fail or wait.
   if(trusted)clearAllConversations("restore");
   invalidateReviews("Your vault changed since this preview. Review the updated context before sending.");
-  const skipped=r.records_skipped?` ${r.records_skipped} records were skipped because they would replace, resurrect or re-support existing evidence.`:"";
-  const done=(trusted?`Restored ${r.imported} records and ${r.claims_restored} claims (${r.approved_claims_restored} approved). Every saved conversation was cleared.`:`Imported ${r.imported} records; ${r.claims_imported_as_proposed} claims arrived as unverified proposals.`)+skipped;
-  try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
+  const skipped=r.records_skipped?` ${r.records_skipped} records were skipped because they would replace, resurrect or re-support existing evidence, or follow a record that differs here.`:"";
+  const done=(trusted?`Restored ${r.imported} records and ${r.claims_restored} claims (${r.approved_claims_restored} approved).${r.claims_skipped_conflict?` Claims left out because they conflict with what is saved here: ${r.claims_skipped_conflict}.`:""}${restoredChats(r)}`:`Imported ${r.imported} records; ${r.claims_imported_as_proposed} claims arrived as unverified proposals.${Array.isArray(payload.conversations)&&payload.conversations.length?" Conversations in the file were ignored; only Restore backup brings them back.":""}`)+skipped;
+  try{await refresh();if(trusted)await mergeSavedConversations()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
   setStatus(done)};
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));
  try{await loadConversations()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
@@ -1244,7 +1286,7 @@ async function loadTextAttachment(){
     if(!/\.(txt|md|markdown)$/i.test(file.name)||file.size>48000)throw new Error("Choose a UTF-8 .txt or .md file of at most 48 KB.");
     const bytes=await file.arrayBuffer(),text=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
     if(text.includes("\0"))throw new Error("NUL characters are not supported.");
-    const digest=await crypto.subtle.digest("SHA-256",bytes),hash=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,"0")).join("");
+    const hash=[...sha256(new Uint8Array(bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
     const content=`User-selected text source: ${file.name.slice(0,180)}\nSHA-256: ${hash}\n\n${text}`;
     if(content.length>10000)throw new Error("This source exceeds the 10,000-character record limit. Select a shorter excerpt; nothing was saved.");
     if($("note").value.length&&!confirm("Replace the unsaved source draft with this file preview?"))return;
@@ -1260,7 +1302,7 @@ function modelSettings(){
   return $("effort").value?{...rest,reasoning_effort:$("effort").value}:rest;
 }
 function initModelRegistry(){
- const toolbar=el('div','model-toolbar');const pick=button('Browse models',()=>modelPicker.open()),compare=button('Compare models',()=>{if(overLimit($('message').value.trim())){updateComposer();$('message').focus();return;}const chat=activeChat(),turn={id:'comparison-end'};const history=chat?historyBefore(chat,turn).history:[];modelPicker.compare({question:$('message').value,conversation:{history},source_ids:selectedRecords().map(r=>r.id),visuals:true});});
+ const toolbar=el('div','model-toolbar');const pick=button('Browse models',()=>modelPicker.open()),compare=button('Compare models',()=>{if(overLimit($('message').value.trim())){updateComposer();$('message').focus();return;}const chat=activeChat(),turn={id:'comparison-end'};const history=chat?historyBefore(chat,turn).history:[];modelPicker.compare({question:$('message').value,conversation:{history},...(chat?{conversation_id:chat.id}:{}),source_ids:selectedRecords().map(r=>r.id),visuals:true});});
  toolbar.append(pick,compare);document.querySelector('.chat-header').append(toolbar);
  modelPicker=SovereignModels.create({getSelection:()=>$("provider").value!=="local"&&$("model").value?{provider:$("provider").value,model:$("model").value,options:modelSettings()}:null,onPin:pin=>{$("provider").disabled=pin;$("model").disabled=pin||$("provider").value==="local";},onCatalog:providers=>{state.providers=providers;const selected=$('provider').value;const before=$('model').value;$('provider').replaceChildren(...providers.map(p=>{const o=el('option','',providerName(p.id));o.value=p.id;return o;}));$('provider').value=selected;updateModels(before);},onSelect:value=>{chosenOptions=value.options;chosenKey=value.provider+"/"+value.model;$('provider').value=value.provider;updateModels(value.model);updateEffort(value.options?.reasoning_effort);const chat=activeChat();if(chat){chat.provider=value.provider;chat.model=value.model;}updateComposer();$('provider').disabled=modelPicker.pinned;}});
  $('provider').addEventListener('change',()=>{chosenOptions={};});$('model').addEventListener('change',()=>{chosenOptions={};updateEffort();});

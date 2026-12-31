@@ -8,6 +8,8 @@ Threshold 3 is "intermediate private use under disclosed limitations". The gate 
 
 Data permitted after approval: the owner's own private data. No third-party sensitive content and no account secrets.
 
+**Update 2026-12-31.** The code items are implemented and independently reviewed by a separate session of the same model family; the decision records are PROPOSED. Nothing has been verified on the owner's Mac yet. Sections 1, 2, 5, 7 and 8 are updated; section 3 is the original design, and ADR-0019 describes what was built. `python -m sovereign.gate` now reports most of section 1 (ADR-0021). Keep its output private.
+
 Names used below:
 
 - `VELA_STATE` = `~/Library/Application Support/VELA Candidate`. This is the VELA candidate's state folder, set in `~/Sovereign/vela-start.sh`.
@@ -23,19 +25,19 @@ the requirement, the check, the result and the remediation. Re-run the checks af
 | # | Requirement | Check | Result 2026-12-05 | Remediation (founder approves) |
 |---|---|---|---|---|
 | A1 | Issue #6 repair and zero-source rule merged | `git log main` | **Pass** (PR #20, `99f3026`) | None |
-| A2 | D15 resolved | register, ADR-0007 | **Fail** (not implemented) | Tier 2 D15 slice, then independent review |
-| A3 | Bearer token on every `/api` route | `src/sovereign/app.py` | **Fail** (no authentication, including ADR-0014 routes) | Design in §3; implement; adversarial review |
+| A2 | D15 resolved | ADR-0007 | **Implemented**, reviewed; not ratified | Founder ratifies ADR-0007 with section 20 |
+| A3 | Bearer token on every `/api` route | `sovereign.gate`, ADR-0019 | **Implemented**, reviewed; not yet run on the Mac | Founder accepts ADR-0019; first start on the Mac |
 | A4 | FileVault on | `fdesetup status` | **Pass**; recovery-key custody not checked | Founder confirms recovery-key custody |
-| A5 | Vault file 0600, folder 0700 | `stat -f '%Sp %Su'` | **Pass** for the live vaults | None |
+| A5 | Vault file 0600, folder 0700 | `sovereign.gate` | **Pass** for the live vaults of 2026-12-05. `python -m sovereign` now creates and enforces this in `~/Library/Application Support/Sovereign.noindex/`, and refuses a vault inside a Git worktree | Copy an old `data/sovereign.db` with `--copy-existing`, check the copy, then delete the old file |
 | A6 | No other readable copies | `find` names and modes only | **Unknown**: many old test databases are world-readable inside protected folders; one vault-sized copy of unknown provenance needs inspection | Founder inspects it without an agent; delete or `chmod 600`; `chmod 700 ~/Sovereign` |
 | A7 | Builder ledger | `stat` | **Pass** (protected by parent); tidy-up advised | `chmod 700` the Builder folder |
 | A8 | Journal mode, leftover journals | SQLite header bytes 18–19 | **Pass**; journal pages remain residual risk R1 | Re-run after each migration |
-| A9 | Spotlight | `mdutil -s`, `mdfind -name` | **Fail**: vault paths are indexed (at least by name) | Spotlight Privacy exclusion, or a `.noindex` state folder; re-check with `mdfind` |
+| A9 | Spotlight | `sovereign.gate` | **Fail** for the old folders. The new default folder ends in `.noindex` | Use the default folder; exclude or remove the old ones |
 | A10 | Time Machine | `tmutil destinationinfo`, `tmutil isexcluded` | **Pass now** (no destination); vault folders are not excluded | `tmutil addexclusion` on the state folders, or an encrypted destination and accept R4 |
 | A11 | No sync | Finder flags, `~/Library/CloudStorage`, processes | **Pass** (indirect evidence) | Founder confirms "Desktop & Documents Folders" sync is off; never export into a synced Obsidian vault |
 | A12 | Swap | `sysctl vm.swapusage` | **Pass** (encrypted) | None |
-| A13 | Provider keys in Keychain | PR #33, launcher | **Fail** (environment only; helper inactive) | §4 |
-| A14 | Encrypted backup and fresh-account drill | — | **Fail** (not yet done; tool ready, §2) | §2 |
+| A13 | Provider keys in Keychain | `sovereign.gate`, PR #33 | **Open.** The daily routes are the owner's subscriptions, so no API key is needed. Claude's own program keeps its sign-in; the ChatGPT sign-in is a 0600 file outside Git | Either accept R15 and keep API keys out, or finish section 4 |
+| A14 | Encrypted backup and fresh-account drill | ADR-0020, section 2 | **Fail** (tool ready; same-Mac rehearsal in `scripts/backup_drill.py`; neither run on a Mac since the format changed) | Section 2 |
 | A15 | Residual risks accepted | this file | **Pending** founder signature | §7 |
 | A16 | Local model runtimes | `which`, app folders | None installed | §6 before any local runtime is used |
 | A17 | Process arguments visible to other users | `ps -axo user,command` | Fact used in §3 | Never put a token or key in argv |
@@ -43,9 +45,10 @@ the requirement, the check, the result and the remediation. Re-run the checks af
 
 ### What is backed up
 
-The canonical backup is the format 3 export (`sovereign.v0.records.3`), from `GET /api/export` on the running instance. There is no separate command-line exporter. The export is one snapshot of records, tombstones, claims and claim tombstones. Sovereign refuses to produce an export that a restore would reject (ADR-0006).
+The canonical backup is the format 4 export (`sovereign.v0.records.4`, ADR-0020), from `GET /api/export` on the running instance. There is no separate command-line exporter. The export is one snapshot of records, tombstones, claims, claim tombstones and saved conversations. Sovereign refuses to produce an export that a restore would reject (ADR-0006).
 
-- **Saved conversations are not in the backup.** ADR-0014 keeps format 3 unchanged. A trusted restore **deletes every saved conversation** in the target vault. The drill must expect this.
+- **Saved conversations are in the backup**, and a trusted restore keeps those already in the target. This replaces the 2026-11-29 decision and needs the founder's approval (ADR-0020).
+- Once files, pictures or other new data are stored in the vault, the backup must include them. `test_every_vault_table_is_backed_up_or_named_as_derived` fails until it does.
 - **Do not add a raw copy of the SQLite file** to "fix" this. A stale file brings back items forgotten since the copy and breaks the tombstone rule in AGENTS.md.
 - Model choices (`models.json`) and the theme preference are not secret and can be set again. API keys are never backed up.
 
@@ -77,7 +80,7 @@ Safeguards:
 - Detach happens in a `trap`.
 - `--header-file` (mode 0600 required) feeds extra headers to `curl -H @file`. This is ready for the future bearer token without putting it in argv.
 
-**Tested 2026-12-05, synthetic data only.** Two uvicorn instances ran from this branch on ports 8790 and 8791, with throwaway vaults in the job temp folder. The data was three synthetic records, one claim and one Forget. Nothing was sent to port 8765.
+**Tested 2026-12-05, synthetic data only, before the script and format changed on 2026-12-31. Repeat on a Mac before relying on it.** Two uvicorn instances ran from this branch on ports 8790 and 8791, with throwaway vaults in the job temp folder. The data was three synthetic records, one claim and one Forget. Nothing was sent to port 8765.
 
 | Test | Result |
 |---|---|
@@ -115,7 +118,7 @@ bash scripts/encrypted_backup.sh backup --image "/Volumes/<OfflineDisk>/vela-$(d
 bash scripts/encrypted_backup.sh verify --image "/Volumes/<OfflineDisk>/vela-$(date +%Y%m%d).sparseimage"
 ```
 
-After the bearer token lands, add `--header-file` with a 0600 file containing the `Authorization:` line, and delete that file afterwards.
+Add `--header-file` with the running instance's `authorization.header` (0600, in the vault's folder, removed when Sovereign stops). Rehearse on the same Mac first with `python3 scripts/backup_drill.py --header-file <that file>`.
 
 ### Fresh-account restore drill (checklist)
 
@@ -132,10 +135,10 @@ The goal is to prove that only the image and the passphrase from the password ma
 6. **Restore.** Run `bash scripts/encrypted_backup.sh restore --image <copy> --url http://127.0.0.1:8765 --confirm-trusted-restore`. The target vault is new and empty.
 7. **Check.**
    - Restore counts equal the manifest counts.
-   - `curl -s http://127.0.0.1:8765/api/export` counts match. Pipe the output to a counting one-liner and never save it.
+   - `curl -s http://127.0.0.1:8765/api/export` counts match. Add `-H @<authorization.header>`. Pipe the output to a counting one-liner and never save it.
    - A record forgotten before the backup is still absent.
    - Approved claims show as approved.
-   - Saved conversations: none (expected).
+   - Saved conversations are back, with the manifest's counts.
 8. **Clean up.**
    - `stop`, then delete the drill state folder and the image copy.
    - Log out and delete the drill account, choosing "Delete the home folder".
@@ -251,9 +254,20 @@ Sources:
 - https://www.kimi.com/en/help/kimi-api/api-data-security
 - https://www.kimi.com/en-cn/help/kimi-api/api-data-security
 
-Consumer subscriptions (ChatGPT, Claude.ai and the Kimi app) have different terms and are not covered here.
+### Consumer subscriptions (accessed 2026-12-31)
+
+These are the routes used daily (ADR-0017, ADR-0018), and their terms are weaker than the API's.
+
+| Route | Retention | Training | What the owner must set |
+|---|---|---|---|
+| Claude Pro or Max | 30 days with model improvement off; **5 years with it on** | Used for training **when the setting is on**, including through Claude Code | Turn model improvement off at claude.ai/settings/data-privacy-controls |
+| ChatGPT Plus through Sign in with ChatGPT | **Not stated** for this flow in the four OpenAI pages read. Requests set `store: false` | **Not stated** for this flow. Assume the account's consumer setting applies | Turn off "Improve the model for everyone" in ChatGPT's data controls. Do not treat that as confirmed to cover this route |
+
+Sources: https://code.claude.com/docs/en/data-usage.md, https://developers.openai.com/siwc/token-sharing-open-source, https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference, https://openai.com/policies/sign-in-with-chatgpt-terms/, https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites
 
 **Founder decisions needed:**
+
+0. Whether private data may use the ChatGPT Plus route while OpenAI's terms for it are unstated. Recommendation: Claude first, with model improvement off; ChatGPT for non-sensitive questions until OpenAI says.
 
 1. Whether Kimi may receive any private data before Moonshot confirms retention and region in writing. Recommendation: no.
 2. Whether to request ZDR from OpenAI or Anthropic, and whether to pin Anthropic to `inference_geo: "us"`. That needs a reviewed adapter change, because it alters the request profile.
@@ -290,32 +304,37 @@ No local runtime is installed today (A16). Before any local model receives priva
 | R7 | Provider retention | §5: up to 30 days (OpenAI, Anthropic), up to 2 years if flagged, Kimi unknown. Forget never reaches providers | Exact disclosure preview, `store:false` | Anything sent is outside Sovereign's control |
 | R8 | Unencrypted exports | `GET /api/export` and browser downloads write plaintext JSON wherever saved (for example `~/Downloads`) | Use only `encrypted_backup.sh`. Delete stray exports | A plaintext export is outside Forget |
 | R9 | Backups and Forget | Backups are not reached by Forget. **Restoring a backup older than a Forget brings the item back** in a new vault. Deleting an image is not secure erasure | Keep few images. Destroy superseded ones. Back up again after a significant Forget | Threshold 4 needs a deletion lifecycle across backups |
-| R10 | Saved conversations not backed up | Format 3 excludes them, and trusted restore deletes them (ADR-0014) | None by design | Conversations are lost on restore |
+| R10 | Conversation deletions and backups | A conversation deleted after a backup returns if that backup is restored (ADR-0020). Backups and exports hold full transcripts | Back up again after a significant deletion; destroy older images | Old images keep deleted conversations |
 | R11 | Same-user processes | Any process of this macOS user can read the vault, the state folder, the backend's environment (API keys), memory and the browser. The bearer token does not change this | Avoid untrusted software. Agents must not get the credential-bearing environment | No containment against the same user |
 | R12 | Obsidian snapshots | One-way exports are user-held copies, outside Forget. An Obsidian iCloud container exists | Export only to a non-synced local folder | Exports already made are never recalled |
-| R13 | Stray copies | `data/sovereign.db` (unknown provenance) and many old test databases (A6) | Founder inspects and deletes | Pre-existing copies may hold old data |
+| R13 | Stray copies | An old `data/sovereign.db` and many old test databases (A6). `--copy-existing` leaves the original in place | Founder inspects and deletes | Pre-existing copies may hold old data |
 | R14 | Plaintext vault at rest | No application-level encryption. Only FileVault protects it while the Mac is off or locked at boot | Threshold 4 decision | An unlocked logged-in session exposes everything |
+| R15 | Sign-in files | The ChatGPT sign-in is a 0600 file, not in the Keychain. Same-user programs can read it (R11) | FileVault; owner-only folder outside Git; sign out when unused | A sign-in can be copied by a program running as the owner |
+| R16 | Consumer plan terms | Section 5: retention depends on account settings, and OpenAI does not state terms for the ChatGPT route | Both training settings off; exact preview before sending | What is sent may be kept, and for ChatGPT it is unclear how |
+| R17 | Port take-over and stalls | After Sovereign stops, another local program could take its port and show a reloaded tab its own page. Many half-open connections can stall the server (ADR-0019) | The page checks that it still talks to the original server before sending text | A stray local program can interrupt, and could imitate the page after a reload |
+| R18 | Claude's managed settings | Settings installed by a device profile or an organisation could redirect Claude's own program, and Sovereign does not detect all of them (ADR-0017) | Use only on a personally managed Mac | Not detectable from Sovereign |
+| R19 | Hostile backup files | Reading a hostile file of the maximum size could use about 9 GiB of memory (estimate) | Restore and import only files Sovereign made | Availability only |
 
 Acceptance wording for the founder to sign (date, commit):
 
-> "I accept R1–R14 for Threshold 3 use as described in THRESHOLD3-READINESS.md at commit ___."
+> "I accept R1–R19 for Threshold 3 use as described in THRESHOLD3-READINESS.md at commit ___."
 
 ## 8. Founder checklist
 
 Rule: **nothing in this list passes the gate.** Threshold 3 is passed only when every item is done, independently verified, and the founder approves the threshold explicitly.
 
-**Blocked on code (Tier 2, independent review each):**
+**Code (implemented and reviewed 2026-12-31; each needs founder acceptance):**
 
-1. D15 lineage-sensitivity resolver (ADR-0007 rev. 2), with its acceptance cases.
-2. Bearer token, Option A (§3), covering every `/api` route including ADR-0014's.
-3. Keychain: device test, review, launcher integration, enrollment (§4). Renumber one of the two ADR-0014s.
-4. ADR-0014 saved conversations (still PROPOSED) needs its independent audit, because it changes what the vault holds.
+1. ADR-0007 with section 20: inherited sensitivity.
+2. ADR-0019: session token and private vault folder.
+3. ADR-0020: backups with conversations. ADR-0014, saved conversations, is reviewed only where these changes touch it.
+4. ADR-0021: the readiness check. Keychain (section 4): accept R15 instead, or finish PR #33.
 
-**Agent-doable now (no approval needed beyond normal review):**
+**Repeat when other work lands:**
 
-5. Review this document and `scripts/encrypted_backup.sh`.
-6. Re-run the §1 audit after each code change or migration (read-only).
-7. Prepare the device-test plan for PR #33 and the token implementation plan.
+5. Web search and files: the new routes that send data out, the new tables in backup, restore and Forget, and the token on new `/api` routes.
+6. Recall by meaning: Forget, conversation deletion and restore must clear stored vectors, and restricted exchanges must stay out.
+7. Local models: section 6 after every runtime update. Run `python -m sovereign.gate` after each change.
 
 **Needs founder approval or action:**
 

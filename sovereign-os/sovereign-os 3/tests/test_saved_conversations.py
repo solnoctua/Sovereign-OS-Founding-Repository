@@ -2,7 +2,7 @@
 
 The invariants under test: only the server records a turn, from the bundle it compiled; every tombstone (Forget,
 claim deletion, trusted restore) removes in the same transaction the earliest turn that used the forgotten item and
-everything after it, with the manual title; nothing incomplete is stored; backups never carry conversation text.
+everything after it, with the manual title; nothing incomplete is stored. Backups: tests/test_backup_conversations.py.
 """
 import json
 import sqlite3
@@ -157,16 +157,6 @@ def test_identifiers_are_validated_and_nothing_is_echoed(client):
     bad = client.post("/api/ask", json={"question": "Q", "provider": "local", "conversation_id": "../x", "turn_id": "t"})
     assert bad.status_code == 422 and "../x" not in bad.text
     assert client.patch("/api/conversations/c1", json={"title": "T", "extra": 1}).status_code == 422
-
-
-def test_backups_never_carry_conversations_and_a_trusted_restore_clears_them(client):
-    note(client, "Lantern stores readings in SQLite.")
-    ask_local(client, f"Where does Lantern store readings? {SECRET}", turn="t1")
-    vault = client.app.state.vault
-    backup = vault.export()
-    assert SECRET not in json.dumps(backup)
-    assert vault.restore_trusted(backup)["conversations_cleared"] == 1
-    assert client.get("/api/conversations").json() == {"conversations": []}
 
 
 def test_schema_5_vault_migrates_additively_to_6(tmp_path):

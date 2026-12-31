@@ -85,7 +85,7 @@ After signing, record the decision in `docs/FOUNDER-DECISIONS.md` and in the Thr
    instance has stopped, restart it only with that same bootstrap, not with an ambient `SOVEREIGN_DB_PATH`.
    Never stop or reuse the 8765 instance.
 3. **Dry run** (use the private original plan, which binds the exact vault):
-   `python3 -I scripts/threshold2_admit.py --plan <PROJECT-ADMISSION-PLAN.json> --zip ~/Downloads/sovereign-onboarding-v1.zip --port 8767`
+   `python3 -I scripts/threshold2_admit.py --header-file <instance state folder>/authorization.header --plan <PROJECT-ADMISSION-PLAN.json> --zip ~/Downloads/sovereign-onboarding-v1.zip --port 8767`
    (verified offline on 2026-12-05: the private plan yields 10/10 exact bodies)
    Expect: 10/10 verified, Present 0, To import 10.
 4. **Apply:** the same command plus `--apply --founder-approval <date from §4>`. Expect "Stored-body verification:

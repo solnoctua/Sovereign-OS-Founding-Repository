@@ -30,7 +30,7 @@ For this benchmark the positions mean:
 Also unchanged:
 
 - **Disclosure:** no new cloud-disclosure eligibility or permission.
-- **D15 (lineage sensitivity) is not evaluated here.** *Status update (2026-11-07):* its direction was approved on 2026-11-05 ([ADR-0007](../adr/0007-lineage-sensitivity.md), PROPOSED, not implemented). Implementing it will regenerate these results under `policy_version` v1, with any change explained here.
+- **D15 (lineage sensitivity) is not evaluated here.** *Status update (2026-11-07):* its direction was approved on 2026-11-05 ([ADR-0007](../adr/0007-lineage-sensitivity.md), PROPOSED). *Update (2026-12-31):* implemented on a branch, and these results were regenerated under `sovereign.context.v1`. Only the recorded policy version changed: the corpus holds no lineage that lowers a restriction. The harness now takes each item's effective sensitivity from the production compiler instead of recomputing it.
 - **Security Gate: NOT PASSED.** Synthetic data only; no real or sensitive personal data enters these experiments.
 
 **Relationship to ADR-0005 and the validation spec:**
@@ -571,7 +571,7 @@ The module is skipped where SQLite lacks FTS5.
 - **Questions with no relevant evidence in the committed 56-query corpus.** The December 1 extension tests harness mechanics for them, not a new representative or blind benchmark.
 - **Narrower settings:** pinned questions, other languages, and real usage frequencies.
 - **Latency and scale behaviour.** Hardware-dependent, deliberately not measured.
-- **Lineage sensitivity** (D15; [ADR-0007](../adr/0007-lineage-sensitivity.md) PROPOSED, not implemented): whether a private successor claim restates a sensitive predecessor.
+- **Lineage sensitivity** (D15; [ADR-0007](../adr/0007-lineage-sensitivity.md) PROPOSED; tested in `tests/adversarial/test_lineage_sensitivity.py`): whether a private successor claim restates a sensitive predecessor.
 - **Real or sensitive data:** only after the Security Gate passes.
 
 ## Threats to validity

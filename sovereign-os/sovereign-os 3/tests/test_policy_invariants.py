@@ -35,13 +35,16 @@ EXPECTED_TRIGGER_COUNT = 46
 #   chatgpt.py       ADR-0018: OAuth sign-in, token refresh and the account's model list. It is never given a message.
 #   subscription.py  ADR-0017: hands one approved request to Anthropic's runtime (claude_agent_sdk), called by providers.
 NETWORK_HELPERS = {"chatgpt.py": "chatgpt", "subscription.py": "subscription"}
+#   gate.py          ADR-0021: not a helper but a separate command that nothing imports. It asks 127.0.0.1 for one
+#                    status code and proof without a token, and holds no content (checked below).
+LOCAL_PROBE = {"gate.py": "gate"}
 VENDOR_RUNTIME = re.compile(r"^\s*(?:import|from)\s+(claude_agent_sdk|jwt)\b", re.M)
 
 
 def test_only_the_provider_adapter_imports_network_clients():
     offenders = {}
     for path in SRC.rglob("*.py"):
-        if path.name == "providers.py" or path.name in NETWORK_HELPERS:
+        if path.name == "providers.py" or path.name in NETWORK_HELPERS or path.name in LOCAL_PROBE:
             continue
         text = path.read_text(encoding="utf-8")
         found = NETWORK_IMPORTS.findall(text) + VENDOR_RUNTIME.findall(text)
@@ -60,6 +63,17 @@ def test_network_helpers_are_reached_only_through_the_provider_adapter():
                 assert not re.search(rf"^\s*(?:from \S+ )?import .*\b{module}\b", text, re.M), (path.name, module)
     # The sign-in module takes no conversation content: nothing in it accepts messages or a prompt.
     assert not re.search(r"\b(messages|prompt|question)\b", (SRC / "chatgpt.py").read_text(encoding="utf-8"))
+
+
+def test_the_local_probe_can_only_reach_this_machine_and_nothing_imports_it():
+    text = (SRC / "gate.py").read_text(encoding="utf-8")
+    assert NETWORK_IMPORTS.findall(text) + VENDOR_RUNTIME.findall(text) == ["http.client"]
+    assert re.findall(r"http\.client\.\w+\([^)]*\)", text) == ['http.client.HTTPConnection("127.0.0.1", port, timeout=5)']
+    assert re.findall(r"\.request\([^)]*\)", text) == ['.request("GET", "/api/memories", headers={access.NONCE_HEADER: nonce})']
+    assert re.findall(r"^[ \t]*(?:from|import)\s+(?:sovereign|\.).*", text, re.M) == ["from . import access"]   # no vault, no content
+    assert not re.search(r"^\s*(?:from|import)\s+(?:sovereign|\.)", (SRC / "access.py").read_text(encoding="utf-8"), re.M)
+    for path in SRC.rglob("*.py"):
+        assert not re.search(r"^\s*(?:from \S+ )?import .*\bgate\b", path.read_text(encoding="utf-8"), re.M), path.name
 
 
 def test_app_calls_the_provider_at_exactly_one_site():
