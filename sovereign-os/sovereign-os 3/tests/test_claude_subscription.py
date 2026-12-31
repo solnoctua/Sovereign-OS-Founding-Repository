@@ -166,7 +166,7 @@ def test_effort_levels_and_models_are_offered_and_the_chosen_effort_reaches_the_
 
 
 @pytest.mark.parametrize("name", ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_BASE_URL",
-                                  "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_CUSTOM_HEADERS"])
+                                  "ANTHROPIC_CUSTOM_HEADERS"])
 def test_an_inherited_setting_that_redirects_the_runtime_refuses_the_route_before_anything_starts(monkeypatch, enabled, name):
     seen = {}
     scripted(monkeypatch, [init(), text("Hello."), result()], seen)
@@ -187,3 +187,16 @@ def test_routing_settings_are_also_blanked_for_the_runtime(monkeypatch, enabled)
     scripted(monkeypatch, [init(), text("Hello."), result()], seen)
     run()
     assert all(seen["options"].env[name] == "" for name in subscription.ROUTING)
+
+
+def test_a_model_setting_used_by_the_api_route_does_not_refuse_the_subscription_route(monkeypatch, enabled):
+    # ANTHROPIC_MODEL configures Sovereign's own API route. It must not switch this route off; it is blanked for the
+    # runtime instead, which is given its model by name.
+    monkeypatch.setenv("ANTHROPIC_MODEL", "claude-api-model")
+    monkeypatch.setenv("ANTHROPIC_DEFAULT_OPUS_MODEL", "something-else")
+    assert next(p for p in providers.available() if p["id"] == "claude-subscription")["ready"]
+    seen = {}
+    scripted(monkeypatch, [init(), text("Hello."), result()], seen)
+    profile, events = run()
+    assert events[-1]["type"] == "done" and seen["options"].model == profile["model"]
+    assert seen["options"].env["ANTHROPIC_MODEL"] == "" and seen["options"].env["ANTHROPIC_DEFAULT_OPUS_MODEL"] == ""

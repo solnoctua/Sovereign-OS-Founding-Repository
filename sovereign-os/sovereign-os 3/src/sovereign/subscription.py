@@ -24,14 +24,17 @@ ENDPOINT = "claude-agent-sdk: Claude Code runtime on this computer, signed in wi
 # Never let the subprocess fall back to a paid API account or see another provider's key.
 BLANKED = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "KIMI_API_KEY", "OPENROUTER_API_KEY")
 # Settings the runtime inherits from the shell that send a request somewhere other than the signed-in subscription
-# (another cloud's Claude, a gateway, another endpoint) or remap which model answers. The route is refused while one
+# (another cloud's Claude, a gateway, another endpoint). The route is refused while one
 # is set, so a request approved as subscription use cannot reach another destination. They are also blanked for the
 # subprocess, as defence in depth.
 ROUTING = ("ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_FOUNDRY_BASE_URL",
            "ANTHROPIC_FOUNDRY_RESOURCE", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_VERTEX_PROJECT_ID",
            "ANTHROPIC_CUSTOM_HEADERS", "AWS_BEARER_TOKEN_BEDROCK")
-ROUTING_PREFIXES = ("CLAUDE_CODE_USE_", "ANTHROPIC_DEFAULT_", "ANTHROPIC_MODEL",
-                    "ANTHROPIC_SMALL_FAST_MODEL")
+ROUTING_PREFIXES = ("CLAUDE_CODE_USE_",)
+# Settings that only change which model a name means. `ANTHROPIC_MODEL` is also how Sovereign's own API route is
+# configured, so these never refuse the route: they are blanked for the subprocess, which is given its model by name.
+MODEL_REMAPS = ("ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL")
 
 
 def rerouted(environ=None) -> list[str]:
@@ -92,7 +95,7 @@ async def execute(profile: dict, body: dict, error, delta):
         system_prompt=body["system_prompt"], model=body["model"], tools=[], allowed_tools=[], mcp_servers={},
         strict_mcp_config=True, setting_sources=[], max_turns=1, include_partial_messages=True, cwd=workdir,
         extra_args={"no-session-persistence": None},
-        env={**{name: "" for name in (*BLANKED, *ROUTING)}, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        env={**{name: "" for name in (*BLANKED, *ROUTING, *MODEL_REMAPS)}, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
         **({"effort": body["effort"]} if body.get("effort") else {}))
     chars, streamed, model, usage, reason, finished, credential, failed = 0, False, None, None, None, False, None, None
