@@ -18,9 +18,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import builder_view, context, provenance, providers, store, usage
+from . import access, builder_view, context, private_files, provenance, providers, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
+
+
+class SessionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(pattern=r"^[A-Za-z0-9._-]{1,200}$")
 
 
 class NoteIn(BaseModel):
@@ -158,10 +163,14 @@ class ConversationPatch(BaseModel):
     archived: bool | None = None
 
 
-def create_app(db_path: str | None = None) -> FastAPI:
+def create_app(db_path: str | None = None, *, secret: str | None = None) -> FastAPI:
+    """`secret` is the launcher's token for this run (ADR-0019). Without one the app makes its own, so it is never open:
+    nobody can use it except code that holds this object. Without `db_path` the vault's place and permissions are
+    checked before it is opened."""
     app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
-    vault = Vault(db_path or os.getenv("SOVEREIGN_DB_PATH", "./data/sovereign.db"))
+    guard = app.state.access = access.Access(secret)
+    vault = Vault(db_path or str(private_files.prepare_vault()))
     app.state.vault = vault
 
     @app.exception_handler(store.VaultTextUnreadable)
@@ -178,31 +187,27 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                         for e in exc.errors()]}, status_code=422)
 
     @app.middleware("http")
-    async def same_origin(request: Request, call_next):
-        # Not a full local authentication system. Avoid casual browser-origin requests.
-        origin = request.headers.get("origin", "")
-        if origin and origin not in {f"http://127.0.0.1:{request.url.port or 80}", f"http://localhost:{request.url.port or 80}", "http://testserver"}:
-            return JSONResponse({"detail": "Cross-origin request denied"}, status_code=403)
-        if request.url.path.startswith("/api/") and request.method in ("POST", "PATCH", "DELETE"):
-            if request.method != "DELETE" and not request.headers.get("content-type", "").startswith("application/json"):
-                return JSONResponse({"detail": "JSON only"}, status_code=415)
-        if request.url.path in ("/api/import", "/api/restore"):
-            # One explicit size policy for backups (export refuses to produce anything larger).
-            length = request.headers.get("content-length", "")
-            if not length.isdigit():
-                return JSONResponse({"detail": "Content-Length required"}, status_code=411)
-            if int(length) > store.MAX_BACKUP_BYTES + 4096:   # room for the restore wrapper only
-                return JSONResponse({"detail": "Backup exceeds the V0 single-file size limit"}, status_code=413)
-        response = await call_next(request)
+    async def guarded(request: Request, call_next):
+        # The one place a request is let in: address, Host, Origin, token, type and size (ADR-0019). Refusals carry the
+        # same response headers as everything else.
+        refused = access.refusal(guard, request.scope, request.headers, store.MAX_BACKUP_BYTES + 4096)
+        if refused:
+            response = JSONResponse({"detail": refused[1]}, status_code=refused[0])
+            if refused[0] == 401:
+                response.headers["WWW-Authenticate"] = "Bearer"
+        else:
+            response = await call_next(request)
+        path = request.scope["path"]
         response.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; connect-src 'self'; "
             "img-src 'none'; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
             "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-        if request.url.path=="/artifact-sandbox":
+        if path=="/artifact-sandbox" and not refused:
             response.headers["Content-Security-Policy"]=("default-src 'none'; connect-src 'none'; worker-src blob:; "
                 "script-src 'nonce-"+request.state.artifact_nonce+"' 'unsafe-eval'; frame-ancestors 'self'; "
                 "form-action 'none'; base-uri 'none'; sandbox allow-scripts")
         response.headers["X-Content-Type-Options"] = "nosniff"
-        if request.url.path.startswith("/api/"):
+        response.headers["Referrer-Policy"] = "no-referrer"
+        if path == "/api" or path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -233,6 +238,17 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def playground():
         return files("sovereign").joinpath("static/playground.html").read_text(encoding="utf-8")
 
+    @app.post(access.SESSION_PATH)
+    async def open_session(body: SessionIn):
+        # The only route that needs no token: it trades a one-time code for one. `async`, so a code is used once.
+        try:
+            token = guard.exchange(body.code)
+        except access.TooManyGuesses:
+            raise HTTPException(429, "Too many failed attempts. Wait a minute, then use a new link.")
+        if token is None:
+            raise HTTPException(401, "This link was already used or has expired.")
+        return {"token": token}
+
     @app.get("/api/ui/schema")
     def ui_schema():
         from .visuals import SCHEMA
@@ -255,7 +271,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                                  "retrieval_question_chars": context.POLICY.retrieval_question_chars,
                                  "max_request_messages": context.CONVERSATION.max_request_messages},
                 "preferences": read_preferences(vault.path),
-                "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption or user authentication."}
+                "warning": "Synthetic/non-sensitive data only. No at-rest vault encryption."}
 
     @app.get("/api/usage")
     def usage_board():
@@ -604,5 +620,3 @@ def create_app(db_path: str | None = None) -> FastAPI:
         return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}, "saved": saved}
 
     return app
-
-app = create_app()

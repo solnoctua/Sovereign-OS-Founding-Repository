@@ -28,6 +28,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
+HEADERS: dict[str, str] = {}       # the running instance's bearer token (ADR-0019), read from a 0600 file, never argv
 ROOT = "sovereign-onboarding-v1/"
 MAIN_INSTANCE_PORT = 8765
 urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))  # loopback only
@@ -68,7 +69,7 @@ def bodies(plan: dict, zip_path: str) -> list[dict]:
 def call(base: str, method: str, path: str, body=None):
     req = urllib.request.Request(base + path, method=method,
                                  data=None if body is None else json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"} if body is not None else {})
+                                 headers={**HEADERS, **({"Content-Type": "application/json"} if body is not None else {})})
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read().decode())
 
@@ -101,6 +102,7 @@ def main(argv=None) -> int:
     p.add_argument("--apply", action="store_true")
     p.add_argument("--founder-approval", metavar="YYYY-MM-DD", help="required with --apply")
     p.add_argument("--receipt", help="receipt path outside any Git tree (default: ~/Sovereign/receipts/...)")
+    p.add_argument("--header-file", required=True, help="the running instance's authorization.header (mode 0600)")
     a = p.parse_args(argv)
     base = f"http://127.0.0.1:{a.port}"
     try:
@@ -108,6 +110,13 @@ def main(argv=None) -> int:
             raise Refused("port 8765 is the founder's main instance; the reviewed plan targets a separate project vault.")
         if a.apply and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", a.founder_approval or ""):
             raise Refused("--apply needs --founder-approval YYYY-MM-DD (plan and owner discipline approved).")
+        with open(a.header_file, encoding="utf-8") as f:
+            if os.fstat(f.fileno()).st_mode & 0o077:
+                raise Refused("--header-file must have mode 0600.")
+            name, _, value = f.readline().strip().partition(": ")
+        if name != "Authorization" or not value:
+            raise Refused("--header-file must hold one Authorization line.")
+        HEADERS[name] = value
         plan = load_plan(a.plan)
         docs = bodies(plan, a.zip)
         health = call(base, "GET", "/api/health")

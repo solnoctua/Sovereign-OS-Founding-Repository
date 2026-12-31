@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 from pathlib import Path
 import socket
 import sqlite3
@@ -194,16 +195,21 @@ def test_migration_refuses_without_exposing_text_or_changing_database(tmp_path):
 def test_real_server_stderr_and_http_are_content_free(corrupt, tmp_path):
     # Pass only a synthetic DB and source import path, never inherit provider credentials.
     env = {"PATH": os.defpath, "PYTHONPATH": str(PROJECT / "src"), "SOVEREIGN_DB_PATH": corrupt.path}
+    os.chmod(corrupt.path, 0o600)                       # start-up refuses a vault others can read (ADR-0019)
+    secret = secrets.token_urlsafe(32)
+    serve = ("import sys, uvicorn; from sovereign.app import create_app; "
+             "uvicorn.run(create_app(secret=sys.stdin.readline().strip()), fd=int(sys.argv[1]), access_log=False)")
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         port = listener.getsockname()[1]
         with (tmp_path / "server.log").open("w+") as log:
-            process = subprocess.Popen([sys.executable, "-m", "uvicorn", "sovereign.app:app",
-                                        "--fd", str(listener.fileno()), "--no-access-log"],
+            process = subprocess.Popen([sys.executable, "-c", serve, str(listener.fileno())],
                                        cwd=PROJECT, env=env, pass_fds=(listener.fileno(),),
-                                       stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+                                       stdin=subprocess.PIPE, stdout=log, stderr=log)
             try:
+                with process.stdin:
+                    process.stdin.write(secret.encode())
                 deadline = time.monotonic() + 10
                 while True:
                     assert process.poll() is None, "Synthetic server exited before readiness"
@@ -218,7 +224,8 @@ def test_real_server_stderr_and_http_are_content_free(corrupt, tmp_path):
                 for method, path in (("GET", "/api/memories"), ("GET", "/api/memories/bad/forget-preview"),
                                      ("DELETE", "/api/memories/bad")):
                     with pytest.raises(HTTPError) as caught:
-                        urlopen(Request(f"http://127.0.0.1:{port}{path}", method=method), timeout=3)
+                        urlopen(Request(f"http://127.0.0.1:{port}{path}", method=method,
+                                        headers={"Authorization": f"Bearer {secret}"}), timeout=3)
                     assert caught.value.code == 409
                     assert json.loads(caught.value.read()) == {"detail": store.UNREADABLE_TEXT}
             finally:
