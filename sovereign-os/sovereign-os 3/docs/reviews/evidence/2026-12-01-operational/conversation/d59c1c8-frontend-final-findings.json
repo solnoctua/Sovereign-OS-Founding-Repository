@@ -1,0 +1,59 @@
+{
+  "reviewer": "Independent delegated Codex frontend reviewer (separate review session; no cross-provider review claim)",
+  "date": "2026-12-01",
+  "subject": "Final exact-head independent frontend review and F-1 repair disposition",
+  "base_commit": "a412d9371eb47e1c2d4c716959ec25c171db33e8",
+  "head_commit": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+  "scope": "src/sovereign/static/app.js, index.html, style.css, render.js, vendor assets/manifest; browser tests; ADR-0011 vs ADR-0008. Source-only consideration of server streaming framing. No backend acceptance verdict, live provider call, sensitive data or persistent-conversation approval.",
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P1",
+      "title": "Interrupted-stream retry retains stale dependencies and lets forgotten text return",
+      "summary": "A stream start stores context on the turn even when generation subsequently fails. Retrying calls prepare without clearing that context; remember prefers it over the newly compiled plan. The new preview can therefore include record B while the turn still tracks only record A. If B is forgotten after dispatch but before a delayed start is parsed, purgeForgotten does not retire the sending turn. The late start and deltas are accepted without an immediate forgotten-item check, and a subsequent stream failure leaves B text visible in the interrupted reply and B context retained. This violates ADR-0008 in-flight Forget fences.",
+      "evidence": [
+        "src/sovereign/static/app.js:107-109: remember selects turn.context || turn.plan.",
+        "src/sovereign/static/app.js:170-178: prepare clears plan/request but preserves old context, then remember records stale dependencies.",
+        "src/sovereign/static/app.js:222-233: start assigns context and remembers without checking usesForgotten/scrubbing; later delta and error can display forgotten text.",
+        "src/sovereign/static/app.js:267-285: purgeForgotten relies on tracked used keys and reparses only review/blocked/preparing, not the missed sending turn.",
+        "Isolated Chromium harness using actual frontend functions: top-level work/conversation-review-harness/frontend_harness.py, run with the canonical directory as cwd.",
+        "Observed first interrupted attempt used record:A. Fresh retry preview included B but used remained [record:A]. After purgeForgotten([record:B]), turn remained sending and present. Delayed start(B), delta(FORGOTTEN B REAPPEARED), error left status interrupted, present true, reply FORGOTTEN B REAPPEARED, context [B], used [record:B]."
+      ],
+      "reproduction": "With canonical review-worktree directory as cwd, run the top-level work/venv/bin/python against top-level work/conversation-review-harness/frontend_harness.py. Harness loads the exact vendored scripts and app.js minus init into Chromium, stubs only drawing and transport, performs approve/start(A)/delta/error, prepare fresh plan(B), approve retry, purgeForgotten(B), delayed start(B)/delta/error. It invokes real prepare, remember, approve, streamReply, purgeForgotten and fences. Synthetic data only; no server port or provider.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-01",
+          "kind": "fixed",
+          "note": "Parent builder reports clearing previous partial response/dependencies before compile and checking/scrubbing forgotten IDs on stream start. Native browser regression added for retry/new source/Forget/late start; streamed restore and provider refusal tests added. Independently verified in the final diff and repeated original repro.",
+          "commit": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f"
+        }
+      ],
+      "independent_disposition": "accepted",
+      "remediation_evidence": [
+        "Final app.js prepare clears context, receipt, reply, usage, requestId, used and listed before compile; remember therefore tracks the fresh plan.",
+        "Final app.js streamReply start invokes usesForgotten then suffix invalidation before deltas, and scrub before a kept start can cache excluded-only forgotten items.",
+        "Independent original Chromium repro now shows plan [B], used [record:B], turn absent after Forget and no retained reply/context after delayed stream events.",
+        "Independent real-server/browser suite passes the new test_retry_tracks_new_sources_and_forget_fences_late_stream_start and test_restore_aborts_stream_and_clears_partial along with all other operational scenarios."
+      ]
+    }
+  ],
+  "checks": [
+    "Independent repository operational browser suite at final exact head: PYTHONPATH=src work/venv/bin/python -m pytest -q tests/browser/test_operational_ui.py: 10 passed in 6.10s (d59c1c8-browser-checks.log). Real local server, Chromium and synthetic recording provider; no live provider calls.",
+    "Independent original F-1 Chromium harness rerun at final exact head: fresh retry tracks [record:B]; Forget removes the turn before late start, and delayed start/delta/error cannot repopulate it. Reply stays empty, context null, chat contains only cleared notice (d59c1c8-reproduction.json).",
+    "Independent isolated Chromium protocol/fence matrix: 14 passed (d59c1c8-protocol-checks.json). Complete reply enters history; missing/duplicate/mismatched/out-of-order/extra/incomplete/error events do not; Stop, Forget, trusted restore and conversation deletion fence late starts.",
+    "Independent vendor and policy tests at final exact head: PYTHONPATH=src work/venv/bin/python -m pytest -q tests/test_render_vendor.py tests/test_policy_invariants.py: 8 passed in 0.05s.",
+    "Independent git diff --check passed; reviewer checkout clean; git rev-parse HEAD confirms d59c1c87a1f9de20cdf11f66b7a31a7ec878134f.",
+    "Source delta audit: retry preparation resets old response/dependency state; start fences forgotten included IDs and scrubs listed-only forgotten items; refusal discards partial text; exact provider JSON is visibly reviewable; model completion timestamps contain no conversation text. No new confirmed finding.",
+    "Parent separately reports full suite 1118 passed at final head in outputs/operational-v1/evidence/full-tests-d59c1c8.log; not claimed as this reviewer independently executing the full suite."
+  ],
+  "limitations": [
+    "PASS applies only to the frontend scope stated here. Backend/provider/Builder acceptance belongs to their separate reviews.",
+    "No live provider/network account verification, sensitive-data testing, npm registry re-fetch or external vulnerability audit was performed. Local manifest hash/inventory tests passed. The libraries remain an explicitly documented trust boundary.",
+    "Security Gate remains NOT PASSED. Persistent conversation storage remains outside approved scope. ADR-0011 is still PROPOSED; this review grants no founder approval, ratification, merge authorization or cross-provider-review claim.",
+    "Initial immutable finding/evidence remains in e0ee3a1-frontend-findings.json and e0ee3a1-reproduction.json."
+  ],
+  "reviewed_delta_from": "e0ee3a13f025c63796b86220ea3ea416ea576277"
+}

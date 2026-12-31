@@ -1,0 +1,8 @@
+{
+  "base": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "sha256": {
+    "src/sovereign/store.py": "7948e653ec2fae74e39c0a08401e9d328a280f8743b7e2a77ab037aefa5d07f9",
+    "src/sovereign/app.py": "a598889edbeaae48e71f945a0825bf09b7d9345cb3d1687dfc7b26514a0ea104",
+    "tests/adversarial/test_unreadable_text.py": "762eb4e269af5d0b594e1a1706b766cb09f340771ab53a928ec70f0ba0b40c6e"
+  }
+}

@@ -1,6 +1,6 @@
 # SOVEREIGN — Founding decisions and remaining questions
 
-**Status:** four founding decisions confirmed October 16; v0.3 constitutional additions proposed October 18; ratification and real-data security architecture remain open.
+**Status:** four founding decisions confirmed October 16; Constitution v1.0 ratified December 31; real-data security architecture remains open.
 
 ## Confirmed founding choices — NOT pending questions
 
@@ -9,7 +9,7 @@
 3. **Challenge:** useful and proactive when relevant, explicitly overridable.
 4. **Memory authority:** risk-based approvals, with provenance.
 
-See [`docs/adr/0001-founding-choices.md`](docs/adr/0001-founding-choices.md) and the proposed Constitution v0.2 language.
+See [`docs/adr/0001-founding-choices.md`](docs/adr/0001-founding-choices.md) and Constitution v1.0, Articles I.5, II.5, IV.4 and VI.1.
 
 ## Unresolved decisions, prioritized
 
@@ -32,16 +32,9 @@ See [`docs/adr/0001-founding-choices.md`](docs/adr/0001-founding-choices.md) and
 - Trusted test corpus, hallucination benchmarks, and evaluation gates for Stable/Next/Lab.
 - December 2026 success definition: daily-use private software prototype, not custom Pocket hardware.
 
-### C. Source-completeness decision before final ratification
+### C. Source completeness
 
-The full pinned AI chat, Kimi `Sovereign` folder, complete `Estimate Kimi Costs` export, and saved hardware design materials have **not** all been verified against the written draft. Either reconcile those originals before constitutional v1.0 ratification, or explicitly record that ratification proceeds with that evidence gap and schedule an audit. Do not represent the archive as completely reconciled.
-
-## Final ratification checklist
-
-- [ ] Founder reviews the exact v0.2 constitutional wording and marks amendments accepted/rejected.
-- [ ] Source-completeness audit completed **or** explicitly waived with tracked follow-up.
-- [ ] Cloud disclosure defaults and memory approval boundaries documented sufficiently to avoid accidental release of personal data during V0.
-- [ ] A human ratification declaration identifies the text, date, version and repository commit.
+Closed at ratification on 2026-12-31, with the remaining gap recorded in the [founding act](docs/FOUNDER-DECISIONS.md). The archive is not completely reconciled: one older conversation could not be opened, and two long ones were read with their longest paragraphs shortened. Check them when their full text is available; anything missing from the Constitution needs an amendment.
 
 ## Prototype trust note
 
@@ -77,6 +70,6 @@ Architectural vocabulary, Level 3–4 target, and Obsidian requirement are docum
 - **D12** Obsidian provenance mode by default: label (one fixed partial sentence) or closed (omit items whose links lead outside scope)?
 - **D13** May exported notes carry raw canonical IDs, and only when they are canonical UUIDs?
 - **D14** *Not needed for V0 (2026-10-20):* exports keep no persistent registry.
-- **D15** *Direction approved 2026-11-05 (Option C); detailed policy pending review:* successors of sensitive records and claims inherit their restriction, transitively, and a missing or unverifiable predecessor counts as sensitive. [ADR-0007](docs/adr/0007-lineage-sensitivity.md) revision 2 (PROPOSED) specifies it, with its own review questions (§17 there). Current behavior is unchanged and not certified safe for real private data. Governed declassification is D16, a deferred future direction ([Issue #25](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/issues/25)).
+- **D15** *Direction approved 2026-11-05 (Option C); implemented on a branch, with the detailed policy and the implementation pending review and ratification:* successors of sensitive records and claims inherit their restriction, transitively, and a missing or unverifiable predecessor counts as sensitive. [ADR-0007](docs/adr/0007-lineage-sensitivity.md) revision 2 (PROPOSED) specifies it, with its own review questions (§17 there) and implementation notes (§20). It is not certified safe for real private data. Governed declassification is D16, a deferred future direction ([Issue #25](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/issues/25)).
 
 Level 5 remains deferred: which measured daily-use gains, monthly budget, permission model and interruption controls would justify scheduled sync or agents is a later question. No default always-on ingestion.

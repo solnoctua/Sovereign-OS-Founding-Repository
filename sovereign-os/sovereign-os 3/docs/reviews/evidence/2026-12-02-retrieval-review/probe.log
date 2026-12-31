@@ -1,0 +1,24 @@
+External evaluation failed (ValueError). Check input schema, bounds and output location; no input was changed. A failed write may leave a partial output directory.
+baseline                       R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+porter_count                   R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+porter_idf                     R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+fts5_bm25                      R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+fts5_porter_bm25               R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+fts5_porter_bm25_aliases       R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+fts5_porter_bm25_provenance    R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+exact_stem                     R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+exact_stem_tiebreak            R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+baseline_provenance            R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+exact_stem_provenance          R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+baseline                       R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+porter_count                   R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+porter_idf                     R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+fts5_bm25                      R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+fts5_porter_bm25               R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+fts5_porter_bm25_aliases       R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+fts5_porter_bm25_provenance    R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+exact_stem                     R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+exact_stem_tiebreak            R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+baseline_provenance            R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+exact_stem_provenance          R@10 1.000  MRR 1.000  governed local     1/1  cloud     1/1
+PASS: independent two-case mixed oracle, false admissions, frozen hashes, no ingestion/provider call, readonly check, no overwrite, private output modes

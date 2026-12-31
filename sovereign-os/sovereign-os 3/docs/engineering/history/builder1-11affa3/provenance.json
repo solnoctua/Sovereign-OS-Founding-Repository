@@ -1,0 +1,106 @@
+{
+  "source_commit": "11affa3c0d58ea288af9d3fcd9366981c0a61626",
+  "status": "Historical proposal and tooling; not current approved implementation; no final exact-head independent acceptance recovered.",
+  "files": [
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/BENCHMARK-PLAN.md",
+      "archive_path": "docs/engineering/builder-1/BENCHMARK-PLAN.md",
+      "sha256": "91fc1024fe49f8853b8203616b92a730e035c6225b4038f37ad365588fd1f8fb"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/FREEZE-TOOL.md",
+      "archive_path": "docs/engineering/builder-1/FREEZE-TOOL.md",
+      "sha256": "4210fbbc4d560f09b2c91c7fae9ea5678799797b08390365a5be397cb0442bb4"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/SPEC.md",
+      "archive_path": "docs/engineering/builder-1/SPEC.md",
+      "sha256": "903c2f373765dfe11179a1c1da20e4173ff122635c92b0b430452d53ba96a2fe"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/benchmark-freeze.schema.json",
+      "archive_path": "docs/engineering/builder-1/benchmark-freeze.schema.json",
+      "sha256": "c01e7d0121be653d41ca9ffb92569b9c9084da9f1df497f36ea3f320a07d8b6f"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/benchmark-run.schema.json",
+      "archive_path": "docs/engineering/builder-1/benchmark-run.schema.json",
+      "sha256": "289033225a9ea4214f304e25b576ec9904d2c1238ab5f1f6755c37e49c67e1aa"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/benchmark-tasks.json",
+      "archive_path": "docs/engineering/builder-1/benchmark-tasks.json",
+      "sha256": "b45c2df2798c5aa9527e1683d244f8315d2ef3e40147b54c4a6713c0caeb6bd7"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/benchmark-tasks.schema.json",
+      "archive_path": "docs/engineering/builder-1/benchmark-tasks.schema.json",
+      "sha256": "243c290423380c6d846adf5d594ec5f7917d264669e20f98dd526bf68694ca46"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/context-package.example.json",
+      "archive_path": "docs/engineering/builder-1/context-package.example.json",
+      "sha256": "bd09e36d753120bf2b61c499e9fc57af90ed7525f1a3763dee3fb47b6284edeb"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/context-package.example.md",
+      "archive_path": "docs/engineering/builder-1/context-package.example.md",
+      "sha256": "279c6e96cc73cbceb212f386a5ec8f9ae5fef6652ca60ae1a676850290c44d59"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/context-package.schema.json",
+      "archive_path": "docs/engineering/builder-1/context-package.schema.json",
+      "sha256": "4a76d3d34749e3de7aadca8b56614afb7b671a51175ff366456eafa379d4255c"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/freeze-plan.example.json",
+      "archive_path": "docs/engineering/builder-1/freeze-plan.example.json",
+      "sha256": "2dae1e2b287922e7d5a7c909ad1d39fb0b2acae78cd26ca884063207daeda695"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/freeze-plan.schema.json",
+      "archive_path": "docs/engineering/builder-1/freeze-plan.schema.json",
+      "sha256": "ef24fc4194eb55978429e2ee4aceb6a379fc875d5126ac7d2104f8ffee717b04"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/engineering/builder-1/gold-sheet.schema.json",
+      "archive_path": "docs/engineering/builder-1/gold-sheet.schema.json",
+      "sha256": "282489841dd4960ed31b48efc5c25c8f0204dd0be906d1deb5aff725c8f020b9"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/reviews/2026-11-03-pr24-builder-response.md",
+      "archive_path": "docs/reviews/2026-11-03-pr24-builder-response.md",
+      "sha256": "486c2a8f46d51818d17e6e0b6dea038ba6067ea6c877810e3925f96d993dc99a"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/reviews/2026-11-03-pr24-round2-builder-response.md",
+      "archive_path": "docs/reviews/2026-11-03-pr24-round2-builder-response.md",
+      "sha256": "8f7c9899e1c21dfa9bd5e30c63541a3d358f8711dc823334d7ef5c4229aae3c5"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/reviews/2026-11-04-pr24-round3-builder-response.md",
+      "archive_path": "docs/reviews/2026-11-04-pr24-round3-builder-response.md",
+      "sha256": "38e5ebbf0d171419a33191bdd406394e75ac20ccf29e09387da556c5a565ab57"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/docs/reviews/2026-11-05-pr24-round4-builder-response.md",
+      "archive_path": "docs/reviews/2026-11-05-pr24-round4-builder-response.md",
+      "sha256": "da8f2899e5d6b3b5f3ac1da199a10eb54deb1a9118f7d58c33d590d31f158bcc"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/scripts/benchmark_freeze.py",
+      "archive_path": "scripts/benchmark_freeze.py",
+      "sha256": "228b46db3057714ddbe14d4aba1719f2d688bc30ca51c0ceb90d267e5f1abf92"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/tests/test_benchmark_freeze.py",
+      "archive_path": "tests/test_benchmark_freeze.py",
+      "sha256": "a68719c6f87003a154a8b75e3163ac4168653ebdcd40dd20aa5d2b4dc2175e0d"
+    },
+    {
+      "original_path": "sovereign-os/sovereign-os 3/tests/test_builder1_spec.py",
+      "archive_path": "tests/test_builder1_spec.py",
+      "sha256": "150f040225c0bb75a5c29a2e9b20359237a5e7fb1f9ff122b54c5c0551a30e30"
+    }
+  ]
+}

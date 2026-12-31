@@ -1,0 +1,105 @@
+{
+  "head": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
+  "run": 46764508449,
+  "url": "https://github.com/solnoctua/Sovereign-OS-Founding-Repository/actions/runs/46764508449",
+  "jobs": [
+    {
+      "id": 143061489896,
+      "name": "full-test-suite",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Set up Python",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reject tracked runtime data and credentials",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install Sovereign",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run complete test suite",
+          "conclusion": "success"
+        },
+        {
+          "name": "Compile source and tests",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check diff whitespace",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Set up Python",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 143061490437,
+      "name": "memory-adversarial",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Set up Python",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install Sovereign",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check adversarial suite exists",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run MemoryClaim adversarial suite",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Set up Python",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ],
+  "full_suite": "1041 passed, 2 skipped, 1 warning; browser dependencies absent in CI",
+  "adversarial": "required job executed and passed",
+  "original_failure_run": 46762735797,
+  "scope": "Linux process lifecycle regression repaired; original ps output was not captured, so mechanism inferred from ps semantics rather than retrospectively observed"
+}

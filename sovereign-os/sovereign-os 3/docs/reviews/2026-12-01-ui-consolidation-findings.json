@@ -1,0 +1,109 @@
+{
+  "reviewer": "Codex /root/consolidation_review \u2014 independent reviewer agent; no implementation edits",
+  "date": "2026-12-01",
+  "subject": "Unified Sovereign UI and model-registry integration candidate",
+  "base_commit": "2cf2dc1d7d43ce1f424a6d784a55675a536da3d7",
+  "head_commit": "87521814db6ca2774d13280ec450a40b9bf1a579",
+  "head_tree": "883ae61120ffeb050bfdc67547d868c1a55bfab5",
+  "scope": "Net generative UI/provider layer versus frozen operational reconciliation, including consolidation, merge resolution, prior repaired lifecycle boundaries and final listener cleanup. Synthetic isolated local candidate only; no live provider spending or primary application replacement.",
+  "verdict": "CONDITIONAL PASS",
+  "disposition": "One confirmed P2 finding independently reproduced and verified fixed. No remaining confirmed defect in reviewed scope. Suitable for founder review of the isolated synthetic candidate; not authorization to merge, replace 8765, use sensitive data, or claim live-model reliability.",
+  "source_sha256": {
+    "src/sovereign/app.py": "58e1b5a1f83984e7ea37f1d0a3d3dbe41dded2b369a2fe59d0232232a82c48bd",
+    "src/sovereign/providers.py": "a9cffc5817f41d313673ad6467b5ddc22ee14cb472c0ead44a818fa500efed83",
+    "src/sovereign/registry.py": "82440c59b3bcd73cfc66fb15226ca2bbeacb8543d7be11a69f40ae9db8f9de0a",
+    "src/sovereign/visuals.py": "87b15207b13b01a227ab6f73fafc6b82fe6d3a2306d53e93eb857615d1dcfc74",
+    "src/sovereign/context.py": "7d3b2a40d9ae7186a9ccbe02bf051af7b83fa02235adf42cd931af272eef59be",
+    "src/sovereign/static/app.js": "c412b468f7ce7f42436b37c2ec82b22512cefe2bd0e7dd79c8a4c5ce200a2d18",
+    "src/sovereign/static/index.html": "c7d733c6f22a30fe0e8014072febf55f0536e8338e05154843a2c1fd788a76fa",
+    "src/sovereign/static/style.css": "4dbf5e1f23ff33c6b3c07ace44463461fe9e34d7d723b3f9aa7aad987a00b1ce",
+    "src/sovereign/static/render.js": "45aa892b6852d93984352998b8a09a37c59de81aaf07afa7a68ddf4dee0f6464",
+    "src/sovereign/static/visuals.js": "cb0b128ae1437216a32090a43280ccfd31056434109ba9ab0c4bffcc5d72a264",
+    "src/sovereign/static/visuals.css": "17d35442cf09ba31b4704a0a1fd2653bfa23992b7a62569ff9f49784c3064a32",
+    "src/sovereign/static/visual-examples.js": "6fa9c3ac8b3d41256977142ced88c68355e332443bc2739dda1992153a3bffc7",
+    "src/sovereign/static/model-selector.js": "d7b98e677354be5a2de1166704493d87f44e279e9e764db2be6961b2e362a8be",
+    "src/sovereign/static/artifact-host.js": "e1f86a39d1944696faeac35e1d8826591b719f56e259fd9450a39abf16f2aea9",
+    "src/sovereign/static/playground.js": "87baa7900c48c9b04780fdc8064c9ace9394faa2bd34e845dff228f0dfc30dc8",
+    "src/sovereign/static/playground.html": "3b9fca223236d34ed0e98a46b121442e8ee0885d55c6017e35a5d06296b728e2",
+    "src/sovereign/static/playground.css": "d5a8e7503b94ddd3021968e9c5c725d312b20ea9344a2a362b6b146c9fd9eee1",
+    "tests/browser/test_visual_workspace.py": "a52339baba9a7650775aadf8997624a247ab7a10b3b91878c6ae59c5614fd491",
+    "tests/browser/test_generative_ui.py": "30f93c8fdf3d87e2d5bc495d0c6748759d84a1f87bd5493e9d5a1cd434cd046d",
+    "tests/test_model_registry.py": "e94e108dfa73414d71fa91aa3df47a2818912fcf58e9ff6b0ee6c3737ffc54d1"
+  },
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P2",
+      "title": "Manual artifact termination retained per-run message listeners",
+      "summary": "Before the repair, stopWorker removed the iframe and cleared its timer but left the message listener registered. User termination or replacement of a run therefore retained the old listener closure, including code/token/frame references, until page unload; repeated runs accumulated listeners. This was reproduced resource retention, not a demonstrated sandbox escape.",
+      "evidence": [
+        "Original source at984c9751cba182c6104dadf16ca86bb24aff19a2 and5705cba9227c1b36e01570d7865a4abe6306b779: src/sovereign/static/playground.js lines15-27; stopWorker omitted removeEventListener while the closure was created per run.",
+        "Reviewer scratch test_independent.py::test_manual_artifact_stop_releases_message_listener instrumented window message listener registration/removal; original listener-test.log reports AssertionError:1==0 after Terminate."
+      ],
+      "reproduction": "Open /playground on the disposable mock server. Instrument addEventListener/removeEventListener for message events. Run while(true){}, then click Terminate. Before repair: one registered message listener remains. The independent exact same test passes after repair: zero registered listeners.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [],
+      "independent_disposition": "accepted",
+      "remediation_evidence": [
+        "87521814db6ca2774d13280ec450a40b9bf1a579 centralizes listener removal and nulling with frame/timer cleanup in stopWorker. Completion, refusal of output, timeout, replacement, manual stop and pagehide all use that cleanup.",
+        "Independent original reproduction rerun at8752181 passed. The targeted174-test suite also executed the repository regression covering replacement/manual/deadline/valid/invalid/pagehide cleanup."
+      ]
+    }
+  ],
+  "validation": [
+    {
+      "command": "PYTHONPATH=src SOVEREIGN_TEST_PORT=8881 <python> -m pytest -q tests/test_model_registry.py tests/test_provider_streaming.py tests/browser/test_visual_workspace.py tests/browser/test_generative_ui.py tests/browser/test_operational_ui.py tests/browser/test_chat_ui.py",
+      "result": "174 passed,1 inherited Starlette/httpx deprecation warning,99.41s",
+      "source": "87521814db6ca2774d13280ec450a40b9bf1a579",
+      "log": "tests-final-source.log"
+    },
+    {
+      "command": "PYTHONPATH=src:tests/browser SOVEREIGN_TEST_PORT=8882 <python> -m pytest -q <review-scratch>/test_independent.py",
+      "result": "3 passed,2.81s",
+      "source": "87521814db6ca2774d13280ec450a40b9bf1a579",
+      "log": "independent-repaired.log"
+    },
+    {
+      "command": "PYTHONPATH=src <python> -m pytest -q tests/adversarial",
+      "result": "689 passed,1 inherited deprecation warning,33.12s",
+      "source": "5705cba9227c1b36e01570d7865a4abe6306b779; successor changes only artifact lifecycle, its browser regression and feature docs",
+      "log": "adversarial.log"
+    },
+    {
+      "command": "<node> --test tests/visuals-unit.cjs",
+      "result": "6 passed; native validation/expression/OLS tests",
+      "source": "Reviewed native runtime before final dense-line presentation refinement; subsequent changes checked by diff and final browser suite"
+    },
+    {
+      "command": "git diff 2cf2dc1..HEAD -- canonical architecture/roadmap, ADR0010/0011, Builder runtime and vendored rendering assets; git diff --check",
+      "result": "Compared paths have no net diff; whitespace check passed",
+      "source": "Initial combined984c975; subsequent owned source deltas inspected"
+    }
+  ],
+  "additional_observations": [
+    "Independent streaming test changed a control after a complete visual fence arrived but before mock stream completion. The change survived completion, a second turn with the same specification began with fresh defaults, outbound history retained original defaults, and source-dependent Forget cleared both turns.",
+    "Independent executable-artifact test confirmed fetch and origin-private filesystem access were denied in the opaque worker; valid output was rendered and iframe removed. Existing tests independently rerun covered IndexedDB denial and execution deadline.",
+    "Final targeted suite includes all five examples inside the root workspace, mock question-derived visuals for OpenAI/Anthropic/Kimi, theme/mobile behavior, citations, invalid content, exact disclosure binding, pin/catalog changes, comparisons, early-close races, refusal handling and core Forget/stream regressions.",
+    "Viewed reviewer-produced Chromium screenshot of two inline interactive mock responses in the unified conversation workspace. No separate product navigation or visual mode was needed."
+  ],
+  "evidence_sha256": {
+    "test_independent.py": "f68f7b37d51252da13c6af2428f43c3eb492d0e720c450a3ec14489f583e7eb4",
+    "listener-test.log": "f317b2bdc603c8cdd9117da578bc2f382d280227dc35852f8101e08b788c4246",
+    "independent-repaired.log": "9ca6e9aadecd2bd74b5dc40211b4e4236114d80deb1bc928c3998b744eeab43c",
+    "tests-final-source.log": "05db08b63521dc45ec5c12f59159f948c89b673ddcc1663f80738f4cfce82017",
+    "adversarial.log": "d7be718cd3ebb88d09893576daee30fb62b40136b56b78b7ab1d85a7708d3d24",
+    "independent-conversation.png": "6b65885e6a429f683ee75477bd1fb3a397622d2f60a4e7c88b784804259a8c32"
+  },
+  "limits": [
+    "No paid API request, credential verification, live-model UI quality evaluation or real local inference was performed. Protocol mocks prove integration paths, not semantic reliability.",
+    "The Security Gate remains NOT PASSED. Only synthetic data and disposable test vaults were used. No protected-main merge, push or service change on8765 occurred.",
+    "Durable conversation/artifact/preferences storage and Kimi multi-turn reasoning replay remain unfinished core contracts. Fixtures are excluded from model history; control state remains local and transient.",
+    "The executable artifact route is an opt-in developer prototype with browser isolation and deadlines, not an OS sandbox or a hard memory quota. Arbitrary model-generated executable applications are not enabled.",
+    "Independent tests are the commands above; builder-reported1054 backend/108 browser totals are not relabeled as reviewer-run full suites.",
+    "Review findings and source hashes bind8752181. A later artifact-only commit needs an explicit successor attestation; this record does not implicitly approve later code."
+  ],
+  "harness_notes": [
+    "One initial native test invocation used the repository root and failed ENOENT; corrected canonical-project invocation passed6. One reviewer sandbox test used top-level await in new Function and received invalid-output refusal; rewritten as returned async IIFE, then passed. These were reviewer harness errors, not product defects."
+  ]
+}

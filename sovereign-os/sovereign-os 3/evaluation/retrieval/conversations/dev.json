@@ -1,0 +1,578 @@
+{
+ "exchanges": [
+  {
+   "id": "gpu1",
+   "conversation_id": "gpu",
+   "title": "GPU rental economics",
+   "message": "What actually drives GPU rental economics for the neoclouds renting NVIDIA hardware?",
+   "reply": "GPU rental economics come down to three numbers.\n\nUtilisation: a neocloud renting H100 capacity needs roughly 70 percent utilisation to cover depreciation, because the hardware is financed with debt and loses rental value as each new generation ships.\n\nPricing power: hourly rental prices fell as supply caught up, so the neocloud carries the price risk while NVIDIA has already booked the sale.\n\nConclusion: the neocloud owns the infrastructure and the depreciation risk; NVIDIA owns neither."
+  },
+  {
+   "id": "gpu2",
+   "conversation_id": "gpu",
+   "title": "GPU rental economics",
+   "message": "So where does NVIDIA's long-term competitive advantage sit if it does not own the infrastructure?",
+   "reply": "NVIDIA's competitive advantage is not infrastructure ownership.\n\nIt sits in the CUDA software ecosystem, the networking stack and the allocation power that scarcity gives it: NVIDIA decides which neocloud receives supply, and it finances some of its own customers.\n\nYour working thesis: NVIDIA is an asset-light toll collector on infrastructure that other companies own and depreciate. The open risk is hyperscaler custom silicon."
+  },
+  {
+   "id": "dc1",
+   "conversation_id": "power",
+   "title": "Data centre electricity",
+   "message": "How big a constraint is electricity supply for new data centres?",
+   "reply": "Grid connection queues now stretch for years in several regions, so access to power, not chips, often decides where a site is built.\n\nOperators respond by signing long contracts with nuclear and gas plants or by building generation on site, which raises capital needs further."
+  },
+  {
+   "id": "tsm1",
+   "conversation_id": "foundry",
+   "title": "TSMC margins",
+   "message": "Why can TSMC keep gross margins above fifty percent while building such expensive fabs?",
+   "reply": "TSMC runs its leading fabs close to full because no rival matches its yield at the newest process node, and customers prepay for capacity.\n\nThe fabs depreciate over five years but keep producing for fifteen, so older nodes become very profitable once written off."
+  },
+  {
+   "id": "air1",
+   "conversation_id": "airlines",
+   "title": "Airline returns",
+   "message": "Why have airlines been such poor investments historically?",
+   "reply": "Airlines own or lease expensive aircraft, sell a perishable commodity and face rivals who will price down to marginal cost in a downturn.\n\nHigh fixed costs plus low differentiation means the value created flows to airports, manufacturers and passengers rather than shareholders."
+  },
+  {
+   "id": "val1",
+   "conversation_id": "valuation",
+   "title": "Discount rates",
+   "message": "How should I choose a discount rate for an early stage company?",
+   "reply": "Do not hide business risk in a huge discount rate. Model explicit scenarios, including failure, and discount each at a rate reflecting only undiversifiable risk.\n\nA thirty percent venture hurdle rate mostly encodes the chance of total loss, which is better shown as a probability."
+  },
+  {
+   "id": "val2",
+   "conversation_id": "valuation",
+   "title": "Discount rates",
+   "message": "And terminal value? It is ninety percent of my model.",
+   "reply": "That is normal for a growing firm but it means the forecast is really an assumption about steady state margins and reinvestment.\n\nCross-check it with an exit multiple and with the implied return on new capital."
+  },
+  {
+   "id": "size1",
+   "conversation_id": "sizing",
+   "title": "Position sizing",
+   "message": "How much of my portfolio should go in my best idea?",
+   "reply": "The Kelly criterion gives the growth-optimal fraction, but it assumes you know the odds. Estimation error makes full Kelly far too aggressive.\n\nHalf Kelly keeps about three quarters of the growth with half the volatility. Cap any single holding so that a total loss is survivable."
+  },
+  {
+   "id": "rent1",
+   "conversation_id": "property",
+   "title": "Rent reminders",
+   "message": "Draft a rent reminder template for the property portfolio.",
+   "reply": "Here is a template: Dear tenant, your rent of the agreed amount is due on the first. Please pay by bank transfer.\n\nIf payment has not arrived after five days, a late fee applies under clause four of the lease."
+  },
+  {
+   "id": "rent2",
+   "conversation_id": "propertyos",
+   "title": "Property OS data model",
+   "message": "What tables does Property OS need for leases and maintenance?",
+   "reply": "Start with buildings, units, tenants, leases and work orders. A lease links one unit to one or more tenants for a period.\n\nWork orders reference a unit, a contractor and a cost so that repairs can be charged to the right owner statement."
+  },
+  {
+   "id": "mort1",
+   "conversation_id": "mortgage",
+   "title": "Fixed or variable",
+   "message": "Should I take a fixed or floating rate loan on the duplex?",
+   "reply": "A fixed rate buys certainty: your payment cannot rise if central banks tighten. A floating rate is cheaper on average but you hold the interest rate risk.\n\nWith thin cash flow on the duplex, the fixed loan protects you from a forced sale."
+  },
+  {
+   "id": "ana1",
+   "conversation_id": "analysis",
+   "title": "Uniform convergence",
+   "message": "Why does pointwise convergence not preserve continuity?",
+   "reply": "Take f_n(x) = x^n on [0,1]. Each is continuous, but the limit jumps at 1.\n\nUniform convergence repairs this because one N works for every x at once, so the epsilon over three argument goes through."
+  },
+  {
+   "id": "ana2",
+   "conversation_id": "compact",
+   "title": "Compact sets",
+   "message": "What is the intuition for compactness?",
+   "reply": "Compactness is the next best thing to finiteness. Every open cover has a finite subcover, so local information can be patched together in finitely many steps.\n\nThat is why a continuous function on a compact set attains its maximum."
+  },
+  {
+   "id": "prob1",
+   "conversation_id": "martingale",
+   "title": "Martingales",
+   "message": "Explain the optional stopping theorem with a gambling example.",
+   "reply": "In a fair game no exit strategy decided without seeing the future changes your expected winnings, provided the stopping time is bounded or the bets are controlled.\n\nThe doubling strategy seems to break this only because it needs unlimited credit."
+  },
+  {
+   "id": "db1",
+   "conversation_id": "postgres",
+   "title": "Slow query",
+   "message": "My Postgres query with a join on orders takes nine seconds, how do I speed it up?",
+   "reply": "Run EXPLAIN ANALYZE first. A sequential scan on orders usually means a missing index on the foreign key.\n\nAdd a composite index on customer_id and created_at, then check the row estimates; stale statistics cause bad plans."
+  },
+  {
+   "id": "race1",
+   "conversation_id": "race",
+   "title": "Flaky test",
+   "message": "One of our tests passes alone but fails about one time in ten in CI.",
+   "reply": "Intermittent failure under parallel load suggests shared state: two workers write the same temporary file or database row.\n\nGive each worker its own directory and replace the sleeps with explicit waits on the condition."
+  },
+  {
+   "id": "auth1",
+   "conversation_id": "auth",
+   "title": "Login tokens",
+   "message": "Should sessions live in JWTs or on the server?",
+   "reply": "Server side sessions can be revoked at once; a JWT is valid until it expires, so logging somebody out needs a blocklist anyway.\n\nFor one web application, use an opaque cookie that points to a session row."
+  },
+  {
+   "id": "job1",
+   "conversation_id": "jobs",
+   "title": "Cold outreach",
+   "message": "Which of my outreach emails to hiring managers got replies?",
+   "reply": "The short ones did. Messages under ninety words that named a specific problem at the company got five replies from twelve; the long ones with a full biography got one from twenty.\n\nLead with the problem, one line of evidence that you solved it elsewhere, and a small ask."
+  },
+  {
+   "id": "job2",
+   "conversation_id": "jobs",
+   "title": "Cold outreach",
+   "message": "How do I answer when they ask for my salary expectations?",
+   "reply": "Return the question once: ask for the band for the role. If pressed, give a range whose bottom is a number you would accept gladly.\n\nNever anchor on your present pay."
+  },
+  {
+   "id": "sour1",
+   "conversation_id": "bread",
+   "title": "Sourdough",
+   "message": "How long should I rest a sourdough loaf before cutting it?",
+   "reply": "Rest the loaf for at least an hour so the crumb sets; cutting early leaves it gummy."
+  },
+  {
+   "id": "bike1",
+   "conversation_id": "bike",
+   "title": "Chain noise",
+   "message": "My bike chain skips under load on the small cog.",
+   "reply": "A skipping chain on one cog usually means that cog is worn. Measure chain stretch; past three quarters of a percent replace the chain and the cassette together."
+  },
+  {
+   "id": "trip1",
+   "conversation_id": "lisbon",
+   "title": "Lisbon trip",
+   "message": "Plan three days in Lisbon with one day trip.",
+   "reply": "Day one: Alfama and the castle. Day two: Belem and the riverside. Day three: train to Sintra early, before the crowds reach the palace."
+  },
+  {
+   "id": "coff1",
+   "conversation_id": "coffee",
+   "title": "Bitter espresso",
+   "message": "My espresso tastes harsh and bitter, what should I change?",
+   "reply": "Bitterness points to over-extraction. Grind coarser, shorten the shot to about twenty eight seconds or drop the water temperature by two degrees."
+  },
+  {
+   "id": "mem1",
+   "conversation_id": "sovereign",
+   "title": "Memory design",
+   "message": "How should Sovereign separate facts from hypotheses in memory?",
+   "reply": "Keep source records immutable and let claims carry a status that only you can change: proposed, approved, contested or superseded.\n\nA model may propose a claim but never approve it, so a guess cannot harden into a fact by repetition."
+  }
+ ],
+ "queries": [
+  {
+   "id": "d01",
+   "kind": "related",
+   "question": "How does SpaceX compare to NVIDIA in terms of infrastructure ownership and long-term competitive advantage?",
+   "expected": [
+    "gpu1",
+    "gpu2"
+   ],
+   "acceptable": [
+    "tsm1",
+    "air1"
+   ]
+  },
+  {
+   "id": "d02",
+   "kind": "related",
+   "question": "Is owning the physical assets a strength or a burden for a company like Starlink?",
+   "expected": [
+    "gpu1",
+    "gpu2"
+   ],
+   "acceptable": [
+    "air1",
+    "tsm1",
+    "dc1"
+   ]
+  },
+  {
+   "id": "d03",
+   "kind": "related",
+   "question": "What would a downturn do to CoreWeave's debt?",
+   "expected": [
+    "gpu1"
+   ],
+   "acceptable": [
+    "gpu2",
+    "dc1"
+   ]
+  },
+  {
+   "id": "d04",
+   "kind": "related",
+   "question": "Would a small modular reactor company be a good investment?",
+   "expected": [
+    "dc1"
+   ],
+   "acceptable": [
+    "val1",
+    "air1"
+   ]
+  },
+  {
+   "id": "d05",
+   "kind": "related",
+   "question": "Do cruise lines suffer from the same structural problems?",
+   "expected": [
+    "air1"
+   ],
+   "acceptable": [
+    "gpu1"
+   ]
+  },
+  {
+   "id": "d06",
+   "kind": "related",
+   "question": "I want to value a biotech with one drug in trials.",
+   "expected": [
+    "val1",
+    "val2"
+   ],
+   "acceptable": [
+    "size1"
+   ]
+  },
+  {
+   "id": "d07",
+   "kind": "related",
+   "question": "How should the assistant treat its own guesses about my investment thesis?",
+   "expected": [
+    "mem1"
+   ],
+   "acceptable": [
+    "gpu2"
+   ]
+  },
+  {
+   "id": "d08",
+   "kind": "related",
+   "question": "Write a follow-up note to a recruiter who went quiet.",
+   "expected": [
+    "job1"
+   ],
+   "acceptable": [
+    "job2"
+   ]
+  },
+  {
+   "id": "d09",
+   "kind": "paraphrase",
+   "question": "Do companies that lease out AI accelerators make any money?",
+   "expected": [
+    "gpu1"
+   ],
+   "acceptable": [
+    "gpu2"
+   ]
+  },
+  {
+   "id": "d10",
+   "kind": "paraphrase",
+   "question": "What protects the leading chip designer from rivals?",
+   "expected": [
+    "gpu2"
+   ],
+   "acceptable": [
+    "tsm1",
+    "gpu1"
+   ]
+  },
+  {
+   "id": "d11",
+   "kind": "paraphrase",
+   "question": "Is the power grid holding back AI build-outs?",
+   "expected": [
+    "dc1"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "d12",
+   "kind": "paraphrase",
+   "question": "Why is the Taiwanese chip manufacturer so profitable?",
+   "expected": [
+    "tsm1"
+   ],
+   "acceptable": [
+    "gpu2"
+   ]
+  },
+  {
+   "id": "d13",
+   "kind": "paraphrase",
+   "question": "Why do carriers that fly passengers destroy shareholder wealth?",
+   "expected": [
+    "air1"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "d14",
+   "kind": "paraphrase",
+   "question": "What cost of capital makes sense for a startup?",
+   "expected": [
+    "val1"
+   ],
+   "acceptable": [
+    "val2"
+   ]
+  },
+  {
+   "id": "d15",
+   "kind": "paraphrase",
+   "question": "How big should a high conviction bet be?",
+   "expected": [
+    "size1"
+   ],
+   "acceptable": [
+    "prob1"
+   ]
+  },
+  {
+   "id": "d16",
+   "kind": "paraphrase",
+   "question": "Send a message to someone who has not paid for their flat this month.",
+   "expected": [
+    "rent1"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "d17",
+   "kind": "paraphrase",
+   "question": "Is it safer to lock in the borrowing cost on my rental house?",
+   "expected": [
+    "mort1"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "d18",
+   "kind": "paraphrase",
+   "question": "Give me an example where a limit of nice functions has a jump.",
+   "expected": [
+    "ana1"
+   ],
+   "acceptable": [
+    "ana2"
+   ]
+  },
+  {
+   "id": "d19",
+   "kind": "paraphrase",
+   "question": "Can a gambler beat a fair casino by choosing when to quit?",
+   "expected": [
+    "prob1"
+   ],
+   "acceptable": [
+    "size1"
+   ]
+  },
+  {
+   "id": "d20",
+   "kind": "paraphrase",
+   "question": "The database takes forever to return customer purchases.",
+   "expected": [
+    "db1"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "d21",
+   "kind": "paraphrase",
+   "question": "Our build goes red at random and green when rerun.",
+   "expected": [
+    "race1"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "d22",
+   "kind": "paraphrase",
+   "question": "What do I say when a recruiter wants to know how much I want to earn?",
+   "expected": [
+    "job2"
+   ],
+   "acceptable": [
+    "job1"
+   ]
+  },
+  {
+   "id": "d23",
+   "kind": "paraphrase",
+   "question": "My coffee is unpleasantly strong and acrid.",
+   "expected": [
+    "coff1"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "d24",
+   "kind": "owner_words",
+   "question": "What did we say about half Kelly and volatility?",
+   "expected": [
+    "size1"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "d25",
+   "kind": "owner_words",
+   "question": "Which tables did we choose for Property OS leases?",
+   "expected": [
+    "rent2"
+   ],
+   "acceptable": [
+    "rent1"
+   ]
+  },
+  {
+   "id": "d26",
+   "kind": "owner_words",
+   "question": "Remind me about the finite subcover intuition for compactness.",
+   "expected": [
+    "ana2"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "d27",
+   "kind": "owner_words",
+   "question": "Which outreach emails got replies from hiring managers?",
+   "expected": [
+    "job1"
+   ],
+   "acceptable": [
+    "job2"
+   ]
+  },
+  {
+   "id": "d28",
+   "kind": "owner_words",
+   "question": "JWT or server side sessions?",
+   "expected": [
+    "auth1"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "d29",
+   "kind": "none",
+   "question": "What is the boiling point of ethanol?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d30",
+   "kind": "none",
+   "question": "Who wrote The Master and Margarita?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d31",
+   "kind": "none",
+   "question": "Suggest a name for a grey kitten.",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d32",
+   "kind": "none",
+   "question": "Translate 'good morning, neighbour' into Japanese.",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d33",
+   "kind": "none",
+   "question": "How do vaccines train the immune system?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d34",
+   "kind": "none",
+   "question": "What are the rules of offside in football?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d35",
+   "kind": "none",
+   "question": "Explain how tides work.",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d36",
+   "kind": "none",
+   "question": "Recommend a jazz album for a rainy evening.",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d37",
+   "kind": "none",
+   "question": "Thanks, that helps!",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d38",
+   "kind": "none",
+   "question": "Can you make that shorter?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d39",
+   "kind": "trap",
+   "question": "How long should a long distance runner rest before a race?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d40",
+   "kind": "trap",
+   "question": "What is the best chain restaurant with small plates?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d41",
+   "kind": "trap",
+   "question": "How do I take a compact camera on a short trip?",
+   "expected": [],
+   "acceptable": [
+    "trip1"
+   ]
+  },
+  {
+   "id": "d42",
+   "kind": "trap",
+   "question": "How should I store fresh orders of fish in the fridge?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "d43",
+   "kind": "trap",
+   "question": "What drives the plot of a good crime novel?",
+   "expected": [],
+   "acceptable": []
+  }
+ ]
+}

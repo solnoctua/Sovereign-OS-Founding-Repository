@@ -22,7 +22,7 @@ def cloud(monkeypatch):
     """A configured, mocked cloud provider that records exactly what it receives."""
     seen = []
     monkeypatch.setattr(providers, "available", lambda: [{"id": "local", "ready": True}, {"id": "kimi", "ready": True}])
-    monkeypatch.setattr(providers, "generate", lambda p, m: seen.append((p, m)) or "Mocked answer")
+    monkeypatch.setattr(providers, "generate", lambda p, m, **kwargs: seen.append((p, m)) or "Mocked answer")
     return seen
 
 
@@ -361,8 +361,43 @@ def test_bundle_contract_shape(client, acceptance):
     plan = compile_(client, provider="kimi")
     assert set(plan) == {"policy_version", "question", "target", "retrieval", "included", "excluded", "budget",
                          "disclosure", "outbound", "context_token"}
-    assert plan["policy_version"] == context.POLICY_VERSION and plan["target"] == {"provider": "kimi", "boundary": "cloud"}
+    assert plan["policy_version"] == context.POLICY_VERSION
+    assert plan["target"] == {"provider": "kimi", "boundary": "cloud", "model": None,
+                              "profile": providers.resolve_profile("kimi")}
     assert set(plan["included"][0]) >= {"id", "type", "role", "reason", "content", "source_ids", "status", "support",
                                         "sensitivity", "relevance", "rank"}
     assert set(plan["excluded"][0]) >= {"id", "type", "reason", "reasons", "relevance"}
     assert len(plan["context_token"]) == 64 and int(plan["context_token"], 16) >= 0
+
+
+def test_long_message_retrieval_reads_its_first_and_last_1000_characters(client):
+    """ADR-0004 A1: a message may be 16,000 code points; only its first and last 1,000 select memory."""
+    record = note(client, "The zanzibar lighthouse keeps its logbook in the tower.")
+    filler = "ordinary " * 240                                   # 2,160 characters, one term
+    middle = compile_(client, filler + "zanzibar lighthouse " + filler)
+    assert record["id"] not in included(middle) + [x["id"] for x in middle["excluded"]]   # never a candidate
+    assert "zanzibar" not in middle["retrieval"]["terms"]
+    late = compile_(client, filler + "zanzibar lighthouse?")      # a question typed after a long paste is searched
+    assert record["id"] in included(late)
+    early = compile_(client, "zanzibar lighthouse? " + filler)
+    assert record["id"] in included(early)
+    assert late["policy_version"] == context.POLICY_VERSION == "sovereign.context.v1"   # ADR-0007
+    # A word cut by either edge is dropped, never shortened into another term.
+    word = "lighthousezanzibar"
+    head_cut = "ordinary " * 110 + word + " ordinary" * 300           # the head edge falls inside `word`
+    tail_cut = "ordinary " * 300 + word + " ordinary" * 110           # the tail edge falls inside `word`
+    for text in (head_cut, tail_cut):
+        terms = context.terms_of(context.retrieval_text(text))
+        assert terms == ("ordinary",), terms
+    short = "zanzibar " * 200 + "lighthouse"                     # at or under 2,000: the whole message is read
+    assert context.retrieval_text(short) == short
+    assert context.retrieval_text("é" * 2000) == "é" * 2000     # the bound counts code points, not bytes
+
+
+def test_message_bound_is_16000_code_points_and_published(client):
+    assert compile_(client, "x" * 16_000)                        # the bound itself is accepted
+    over = client.post("/api/context/compile", json={"question": "x" * 16_001, "provider": "local"})
+    assert over.status_code == 422 and "x" * 50 not in over.text  # refused without echoing the text
+    bounds = client.get("/api/status").json()["conversation"]
+    assert bounds["max_question_chars"] == bounds["max_message_chars"] == 16_000
+    assert bounds["retrieval_question_chars"] == 2_000

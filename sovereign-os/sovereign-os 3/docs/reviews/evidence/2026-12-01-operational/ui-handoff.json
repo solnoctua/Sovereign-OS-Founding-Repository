@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-01",
+  "builder_index_not_independent_review": true,
+  "head": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+  "source": "87521814db6ca2774d13280ec450a40b9bf1a579",
+  "joined_core": "2cf2dc1d7d43ce1f424a6d784a55675a536da3d7",
+  "builder_tests": {
+    "backend": 1054,
+    "browser": 108,
+    "native": 6
+  },
+  "independent_tests": {
+    "final_source_targeted": 174,
+    "authored_probes": 3,
+    "earlier_adversarial": 689,
+    "earlier_native": 6
+  },
+  "status": "CONDITIONAL PASS: isolated synthetic acceptance; later core join must be verified separately",
+  "artifacts": [
+    {
+      "path": "ui/ui-consolidation-findings.json",
+      "sha256": "292a86bad69e6d8d9942dd6267c7756c12cf28ad44f09a2e117b521eab74b76e",
+      "bytes": 10123,
+      "ownership": "original reviewer artifact copied byte-for-byte"
+    },
+    {
+      "path": "ui/ui-consolidation-report.md",
+      "sha256": "25bf73f502a83c3808ac75ba8f83d62902c600e2f702f6ce92a22279f189c2ba",
+      "bytes": 3171,
+      "ownership": "original reviewer artifact copied byte-for-byte"
+    },
+    {
+      "path": "ui/final-head-attestation.json",
+      "sha256": "85f3a71fabb78811902ec41ad16c3d3ba11f9b4800bceb04f8e1d0c0791314b2",
+      "bytes": 2489,
+      "ownership": "original reviewer artifact copied byte-for-byte"
+    }
+  ],
+  "live_api_tests": 0,
+  "primary_replaced": false
+}

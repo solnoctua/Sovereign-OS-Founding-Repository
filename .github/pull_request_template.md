@@ -9,7 +9,7 @@
 - Why this is the smallest implementation that fully satisfies the goal (see `docs/engineering/MINIMIZE.md`):
 
 ## 3. Founding and architectural fit
-- [ ] Checked the Constitution candidate (NOT RATIFIED), the approved ADRs and `docs/SECURITY-GATE.md`.
+- [ ] Checked the Constitution (v1.0), the approved ADRs and `docs/SECURITY-GATE.md`.
 - [ ] Canonical state, memory authority, disclosure, Forget and exit are unchanged **or** the change is specified, versioned and reviewed.
 - [ ] Any new dependency or integration has a demonstrated need and a removal/migration plan (or N/A).
 - Review tier (0/1/2/3):

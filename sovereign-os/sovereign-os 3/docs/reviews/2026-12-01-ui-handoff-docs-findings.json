@@ -1,0 +1,33 @@
+{
+  "reviewer": "Codex gpt-6.1-terra, independent reviewer session; builder model distinction not independently attested",
+  "date": "2026-12-01",
+  "subject": "Reconciliation final documentation and evidence update",
+  "base_commit": "d7d77e7103784fc81c5ca6fd2fee2293917fc6fe",
+  "head_commit": "575eadb501f6a9b8b219e30a678b712a2cb4260f",
+  "scope": "UI handoff and source/evidence provenance, launcher CI receipt, active status and governance consistency; no executable code re-audit or live CI query.",
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P2",
+      "title": "Active registry and handoff summary retain superseded UI status",
+      "summary": "The systems registry still reports that the UI owner reopened work and a new handoff is pending, although current documentation and the reviewer attestation record a completed b8d3ddc handoff. The operational summary likewise labels the older snapshot previous, but says its new handoff and exact-head review are still awaited without pointing to the completed handoff. The build plan also refers to the prior UI commit and its old publication identity prerequisite. Consumers of the canonical registry or evidence summary can incorrectly infer that the handoff or review has not occurred and that the temporary identity exception does not apply.",
+      "evidence": [
+        "docs/architecture/systems-registry.toml:262 records previous handoff 2ed5357 and new handoff pending.",
+        "docs/reviews/evidence/2026-12-01-operational/summary.json ui_candidate.coordination_update states new handoff/tests/exact-head review awaited.",
+        "docs/engineering/BUILD-AND-INTEGRATION-PLAN.md:88 names UI 2ed5357 and says publication requires the established agent identity.",
+        "docs/engineering/GENERATIVE-UI-INTEGRATION.md:3,5,13 records the completed b8d3ddc handoff and conditional source/final-head reviewer evidence. docs/engineering/GITHUB-GOVERNANCE-SETUP.md records the scoped founder publication identity exception."
+      ],
+      "reproduction": "At 575eadb, run rg -n \"new handoff pending|2ed5357|new handoff/tests/exact-head review awaited|Publication requires the established agent identity\" docs/architecture/systems-registry.toml docs/reviews/evidence/2026-12-01-operational/summary.json docs/engineering/BUILD-AND-INTEGRATION-PLAN.md and compare the results with docs/engineering/GENERATIVE-UI-INTEGRATION.md and docs/engineering/GITHUB-GOVERNANCE-SETUP.md. The conflicting status text is present.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [],
+      "independent_disposition": "pending"
+    }
+  ],
+  "review_notes": [
+    "Independently checked all 20 reviewer-recorded source hashes against Git blobs at both 8752181 and b8d3ddc; all matched. Both copied reviewer findings/report equal original b8d3ddc Git blobs, and all three UI handoff evidence hashes and byte counts match their index.",
+    "Launcher CI receipt records successful required jobs at d7d77e7 and 1041 passed, two browser modules skipped. The receipt and CI were not independently queried live. git diff --check d7d77e7 575eadb passed.",
+    "No live provider, database, occupied application server or process environment was accessed. This finding requires correction or explicit deferral and a separate exact-head delta review. Founder acceptance and final merge remain separate; different-model distinction from the builder cannot be independently attested."
+  ]
+}

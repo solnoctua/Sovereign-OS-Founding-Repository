@@ -1,0 +1,73 @@
+{
+ "about": "Benchmark 0003 D0 evaluation corpus (ROADMAP §H slice D0; evaluation only). Entirely synthetic and non-personal: the projects Kestrel (an offline field-notes app), Marigold (a seed-library catalogue site) and Driftwood (a home-built kayak), their codenames, figures and dates are invented for this benchmark and describe no real person, project or organisation. It contains no health, finance or relationship data. Same format and semantics as the bundled corpus: records are captured at 09:00 UTC on the given date, a record with `corrects` supersedes the record it names, a claim's `path` is its full lifecycle replayed through trusted restore, and families expand into one record per item, cycling through each list. 'Archived chat' records stand in for archive episodes: the canonical schema has no conversation type, so an episode is represented as an ordinary dated record. The oracle in d0/queries.json is PENDING INDEPENDENT ORACLE REVIEW.",
+ "records": [
+  {"id": "d0-k01", "at": "2024-09-03", "text": "Started Kestrel: an offline-first field-notes app for recording trail observations without signal."},
+  {"id": "d0-k02", "at": "2024-10-14", "text": "Kestrel's sync spine is the background layer that merges notes once a phone finds a network again."},
+  {"id": "d0-k03", "at": "2025-01-20", "text": "Sync spine rewrite: conflicts now resolve by keeping both versions and flagging them for review."},
+  {"id": "d0-k04", "at": "2025-02-03", "text": "K-tide is our weekly release train for Kestrel; it leaves every Thursday afternoon."},
+  {"id": "d0-k05", "at": "2025-06-12", "text": "Moved K-tide from Thursday to Tuesday so fixes land before the weekend hikers update."},
+  {"id": "d0-k06", "at": "2025-08-19", "text": "Project Ember is the move of Kestrel's local storage from flat JSON files to an embedded SQLite database."},
+  {"id": "d0-k07", "at": "2025-11-04", "text": "Ember finished: every field note now lives in one SQLite file, and the JSON importer stays for one year."},
+  {"id": "d0-k08", "at": "2025-03-18", "text": "Kestrel cold start measured at 2.4 seconds on the old test phone."},
+  {"id": "d0-k09", "at": "2026-06-02", "corrects": "d0-k08", "text": "Correction: the 2.4 second cold-start figure was a debug build; the release build of Kestrel starts in 1.3 seconds on the old test phone."},
+  {"id": "d0-k10", "at": "2025-04-07", "text": "Kestrel's offline map tiles take about 180 MB for the whole national park bundle (measured 2025-04-07)."},
+  {"id": "d0-k11", "at": "2026-09-15", "text": "Kestrel's park map bundle re-measured on 2026-09-15: 140 MB after switching tile compression."},
+  {"id": "d0-k12", "at": "2025-05-05", "text": "Kestrel keeps every field note on the phone forever unless the user deletes it."},
+  {"id": "d0-k13", "at": "2026-07-22", "text": "Kestrel will start removing field notes older than five years from the phone to free space, keeping them in the export."},
+
+  {"id": "d0-m01", "at": "2024-11-02", "text": "Marigold is the seed-library catalogue site for the allotment association; volunteers log donated seed packets."},
+  {"id": "d0-m02", "at": "2025-01-09", "text": "The glasshouse is what we call Marigold's staging server; nothing goes live without a week there."},
+  {"id": "d0-m03", "at": "2025-05-21", "text": "Glasshouse wiped and rebuilt after the disk filled up with old image uploads."},
+  {"id": "d0-m04", "at": "2025-04-30", "text": "As of 2025-04-30 the Marigold catalogue lists 312 seed varieties."},
+  {"id": "d0-m05", "at": "2026-09-28", "text": "As of 2026-09-28 the Marigold catalogue lists 455 seed varieties."},
+  {"id": "d0-m06", "at": "2025-07-14", "text": "Marigold volunteers asked for a printable packet label with sowing month and spacing."},
+
+  {"id": "d0-x01", "at": "2025-02-25", "text": "Idea: the conflict-flagging approach from the sync spine could let Marigold volunteers edit the same seed entry offline at the allotment shed."},
+  {"id": "d0-x02", "at": "2025-09-09", "text": "Tried Kestrel's keep-both-versions merge in Marigold's shed tablet prototype; duplicate seed entries dropped to almost none."},
+  {"id": "d0-x03", "at": "2026-03-30", "text": "Lesson carried over from Kestrel to Marigold: ship the offline editor behind a staging week, as the glasshouse rule already does."},
+  {"id": "d0-y01", "at": "2025-05-02", "text": "Birding walk: a kestrel hovered over the allotment for ten minutes."},
+  {"id": "d0-y02", "at": "2025-10-11", "text": "The allotment shed roof leaks again; replaced two felt panels."},
+  {"id": "d0-y03", "at": "2026-01-17", "text": "Synced the choir's rehearsal calendar with the community hall bookings."},
+  {"id": "d0-y04", "at": "2025-08-01", "text": "Marigold flowers along the path edge self-seeded everywhere this summer."},
+
+  {"id": "d0-f01", "at": "2025-01-15", "text": "Dependency rubric, criterion one: the library must have had a maintainer release within the last six months."},
+  {"id": "d0-f02", "at": "2025-01-15", "text": "Dependency rubric, criterion two: its licence must allow redistribution inside an offline app."},
+  {"id": "d0-f03", "at": "2025-01-16", "text": "Dependency rubric, criterion three: removing it again must take no more than a day of work."},
+  {"id": "d0-f04", "at": "2025-01-16", "text": "Dependency rubric, criterion four: it must work with no network access at runtime."},
+  {"id": "d0-f05", "at": "2025-10-20", "corrects": "d0-f01", "text": "Correction to dependency rubric criterion one: six months was too strict for small, finished libraries; the window is now twelve months."},
+  {"id": "d0-f06", "at": "2026-04-08", "text": "Counterexample to the dependency rubric: the markdown parser passed every criterion yet still took a week to remove, because its syntax leaked into stored notes."},
+  {"id": "d0-f07", "at": "2025-03-12", "text": "Rule of thumb from the Marigold rebuild: write it ourselves rather than add any dependency at all."},
+  {"id": "d0-f08", "at": "2025-04-02", "corrects": "d0-f07", "text": "Correction: the write-it-ourselves rule was only meant for Marigold's tiny site scripts, not for Kestrel; the dependency rubric still governs Kestrel."},
+
+  {"id": "d0-d01", "at": "2024-06-10", "text": "Driftwood is the cedar-strip kayak I'm building in the garage over two winters."},
+  {"id": "d0-a01", "at": "2025-02-11", "text": "Archived chat, 2025-02-11: talked through the hull coating for Driftwood; settled on epoxy with one layer of fibreglass cloth outside, none inside."},
+  {"id": "d0-a02", "at": "2025-03-04", "text": "Archived chat, 2025-03-04: worked out why the strips kept cracking at the bow; the fix was steaming them for twenty minutes before bending."},
+  {"id": "d0-a03", "at": "2025-12-02", "text": "Archived chat, 2025-12-02: weighed hatch options and chose a round rubber hatch behind the seat over a flush wooden one."},
+  {"id": "d0-a04", "at": "2024-12-15", "text": "Archived chat, 2024-12-15: brainstormed Kestrel's name and icon; picked the bird because it hovers in place, like the app waiting for signal."}
+ ],
+ "families": [
+  {"id": "d0-g-standup", "count": 40, "start": "2025-10-06", "every_days": 7,
+   "template": "Kestrel standup: release checklist reviewed; {a}; {b}.",
+   "a": ["sync tests green", "map tiles rebuilt", "crash report triaged", "store listing updated", "beta feedback read"],
+   "b": ["no blockers", "one flaky test", "waiting on icon review", "docs refreshed", "translations pending",
+         "build cache cleared", "release notes drafted", "tablet layout checked"]},
+  {"id": "d0-g-workshop", "count": 30, "start": "2025-09-07", "every_days": 7,
+   "template": "Workshop log: {a} on the kayak; {b}.",
+   "a": ["sanded the deck", "glued two strips", "faired the bow", "trimmed the coaming", "cleaned the clamps"],
+   "b": ["epoxy left to cure", "garage swept", "shavings bagged", "sandpaper restocked", "heater switched off", "tools hung up"]},
+  {"id": "d0-g-birding", "count": 20, "start": "2025-04-06", "every_days": 14,
+   "template": "Birding walk: {a} spotted near the {b}.",
+   "a": ["a kestrel", "two herons", "a wren", "a flock of finches"],
+   "b": ["allotment", "reservoir", "church tower", "railway cutting", "old quarry"]}
+ ],
+ "claims": [
+  {"id": "d0-c-coldstart", "at": "2025-03-19", "path": ["proposed", "approved"], "sources": ["d0-k08"], "text": "Kestrel starts in under three seconds on the old test phone."},
+  {"id": "d0-c-keep", "at": "2025-05-06", "path": ["proposed", "approved"], "sources": ["d0-k12"], "text": "Kestrel never removes field notes on its own."},
+  {"id": "d0-c-ember", "at": "2025-11-05", "path": ["proposed", "approved"], "sources": ["d0-k06", "d0-k07"], "text": "Kestrel stores its notes in a single SQLite file."},
+  {"id": "d0-c-glass", "at": "2025-01-10", "path": ["proposed", "approved"], "sources": ["d0-m02"], "text": "Every Marigold change spends a week on staging before going live."},
+  {"id": "d0-c-hull", "at": "2025-02-12", "path": ["proposed", "approved"], "sources": ["d0-a01"], "text": "Driftwood's hull is fibreglassed on the outside only."},
+  {"id": "d0-c-rubric-01", "at": "2025-01-20", "path": ["proposed", "approved", "superseded"], "sources": ["d0-f01", "d0-f02", "d0-f03", "d0-f04"], "text": "Adopt a third-party library only if it passes all four criteria of the dependency rubric, including a release in the last six months."},
+  {"id": "d0-c-rubric-02", "at": "2025-10-21", "path": ["proposed", "approved"], "supersedes": "d0-c-rubric-01", "sources": ["d0-f05", "d0-f02", "d0-f03", "d0-f04"], "text": "Adopt a third-party library only if it passes the four rubric criteria, with a maintainer release in the last twelve months."},
+  {"id": "d0-c-nodeps", "at": "2025-03-13", "path": ["proposed", "contested"], "sources": ["d0-f07"], "text": "Never add third-party libraries to any project."}
+ ]
+}

@@ -1,0 +1,11 @@
+Independent policy/specification review: PASS; no confirmed new blocker in the exact amended D15 text or N2 rules 3 and 7. This is not implementation approval or ratification.
+
+Recommend ratifying ADR-0007 revision 2, amended 2026-11-07, including the 1,000-predecessor cap; the record-only active-with-correction exception and its forward propagation; import pointer/skip rules; commitment integrity as a sensitivity and fingerprint input; and omitted correction classification inheritance. The founder should explicitly accept the documented forward-only/restatement limitations and permanent over-restriction until D16. Authority, relevance, local eligibility, schema and Forget must stay unchanged.
+
+Recommend confirming N2 rule 3: first private thread classification applies only from that act forward; earlier messages stay unclassified. Stricter thread marking reaches the whole history. An old unclassified excerpt needs a separate explicit first-classification act for its use-once pin. This does not allow lowering an already sensitive label or automatically backfilling a thread.
+
+Recommend confirming N2 rule 7: select the newest contiguous eligible complete cloud-exchange suffix, stopping at the first ineligible exchange or budget failure. Never skip a cloud exchange, insert a placeholder or synthesize a bridge. Local turns remain outside cloud history, as scenario S3 explicitly requires. Preview all omissions and their reasons. Older eligible material requires a separately approved dated episode pin or a new conversation.
+
+Thirty independent in-memory paper-model cases passed, including depth boundaries, anomalous forward propagation, malformed/cyclic lineage, integrity, import conflicts and N2 S2-S4/budget boundaries. No application runtime, database, provider or network was invoked.
+
+Before A2 implementation, specify prospective request dependencies versus confirmed transmissions so an initial unsent message is not asked for a completed-send receipt. Stored dependent replies with missing dependency metadata must fail closed. Exact receipt format, concurrency, interruption, migration, backup/restore and security thresholds remain separate implementation gates; no whole A2 schema is decided here.

@@ -1,0 +1,20 @@
+{
+  "source_commit": "3d9a27dc3139bae6aa896653a19818ab7529cbc3",
+  "branch": "codex/operational-milestone-20261201",
+  "command": "PYTHONPATH=src:. SOVEREIGN_TEST_PORT=18765 python -m pytest -q --junitxml=<outside-repository-output>",
+  "passed": 1251,
+  "failed": 0,
+  "skipped": 0,
+  "browser_executed": 108,
+  "browser_guard": "PASS; all four required modules executed",
+  "duration_seconds": 186.71,
+  "warning": "Existing Starlette/httpx TestClient deprecation",
+  "platform": "macOS, Python3.12.14",
+  "junit_sha256": "d7ac7a38f0fed64d790fea9a6e4ad4df781cd39882036ceba8690c2a13ccfd68",
+  "full_log_private_sha256": "638885949e46101a9d8abaa451f6b376c96d02ed811c258e87a552648d099244",
+  "new_linux_CI": "not yet executed",
+  "live_provider_requests": 0,
+  "package_ingestion": false,
+  "primary_replacement": false,
+  "security_gate": "NOT PASSED"
+}

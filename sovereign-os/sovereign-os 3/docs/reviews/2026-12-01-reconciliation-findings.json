@@ -1,0 +1,18 @@
+{
+  "reviewer": "Codex gpt-6.1-terra, independent reviewer session; different model requested, distinction from builder not independently attested",
+  "date": "2026-12-01",
+  "subject": "Tier 2 reconciliation delta independent audit",
+  "base_commit": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+  "head_commit": "58aa2c3a9664de827820b199d2089358b0f1267c",
+  "scope": "Reconciliation documentation, registry, historical archive and evidence index; vendor texmath normalization. Prior operational implementation is baseline, not re-audited. UI branch is separate.",
+  "verdict": "CONDITIONAL PASS",
+  "findings": [],
+  "review_notes": [
+    "No confirmed findings in the reviewed delta. This disposition is limited to the stated candidate and scope; it does not ratify proposals, approve a merge, authenticate past reviewer identity, or transfer prior review to changed code.",
+    "Independent checks: 20 historical archive blobs equal 11affa3 source bytes and their declared SHA-256 values; texmath.js and texmath.LICENSE equal the declared CRLF/LF and trailing-whitespace transformation of d59c1c8 and both old/new manifest hashes match. git diff --ignore-all-space is empty for those vendor files; git diff --check passes.",
+    "Focused tests: PYTHONPATH=src python -m pytest -q tests/test_policy_invariants.py tests/test_systems_registry.py tests/test_render_vendor.py: 20 passed. Python was the isolated work/venv interpreter. No browser server, provider, live database or process environment was accessed.",
+    "Builder-reported 1040 backend and 702 combined adversarial/registry/vendor passes, and prior d59c1c8 1118 full tests, were not independently rerun here. Existing operational and UI reviews remain limited to their own heads and scopes.",
+    "A different model (gpt-6.1-terra) was requested for this independent session; the builder’s exact hosted model identity is unavailable, so separation is not independently attested. Founder approval and effective publication identity/governance remain separate prerequisites; this review does not establish or change live GitHub settings.",
+    "Credential-pattern scan of the added archive, inventory and operational evidence for common private-key and token patterns and absolute user paths returned no matches; this is not proof the complete history is free of sensitive data."
+  ]
+}

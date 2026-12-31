@@ -3,6 +3,7 @@
 - Status: Proposed (Benchmark 0001; Tier 2 — hardened after independent audits of `c847f9d` and `708e9de`; requires delta audit and founder approval)
 - Narrowed by: [ADR-0004](0004-governed-retrieval-context-compiler.md) (governed retrieval) — the rule "Claims are never sent to a model" below
 - Amended by: [ADR-0006](0006-rowid-free-canonical-tables.md) (ratified by the founder 2026-10-31): authority also requires evidence-set integrity `committed`; storage refuses embedded NUL in the columns ADR-0006 decision 6 lists; the backup format is version 3 (see *Migration* below)
+- Amended by: [ADR-0020](0020-backups-with-conversations.md) (PROPOSED): backup format 4 adds saved conversations, and `MAX_BACKUP_BYTES` is 384 MiB
 - Date: 2026-10-19
 - Decision owner: Human project owner
 
@@ -72,6 +73,7 @@ Two adversarial audits shaped this revision:
   - A record or claim cannot be inserted after its successor exists, which also makes cycles impossible.
   - A claim replacement requires its predecessor to be already `superseded`, or absent (for example, forgotten).
   - A record correction may name an `active` predecessor (it is superseded by the insert) or an already-superseded one with no successor.
+  - *Amended by [ADR-0007](0007-lineage-sensitivity.md) §5 (PROPOSED, implemented on a branch):* `POST /api/memories/{id}/correct` takes an optional `sensitivity`. Omitted, the correction is stored with its predecessor's effective sensitivity; `private` for a restricted predecessor is refused with 422 and nothing is written. No trigger enforces this: a correction written another way stays restricted when it is read.
 - **Payload chains are validated:** no self-supersession, duplicate IDs, forks or cycles, and an item with a successor in the payload must be `superseded`. Valid chains are applied predecessors-first, whatever their order in the file.
 
 ### Concurrency
@@ -103,7 +105,7 @@ Two adversarial audits shaped this revision:
 | Records | added as new evidence only | merged predecessors-first |
 | Never introduced (both) | a record that already exists (never replaced); one forgotten here; one cited by a claim already in the vault (would raise that claim's support); one whose correction is already here | same |
 | Correcting local evidence | refused (an untrusted file cannot change local state) | allowed if unambiguous; it only lowers support |
-| Claims | live claims (`proposed`/`approved`/`contested` in the file) become new `proposed` claims, `origin = imported`, with a deterministic namespaced ID (UUIDv5 of the file's ID), so a file can never occupy a genuine claim's ID; history and approvals are noted, not trusted; attached only to evidence present here; `rejected`/`superseded` skipped | history validated and replayed through the lifecycle triggers; prior authority preserved |
+| Claims | live claims (`proposed`/`approved`/`contested` in the file) become new `proposed` claims, `origin = imported`, with a deterministic namespaced ID (UUIDv5 of the file's ID), so a file can never occupy a genuine claim's ID; history and approvals are noted, not trusted; attached only to evidence present here; `rejected`/`superseded` skipped. *ADR-0007 §6 (PROPOSED):* a predecessor named in the file is kept as its namespaced ID, so the claim stays restricted to this device; a claim whose predecessor here is not `superseded`, or already has a successor, is skipped | history validated and replayed through the lifecycle triggers; prior authority preserved |
 | File tombstones | only filter the file's own content; **cannot delete local data** | **dominate**: matching local records are forgotten with dependent claims; matching local claims are forgotten |
 | Claims on forgotten evidence | skipped | skipped and tombstoned |
 | Existing local claims | never changed; support never raised | never changed; support never raised |
@@ -130,7 +132,7 @@ Two adversarial audits shaped this revision:
 - **No forging through import.** Ordinary import ignores the `legacy` flag. A file whose rows fail the current rules is refused whole ("only a trusted restore of your own backup accepts it"); conforming rows enter as `legacy = 0`.
 
 ### Claim listing
-- **Complete and paged.** `GET /api/claims?limit=&cursor=&status=` returns claims newest first, ordered by `(created_at DESC, id DESC)` (a total, deterministic order), plus an opaque keyset `next_cursor`; `limit` is 1–200 (default 100). Following `next_cursor` until it is null reaches every claim.
+- **Complete and paged.** `GET /api/claims?limit=&cursor=&status=` returns claims newest first, ordered by `(created_at DESC, id DESC)` (a total, deterministic order), plus an opaque keyset `next_cursor`; `limit` is 1–200 (default 100). Following `next_cursor` until it is null reaches every claim. Since Issue #14 each listed claim carries its latest 50 decisions with `history_complete`; the vault and every backup keep the whole history.
 - **Concurrency semantics.** Paging never repeats a claim and never skips one that exists throughout. Claims added meanwhile take their own place in the order (normally before page one) and appear on refresh; deleted ones simply disappear.
 - **UI.** "Load older claims" fetches the next page, and refreshes keep already-loaded pages, so decisions remain possible on claims older than the first page.
 - **Every listed item is actionable.** Record and claim routes accept any stored ID, including "/" (ADR-0002 record IDs and trusted-restore claim IDs are arbitrary text), and the UI URL-encodes IDs.

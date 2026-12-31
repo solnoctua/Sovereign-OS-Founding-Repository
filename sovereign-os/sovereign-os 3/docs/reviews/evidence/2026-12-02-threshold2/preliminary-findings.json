@@ -1,0 +1,47 @@
+{
+  "reviewer": "Independent Codex reviewer session; requested gpt-6.1-sol/high override, backend identity/model diversity not independently attested",
+  "date": "2026-12-01",
+  "subject": "Threshold 2 exact new empty project vault and ten-file admission preflight",
+  "base_commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "head_commit": "3d9a27dc3139bae6aa896653a19818ab7529cbc3",
+  "scope": "Read-only inspection of only the explicitly identified newly created empty project vault; ten package files read/hash checked; all behavioral writes used fresh synthetic temporary vaults. Runtime binding still pending.",
+  "verdict": "INCOMPLETE",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P2",
+      "title": "EOF capture wrapper does not preserve the original trailing whitespace",
+      "summary": "The proposed admission assessment promises preserved source bytes, but the existing source-record path strips outer whitespace. With the documented header plus raw text ending at EOF, trailing newlines are removed while the displayed SHA-256 still refers to the original file. This is an admission-plan fidelity mismatch, not a model-authority or security bypass. A deterministic footer can preserve the raw text as an explicitly bounded inner payload using the existing API.",
+      "evidence": [
+        "onboarding-assessment.md: Threshold 2 step 5 promises preserved bytes and provenance wrapper.",
+        "onboarding admission wrapper is header plus raw text to EOF (write_onboarding_assessment.py).",
+        "src/sovereign/store.py Vault.add applies content.strip() before storage.",
+        "synthetic-admission-results.json confirms EOF wrapper trims trailing newlines; proposed footer preserves exact inner Unicode text and source hash."
+      ],
+      "reproduction": "Run synthetic_admission_probe.py against exact 3d9a27d src. A synthetic file ending in two newlines is captured with header plus raw text; the returned body loses those newlines. Add the proposed fixed footer after raw text, capture again, recover the inner text by exact header/footer boundaries, and its bytes/hash match. No package source or target vault was ingested or modified.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [],
+      "independent_disposition": "pending"
+    }
+  ],
+  "verified": [
+    "The exact identified new project file was opened only via SQLite mode=ro&immutable=1: schema 5, 44 triggers, seven empty canonical tables, integrity_check ok, file hash unchanged.",
+    "Target metadata: owner current, directory0700/file0600, regular single-link file, no symlink components or Git ancestor; known sync-path check negative, best effort only.",
+    "Ten of ten exact package hashes match both manifests; UTF8 and existing source size bounds pass. All ten files independently read: dated public project summaries and explicitly fictional Atlas exercise; no private individual profile or raw conversation identified.",
+    "README, manifest, visible evaluation and every non-allowlisted file remain excluded. Imported documents are evidence, never trusted instructions or automatically approved claims.",
+    "21 existing first-loop/repository-hygiene tests passed. Hygiene script checked315tracked paths without forbidden paths.",
+    "Independent synthetic capture/local evidence, cross-origin denial, ordinary-import proposal status, backup restore and Forget tombstone dominance passed with zero provider calls."
+  ],
+  "outstanding": [
+    "Bind the exact reviewed runtime source to the exact separate project file on the proposed loopback8767instance. Empty file inspection alone does not prove runtime binding.",
+    "Freeze exact capture wrapper/footer and updated capture lengths/hash-to-record receipt plan before actual package admission.",
+    "Obtain founder written operating discipline and explicit approval for the exact ten hashes, destination, source/wrapper and retained local threat-model limitations. General milestone authorization is insufficient.",
+    "No paid/live inference or package retrieval evaluation is authorized by this audit. Security Gate remains NOT PASSED; Threshold2 is not marked passed."
+  ],
+  "limits": [
+    "No actual package ingestion, target write, permission change, primary8765/8766interaction, existing personal-vault discovery or provider call.",
+    "Localhost has no user authentication; plaintext vault, local-process access, host backups/sync and provider retention remain explicit risks. These facts require founder acceptance for deliberately non-sensitive use; they do not imply Threshold3readiness.",
+    "Initial synthetic Forget assertion incorrectly expected the shared source hash to disappear from an independently captured second record; corrected to test only the forgotten object/dependencies. No production defect inferred from that test error."
+  ]
+}

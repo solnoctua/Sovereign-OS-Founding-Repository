@@ -176,7 +176,9 @@ def test_f3_claim_on_evidence_in_an_unknown_state_is_sensitive_unsupported_and_u
     db.close()
     claim = next(c for c in vault.list_claims() if c["id"] == "c-odd")
     assert claim["support"] == "orphaned" and claim["authoritative"] is False
-    assert context.inherited_sensitivity(claim["sources"]) == "sensitive"
+    plan = context.compile_context(vault, "Claim on an odd note", "openai", [])
+    odd = next(e.candidate for e in plan.excluded if e.candidate.id == "c-odd")
+    assert (odd.sensitivity, odd.sensitivity_basis) == ("sensitive", "evidence")
     with pytest.raises(rules.TransitionError):
         vault.transition_claim("c-odd", "approved", expected_status="proposed")
 

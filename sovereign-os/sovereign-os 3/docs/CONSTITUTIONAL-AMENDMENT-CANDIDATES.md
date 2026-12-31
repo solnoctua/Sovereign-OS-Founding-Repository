@@ -1,8 +1,8 @@
-# Constitutional amendment candidates — NOT RATIFIED
+# Constitutional amendment candidates — decided 31 December 2026
 
-**Status:** candidate wording for the founder's ratification act only. The Constitution (`../CONSTITUTION.md`, v0.3 candidate) is **NOT RATIFIED**, and nothing here amends or ratifies it (Art. X.2, X.5). Each candidate states its overlap with existing articles and a recommendation. Prepared 2026-10-22 from the independent reviews and the founder's directive.
+**Status:** closed. The founder ratified Constitution v1.0 on 31 December 2026 ([founding act](FOUNDER-DECISIONS.md)). Candidates A, B, C, D and G are in it, as Arts. V.5, VIII.4, V.7, V.8 and I.7. E and F were not adopted. The table and section G below are the proposals as they were written before that act, kept as history; `CONSTITUTION.md` is the only binding text.
 
-| Candidate | Overlap with existing text | Recommendation | Exact candidate wording (NOT RATIFIED) |
+| Candidate | Overlap with existing text | Recommendation | Candidate wording |
 | --- | --- | --- | --- |
 | **A. Authority does not emerge from capability** | Art. V.5 covers intelligence; Art. VIII.4 covers self-improving components. New element: connectivity, persistence, integration depth and indispensability as routes to de facto authority | **Revise Art. V.5** rather than add an article | *"Increased model intelligence, connectivity, persistence, integration depth or practical indispensability does not justify automatically increased privilege. Authority over the person's canonical state, identity, permissions, disclosure policy or governance arises only through an explicit, reviewable and revocable grant or governance process."* |
 | **B. Sovereign-native intelligence remains governed** | Art. VIII.4 and V.5 bind self-improving components; founder decision D5. New element: origin, personalization and apparent alignment confer nothing | **Add one sentence to Art. VIII.4** | *"This applies equally to any intelligence developed, trained, adapted or continuously improved within Sovereign: native origin, constitutional training, personalization or demonstrated alignment confers no permission to alter governance, enlarge capability grants or redefine canonical personal state."* |
@@ -11,4 +11,12 @@
 | **E. Replaceability** | Already substantially covered: Art. III.4, VI.9, VIII.2 | **Do not add.** Enforce through the exit test in the integration checklist and the registry's `exit_test` field | — |
 | **F. Constitutional history** | Art. X.2 requires versioned amendments with recorded rationale | **Do not add infrastructure.** Use Git: signed tags per Constitution version (for example `constitution/v0.3`), signed commits on `main`, and a governance log listing version, date, approver, commit and rationale. No blockchain or custom chain | — |
 
-**Reading guidance for agents:** these are proposals. Until the founder records a ratification act with version, date, approved text and rationale, no document may describe the Constitution or these candidates as ratified.
+## G. Strategic Slack / Capacity Sovereignty — proposed 2026-12-01
+
+The founder asked that deliberate spare capacity be considered as a principle. This overlaps the existing human agency, capability, attention and lived-experience commitments in Articles I, II, VII and IX. Its additional emphasis is preserving discretionary time, attention, energy and resources for recovery, learning, unexpected opportunities and uncertainty rather than filling all available capacity.
+
+**Candidate wording, adopted as Art. I.7:** “Sovereign should help the person preserve meaningful discretionary capacity. It should make workload and commitments inspectable, support recovery and room for unexpected opportunities, and leave capacity choices under the person's control.”
+
+The suggested 80% utilization analogy is illustrative, not a universal queueing theorem, enforced quota or approved scheduling algorithm. Decide whether existing articles suffice or a specific amendment is needed at ratification. No change to CONSTITUTION.md, proactive workload control or Builder concurrency policy follows from recording this proposal.
+
+**Reading guidance for agents:** a later change to the Constitution is a new versioned amendment that only the founder can ratify (Art. X.2).

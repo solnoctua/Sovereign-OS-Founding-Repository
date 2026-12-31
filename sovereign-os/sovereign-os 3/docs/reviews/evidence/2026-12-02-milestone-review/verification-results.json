@@ -1,0 +1,43 @@
+{
+  "environment": {
+    "python": "3.12.14",
+    "sqlite": "3.53.1",
+    "native_node": "24.19.0",
+    "workflow_node": "22; not executed locally"
+  },
+  "issue15": {
+    "commit": "74e380f77808a1cba368385fa34c20231a498876",
+    "pytest_passed": 848,
+    "scope": "all adversarial tests plus schema migration, context compiler and conversation",
+    "warning": "One existing Starlette TestClient/httpx deprecation warning; raw warning paths excluded",
+    "independent_probe": "independent-security-results.json"
+  },
+  "launcher_ci": {
+    "commit": "e9926d97e070ec5b158db7a663cfa64e27e070f3",
+    "pytest_passed": 36,
+    "chromium_passed": 108,
+    "browser_modules": 4,
+    "browser_guard": "108 executed tests across four modules verified",
+    "native_passed": 6,
+    "native_skipped": 0,
+    "original_finding": "F-1 P2; reproduced with real disposable child"
+  },
+  "launcher_remediation": {
+    "commit": "909c895610b04b369b84df1938b2c3c28a918f80",
+    "pytest_passed": 33,
+    "independent_probe": "six invalid character controls rejected before stop/start; printable ASCII preserved exactly",
+    "F-1_disposition": "accepted fixed"
+  },
+  "identity": {
+    "commit": "5a453771fbe044a811e1faaa5685f4dde233ee96",
+    "focused_pytest_passed": 252,
+    "adapter_registry_pytest_passed": 66,
+    "independent_adapter_cases": 20,
+    "http_transport": "httpx.MockTransport; no live network",
+    "benchmark_0003_check": "passed default suite; source baseline unchanged"
+  },
+  "limits": [
+    "Remote GitHub/Linux CI and Node 22 not run; no primary instance, fixed 8765/8766, Keychain, real keys, personal vaults or paid provider requests used.",
+    "PASS verdicts concern exact scoped candidate deltas; Security Gate remains NOT PASSED."
+  ]
+}

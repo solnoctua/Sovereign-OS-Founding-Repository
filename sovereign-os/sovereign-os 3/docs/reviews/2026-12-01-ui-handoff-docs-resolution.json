@@ -1,0 +1,15 @@
+{
+  "reviewer": "Codex gpt-6.1-terra, independent reviewer session",
+  "date": "2026-12-01",
+  "subject": "F-1 stale UI handoff status resolution",
+  "base_commit": "575eadb501f6a9b8b219e30a678b712a2cb4260f",
+  "head_commit": "eb915eaede011ccb99444d86820c71059f1e435a",
+  "verdict": "PASS",
+  "findings": [],
+  "prior_finding": "final-docs-findings.json F-1",
+  "independent_disposition": "accepted",
+  "review_notes": [
+    "Reviewed the registry, build plan and evidence summary correction: current handoff b8d3ddc and its bounded conditional review now appear; 2ed5357 is explicitly historical; the temporary identity exception is recorded.",
+    "Original findings JSON and report committed at eb915ea are byte-identical to reviewer output. git diff --check passed. No live CI or UI service queried. This accepts the documented F-1 repair only; later changes require review."
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "source": "sovereign-os/sovereign-os 3/src/sovereign/identity.py @5a453771fbe044a811e1faaa5685f4dde233ee96",
+  "cases": [
+    {
+      "provider": "openai",
+      "stream": false,
+      "visuals": false,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "openai",
+      "stream": false,
+      "visuals": true,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "openai",
+      "stream": true,
+      "visuals": false,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "openai",
+      "stream": true,
+      "visuals": true,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "anthropic",
+      "stream": false,
+      "visuals": false,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "anthropic",
+      "stream": false,
+      "visuals": true,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "anthropic",
+      "stream": true,
+      "visuals": false,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "anthropic",
+      "stream": true,
+      "visuals": true,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "kimi",
+      "stream": false,
+      "visuals": false,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "kimi",
+      "stream": false,
+      "visuals": true,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "kimi",
+      "stream": true,
+      "visuals": false,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "kimi",
+      "stream": true,
+      "visuals": true,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "openrouter",
+      "stream": false,
+      "visuals": false,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "openrouter",
+      "stream": false,
+      "visuals": true,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "openrouter",
+      "stream": true,
+      "visuals": false,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "openrouter",
+      "stream": true,
+      "visuals": true,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "ollama",
+      "stream": false,
+      "visuals": false,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "ollama",
+      "stream": false,
+      "visuals": true,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "ollama",
+      "stream": true,
+      "visuals": false,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    },
+    {
+      "provider": "ollama",
+      "stream": true,
+      "visuals": true,
+      "stale_identity_409_without_transport": true,
+      "actual_adapter_body_equals_preview": true
+    }
+  ],
+  "vault_export_unchanged": true,
+  "local_no_transport": true
+}

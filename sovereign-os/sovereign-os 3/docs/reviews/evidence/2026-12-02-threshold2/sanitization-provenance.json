@@ -1,0 +1,72 @@
+{
+  "reviewer": "Independent Codex reviewer session; requested gpt-6.1-sol/high override only",
+  "statement": "Reviewer-created public derivatives. Private originals retained unchanged. Host paths/account labels and raw warning logs excluded; exact original hashes retained. No claim of byte-identical public sanitization.",
+  "files": {
+    "preliminary-findings.json": {
+      "public_sha256": "1f6ccb134c42394502488c72d5de586afd439709deb3583b02284c70318ed785",
+      "original_name": "preliminary-findings.json",
+      "original_sha256": "1f6ccb134c42394502488c72d5de586afd439709deb3583b02284c70318ed785"
+    },
+    "final-findings.json": {
+      "public_sha256": "c1a6544bc3ddf662d4814e4170552799167ce02bf2656b0ff7d262310bbf4219",
+      "original_name": "final-findings.json",
+      "original_sha256": "c1a6544bc3ddf662d4814e4170552799167ce02bf2656b0ff7d262310bbf4219"
+    },
+    "empty-vault-readonly-verification.json": {
+      "public_sha256": "8625547fb8b7a8f86e95c79b3b269ba31a2a3af440441e11362d6c38c6253186",
+      "original_name": "empty-vault-readonly-verification.json",
+      "original_sha256": "8625547fb8b7a8f86e95c79b3b269ba31a2a3af440441e11362d6c38c6253186"
+    },
+    "package-independent-verification.json": {
+      "public_sha256": "616f8d128eb3ab266abade64c650d334921e1615529f33a8ff16581e4d72754a",
+      "original_name": "package-independent-verification.json",
+      "original_sha256": "616f8d128eb3ab266abade64c650d334921e1615529f33a8ff16581e4d72754a"
+    },
+    "integrated-runtime-source-binding.json": {
+      "public_sha256": "afb2d0d495bd994517338aec580ad2991c28bafddb2cc319ab8c9f3ade809549",
+      "original_name": "integrated-runtime-source-binding.json",
+      "original_sha256": "afb2d0d495bd994517338aec580ad2991c28bafddb2cc319ab8c9f3ade809549"
+    },
+    "synthetic-admission-results.json": {
+      "public_sha256": "d15025fbec0ca3ee2d1a4f4e439c8985908528bd4fb8a7357e56a15a9239b4f1",
+      "original_name": "synthetic-admission-results.json",
+      "original_sha256": "d15025fbec0ca3ee2d1a4f4e439c8985908528bd4fb8a7357e56a15a9239b4f1"
+    },
+    "bound-runtime-plan-verification.json": {
+      "public_sha256": "c74340f9448bb72dd252bc99505ef8209f7c892d76e6b1b237a1c45bc0e3f9f2",
+      "original_name": "bound-runtime-plan-verification.json",
+      "original_sha256": "c74340f9448bb72dd252bc99505ef8209f7c892d76e6b1b237a1c45bc0e3f9f2"
+    },
+    "synthetic_admission_probe.py": {
+      "public_sha256": "146e6c4cade32e5c930d924d4c52085e10f7c2c8702bbde272fa8c81a0eab026",
+      "original_name": "synthetic_admission_probe.py",
+      "original_sha256": "146e6c4cade32e5c930d924d4c52085e10f7c2c8702bbde272fa8c81a0eab026"
+    },
+    "verify_bound_preflight.py": {
+      "public_sha256": "6765afe3fcf410f5c0148d093ef6108905902e89f3d68791861c91dcdd830b9b",
+      "original_name": "verify_bound_preflight.py",
+      "original_sha256": "6765afe3fcf410f5c0148d093ef6108905902e89f3d68791861c91dcdd830b9b"
+    },
+    "final-input-hashes.json": {
+      "public_sha256": "e8a7e0efd042448ecb1ba4f3197f724991fe3a2829acc9dff1f851aae0b7a85a",
+      "original_name": "final-input-hashes.json",
+      "original_sha256": "e8a7e0efd042448ecb1ba4f3197f724991fe3a2829acc9dff1f851aae0b7a85a"
+    },
+    "frozen-admission-plan-sanitized.json": {
+      "public_sha256": "60d0bf085112917df898c8ce2d083ce2956f49e42e1113d23e14a87362c19387",
+      "original_name": "project-admission-plan.json",
+      "original_sha256": "dc766ba623bc6f95ba82ff10a95a5ab6d2b0c785660a6afe388b80a933d0469d"
+    },
+    "reviewed-source-manifest.json": {
+      "public_sha256": "0de0d46321d80c039eda19fec558bd1ff6832a51b47e340c1d7f35225431eb19",
+      "original_name": "source-manifest.json",
+      "original_sha256": "0de0d46321d80c039eda19fec558bd1ff6832a51b47e340c1d7f35225431eb19"
+    },
+    "verification-summary.json": {
+      "public_sha256": "e2b9d8083af4e62d8f3a49c340e316721f1062b3d61ef3a4b26dd03defd71fb9"
+    },
+    "README.txt": {
+      "public_sha256": "4618dc28a3b7b83d91beb947ba138c9c9440eef8a525207341661083720c5380"
+    }
+  }
+}

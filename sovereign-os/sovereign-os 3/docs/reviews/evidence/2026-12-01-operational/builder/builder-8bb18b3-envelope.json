@@ -1,0 +1,43 @@
+{
+  "candidate": "8bb18b3923a91935f1b900a6981a6b26031b3080",
+  "reviewer": "codex:/root/builder_review",
+  "verdict": "CHANGES_REQUIRED",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P1",
+      "title": "Ignored bytecode can replace protected tests while exact-head verification passes",
+      "summary": "Candidate inspection and the post-test check use Git porcelain without ignored-file inspection. Python -B disables bytecode writes, but Python still reads an existing unchecked-hash bytecode cache. In an otherwise valid synthetic baseline with the ordinary __pycache__/ ignore rule, a worker can leave a replacement protected-test .pyc inside its workspace. Only clip.py changes in Git, protected test source remains unchanged, and the verifier reports PASS for a candidate that fails all five committed acceptance tests. This is a failure of the claimed exact-candidate/protected-test evidence, independent of the explicitly unverified OS isolation boundary.",
+      "evidence": [
+        "src/sovereign_builder/runtime.py:70 accepts git status --porcelain without ignored files; lines 75-80 validate only committed diff paths.",
+        "src/sovereign_builder/runtime.py:100 runs Python -I -B; -B does not prevent loading existing bytecode.",
+        "src/sovereign_builder/runtime.py:124-129 accepts unchanged tracked Git state and parses the substituted test run as PASS.",
+        "work/builder-review-repro/reproduce.py: independent disposable reproduction; no real proof ledger or reviewed source modified.",
+        "work/builder-review-repro/reproduction.json: changed=[clip.py], status empty, protected_diff empty, ignored=!! tests/__pycache__/, passed=true, test_count=1; after cache removal the same SHA exits 1 with 5 failures."
+      ],
+      "reproduction": "From workspace root run work/venv/bin/python -B work/builder-review-repro/reproduce.py. Its ignored_bytecode arm creates a disposable synthetic Git repo with protected tests and __pycache__/ ignored, commits only an intentionally wrong clip.py, compiles a passing replacement test to the protected test module cache using UNCHECKED_HASH, then invokes runtime.submit/verify/current_candidate. Observed PASS/test_count=1 and unchanged protected-source diff. It deletes only the ignored cache and directly runs the same isolated unittest command at the same candidate: exit 1, all five committed tests fail.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [],
+      "independent_disposition": "pending"
+    },
+    {
+      "id": "F-2",
+      "severity": "P2",
+      "title": "Confirmed-finding lessons bypass the subsequent regression-evidence requirement",
+      "summary": "The lesson operation checks for a later passing test event only when the evidence reference names a failed test. A reference to a confirmed reviewer finding bypasses that check entirely. The API accepts arbitrary claimed regression text and appends a candidate lesson while the finding remains open and the task is FIX_REQUIRED, with no passing test after the finding. BUILDER-RUN promises a confirmed finding or failed test receipt followed by passing regression evidence. Candidate status and disabled automatic promotion limit the impact, but the retained lesson evidence does not satisfy that contract.",
+      "evidence": [
+        "src/sovereign_builder/ledger.py:348-354 gathers confirmed review references, but subsequent passing-test validation is restricted to finding in failed_tests.",
+        "src/sovereign_builder/ledger.py:355-357 persists the candidate lesson unconditionally after that branch.",
+        "docs/engineering/BUILDER-RUN.md: lesson paragraph requires evidence followed by passing regression evidence.",
+        "work/builder-review-repro/reproduction.json: lesson_before_regression has phase FIX_REQUIRED, one unresolved F-1, and candidate_lesson event 7 immediately after review event 6; the sole tests event is earlier event 5."
+      ],
+      "reproduction": "Run work/venv/bin/python -B work/builder-review-repro/reproduce.py. Its lesson_before_regression arm creates its own ledger, records a candidate and initial passing fixture tests, imports an independent FAIL with confirmed open P1 F-1, then calls lesson with that review-hash:F-1 and regression text explicitly stating no later regression exists. Observed a returned lesson hash and appended candidate_lesson while the task remains FIX_REQUIRED and F-1 unresolved; no subsequent tests or fix resolution exist.",
+      "confidence": "confirmed",
+      "status": "open",
+      "builder_response": [],
+      "independent_disposition": "pending"
+    }
+  ],
+  "resolutions": []
+}

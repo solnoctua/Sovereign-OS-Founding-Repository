@@ -7,16 +7,25 @@ name = "sovereign-os"
 version = "0.1.0"
 description = "A local-first personal intelligence kernel — founding vertical slice"
 requires-python = ">=3.11"
-dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "openai>=1.90,<3"]
+dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "openai>=1.90,<3", "httpx>=0.27,<1",
+  "pypdfium2>=5.16,<6", "pillow>=12,<13"]  # ADR-0025: text and page pictures of attached files, made on this computer
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "httpx>=0.27,<1"]
+dev = ["pytest>=8,<10", "httpx>=0.27,<1", "cryptography>=42,<52", "segno>=1.6,<2",
+  "onnxruntime>=1.20,<2", "numpy>=2,<3"]
+browser = ["playwright==1.65.2"]
+# ADR-0017: Claude through the person's own subscription. ADR-0018: ID-token validation for Sign in with ChatGPT.
+subscriptions = ["claude-agent-sdk>=0.2.205,<0.3", "pyjwt[crypto]>=2.8,<3"]
+# ADR-0032: check a phone's passkey signature, and draw the pairing QR code in the terminal.
+phone = ["cryptography>=42,<52", "segno>=1.6,<2"]
+# ADR-0022: the runtime of the local recall model (scripts/recall_model.py installs the model). Without it, recall is by words.
+recall = ["onnxruntime>=1.20,<2", "numpy>=2,<3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-sovereign = ["static/*"]
+sovereign = ["static/*", "static/icons/*", "static/vendor/*", "static/vendor/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

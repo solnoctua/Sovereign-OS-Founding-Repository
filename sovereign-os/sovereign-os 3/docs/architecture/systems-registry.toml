@@ -19,30 +19,45 @@
 # out a pull request's merge commit, so a PR that leaves this registry stale fails on the merged result.
 
 schema_version = 1
-updated = 2026-11-25
+updated = 2026-12-31
 
 [code_facts]
-schema_user_version = 5                       # store.SCHEMA_VERSION (ADR-0006)
-known_gaps = []
+schema_user_version = 8                       # store.SCHEMA_VERSION (ADR-0006; 6 = saved conversations, ADR-0014; 7 = files and web sources of a turn, ADR-0025; 8 = recall vectors, ADR-0022)
+known_gaps = []                            # only GAP_PROBES integrity checks; not a security-gap inventory
 
 [code_facts.limits]                           # "module.NAME" or "module.OBJECT.field" under src/sovereign
-"store.MAX_BACKUP_BYTES" = 134217728          # 128 MiB, one limit for export, import and restore (ADR-0003)
+"store.MAX_BACKUP_BYTES" = 402653184          # 384 MiB, one limit for export, import and restore (ADR-0003, ADR-0020)
 "store.MAX_ID" = 200
 "store.MAX_CONTENT" = 10000                   # characters per record (ADR-0003, ADR-0005)
 "store.MAX_PAGE" = 200
 "claims.MAX_TEXT" = 2000
 "claims.MAX_NOTE" = 500
 "claims.MAX_SOURCES" = 8
-"context.POLICY.version" = "sovereign.context.v0"   # ADR-0004
+"context.POLICY.version" = "sovereign.context.v1"   # ADR-0004; v1 = effective sensitivity (ADR-0007, PROPOSED)
+"context.POLICY.max_lineage_depth" = 1000    # ADR-0007 §8
 "context.POLICY.max_items" = 12
 "context.POLICY.max_chars" = 12000
 "context.POLICY.retrieval_limit" = 50
-"context.CONVERSATION.version" = "sovereign.conversation.v0"   # ADR-0008 (PROPOSED): earlier turns of a conversation
+"context.CONVERSATION.version" = "sovereign.conversation.v0"   # ADR-0008 (revision 4 ACCEPTED): earlier turns of a conversation
 "context.CONVERSATION.max_request_messages" = 64
 "context.CONVERSATION.max_message_chars" = 16000
 "context.CONVERSATION.max_history_messages" = 40
 "context.CONVERSATION.max_history_chars" = 32000
-"store.EXPORT_SCHEMA" = "sovereign.v0.records.3"   # backup format 3: per-claim evidence-set commitments (ADR-0006, D-A)
+"store.MAX_MESSAGE" = 16000                   # saved message (ADR-0014), equal to context.CONVERSATION.max_message_chars
+"store.MAX_REPLY" = 400000
+"store.MAX_TITLE" = 120
+"attachments.MAX_FILE_BYTES" = 26214400       # one attached file (ADR-0025)
+"attachments.MAX_FILE_CHARS" = 1000000
+"attachments.POLICY.version" = "sovereign.files.v1"
+"attachments.POLICY.max_chars" = 200000       # file text one cloud request carries
+"attachments.POLICY.max_chars_ollama" = 40000
+"attachments.POLICY.max_pages" = 20           # page pictures one request carries, on routes that can see
+"attachments.POLICY.max_page_bytes" = 20000000
+"attachments.MAX_PAGES" = 40                  # pages of one PDF kept as pictures
+"context.POLICY.max_question_chars" = 16000    # ADR-0004 Amendment A1
+"context.POLICY.retrieval_question_chars" = 2000   # first and last 1,000 of a longer message (A1)
+"store.EXPORT_SCHEMA" = "sovereign.v0.records.5"   # backup format 5: format 3 plus saved conversations, their files as text and their web lines (ADR-0020, ADR-0025, PROPOSED)
+"store.MEMORY_EXPORT_SCHEMA" = "sovereign.v0.records.3"   # format 3, on request: no conversations; evidence-set commitments (ADR-0006, D-A)
 "provenance.MAX_HOPS" = 2                     # SB-2a (ADR-0005 §8.1; PR #21, the replacement for #11)
 "provenance.MAX_NODES" = 60
 "provenance.HISTORY_LIMIT" = 50
@@ -60,13 +75,13 @@ canonical_write = true
 personal_data = "content"
 credentials = "none"
 egress = "none"
-persistent_state = "vault SQLite file (SOVEREIGN_DB_PATH; default ./data/sovereign.db): tables records, tombstones; SQLite's rollback journal beside it while a write is in progress"
+persistent_state = "vault SQLite file (SOVEREIGN_DB_PATH; default in the owner-only folder of ADR-0019): tables records, tombstones; SQLite's rollback journal beside it while a write is in progress"
 upstream = "native: src/sovereign/store.py on stdlib sqlite3"
 code = ["src/sovereign/store.py"]
 version_or_commit = "schema user_version: code_facts.schema_user_version (5 from PR #20, the replacement for #10)"
 license = "project"
 boundary = "Enforced against any SQLite connection using ordinary DML; not against a process with the vault file or schema. Canonical tables are WITHOUT ROWID; an embedded NUL is refused in the columns ADR-0006 decision 6 lists (not in legacy records, record tombstones or claim tombstones' deleted_at)."
-exit_test = "export -> restore into a fresh vault round-trips (format 3; tests/test_memory_claims.py, tests/adversarial). A vault the validity scan refuses stays unchanged at its version: a refused schema-4 vault does not open in schema-5 software and opens in v4 only with its defect; a refused schema-5 vault opens but cannot be exported; text that is not valid UTF-8 also blocks listing and forgetting the affected record (Issue #15). No recovery tool exists yet (ADR-0006 decision 7)"
+exit_test = "export -> restore into a fresh vault round-trips (format 5; tests/test_backup_conversations.py, tests/test_memory_claims.py, tests/adversarial). A vault the validity scan refuses stays unchanged at its version: a refused schema-4 vault does not open in schema-5 software and opens in v4 only with its defect; a refused schema-5 vault opens but cannot be exported; text that is not valid UTF-8 also blocks listing and forgetting the affected record (Issue #15). No recovery tool exists yet (ADR-0006 decision 7)"
 documentation = "docs/adr/0003-memory-claim-authority.md; ARCHITECTURE.md #14"
 
 [[system]]
@@ -96,46 +111,100 @@ canonical_write = false
 personal_data = "content"
 credentials = "none"
 egress = "none (rendering only; egress is the provider adapter)"
-persistent_state = "none (bundles, receipts, tokens and conversation turns are never persisted)"
+persistent_state = "none (bundles, receipts, tokens and retrieval terms are never persisted; completed turns are saved by saved-conversations)"
 upstream = "native: src/sovereign/context.py"
 code = ["src/sovereign/context.py"]
-version_or_commit = "policy_version sovereign.context.v0; conversation contract sovereign.conversation.v0 (ADR-0008, PROPOSED)"
+version_or_commit = "policy_version sovereign.context.v1; conversation contract sovereign.conversation.v0 (ADR-0008, revision 4 ACCEPTED)"
 license = "project"
-boundary = "Token recomputed at execution; resists stale or forged tokens and relevant-universe changes. Does not resist in-process code opening sockets or unauthenticated local clients. D15 lineage sensitivity not implemented (direction approved 2026-11-05; ADR-0007 PROPOSED)."
+boundary = "Token recomputed at execution; resists stale or forged tokens and relevant-universe changes. Does not resist in-process code opening sockets or unauthenticated local clients. D15 lineage sensitivity implemented on a branch (ADR-0007, PROPOSED; independent review and founder ratification pending)."
 exit_test = "remove context.py and the compile endpoint; ADR-0003 /api/ask behaviour returns (ADR-0004 reversal)"
 documentation = "docs/adr/0004-governed-retrieval-context-compiler.md; docs/adr/0008-conversation-threads.md"
 
 [[system]]
+id = "saved-conversations"
+role = "Completed conversation turns saved by the server from the compiled bundle; archive, Remove and Delete; Forget purges dependent suffixes in its own transaction"
+status = "implemented"
+trust_class = "authority-core"
+canonical_write = false
+personal_data = "content (the person's messages and model replies; never memory or authority)"
+credentials = "none"
+egress = "none"
+persistent_state = "same vault file: tables conversations, conversation_turns, conversation_turn_refs, and restores, a count of trusted restores that is not exported (schema 6), conversation_turn_files, conversation_turn_file_pages, conversation_turn_web (schema 7); in backup format 5, except page pictures; a trusted restore keeps those already here except what its tombstones reach (ADR-0020, ADR-0025, PROPOSED)"
+upstream = "native: src/sovereign/store.py, src/sovereign/app.py"
+code = ["src/sovereign/store.py"]
+version_or_commit = "schema 6 (ADR-0014, PROPOSED; local branch, not merged)"
+license = "project"
+boundary = "Only the server writes turns, from the bundle it compiled. Triggers on tombstones and claim_tombstones remove the earliest dependent turn and its suffix, and the manual title. Not encrypted at rest; unauthenticated local clients can read and delete it, as with the vault."
+exit_test = "drop the four tables and the triggers and set user_version 5; records and claims are untouched (ADR-0014 rollback)"
+documentation = "docs/adr/0014-saved-conversations.md; docs/adr/0008-conversation-threads.md"
+
+[[system]]
+id = "recall-by-meaning"
+role = "Local embedding model that lets conversation recall find related ideas; stores one row of vectors per saved model reply"
+status = "implemented"
+trust_class = "restricted"
+canonical_write = false
+personal_data = "content (vectors derived from saved messages and replies; no text)"
+credentials = "none"
+egress = "none"
+persistent_state = "same vault file: table conversation_turn_vectors (schema 8; derived, rebuildable, never in exports). Model files in ~/.sovereign/recall-model hold no personal data"
+upstream = "all-MiniLM-L6-v2 (Apache-2.0) run by ONNX Runtime (MIT); native: src/sovereign/embedding.py, src/sovereign/recall.py"
+code = ["src/sovereign/embedding.py", "src/sovereign/recall.py"]
+version_or_commit = "schema 8, sovereign.recall.v1 (ADR-0022, PROPOSED)"
+license = "project"
+boundary = "Runs in the application process and opens no connection; only scripts/recall_model.py downloads the model, checked against pinned hashes. A trigger removes the vectors with their exchange. Without the model, recall is by words and says so."
+exit_test = "set SOVEREIGN_RECALL_MODEL to nothing, or drop the trigger and table (ADR-0022 reversal)"
+documentation = "docs/adr/0022-recall-by-meaning.md; docs/adr/0015-conversation-recall.md"
+
+[[system]]
 id = "model-provider-adapter"
-role = "Model transport for Kimi/Moonshot and OpenAI chat completions; receives rendered messages only"
+role = "OpenAI Responses, Anthropic Messages and Kimi Chat Completions; exact approved payload, streaming and usage receipts"
 status = "implemented"
 trust_class = "restricted"
 canonical_write = false
 personal_data = "content (approved bundle messages only)"
-credentials = "one provider API key and model id from environment variables"
-egress = "https://api.moonshot.ai/v1, https://api.openai.com/v1 (per request, after approval)"
+credentials = "selected provider API key and explicitly configured model IDs from backend environment; never exposed in preview"
+egress = "https://api.moonshot.ai/v1, https://api.openai.com/v1, https://api.anthropic.com/v1 (per request, after exact approval)"
 persistent_state = "none"
-upstream = "openai Python SDK >=1.90,<3 via src/sovereign/providers.py"
+upstream = "httpx HTTP adapters in src/sovereign/providers.py; official fixed HTTPS endpoints"
 code = ["src/sovereign/providers.py"]
-version_or_commit = "pyproject.toml pin"
-license = "Apache-2.0 (openai SDK)"
+version_or_commit = "sovereign.provider.v1; operational d59c1c8; requirements-runtime.lock"
+license = "BSD-3-Clause (httpx); project adapter code"
 boundary = "No vault access; the only network call site for personal content (checked by tests/test_policy_invariants.py in WP-1). Runs in the kernel process: a correctness property, not isolation."
 exit_test = "swap provider; vault and policy unchanged (tests use a recording mock provider)"
 documentation = "docs/adr/0004-governed-retrieval-context-compiler.md; README.md"
 
 [[system]]
+id = "web-search-and-files"
+role = "Provider-run web search named in the approved request; attached files read into text locally and sent as labelled untrusted data"
+status = "implemented"
+trust_class = "restricted"
+canonical_write = false
+personal_data = "content (extracted file text and page pictures; model-written search queries)"
+credentials = "none (the parser process gets an empty environment)"
+egress = "none of its own; the provider that receives the approved request may search the web with queries the model writes"
+persistent_state = "conversation_turn_files, conversation_turn_file_pages and conversation_turn_web, written by the saved-conversations store"
+upstream = "native; pypdfium2 (BSD-3-Clause/Apache-2.0, bundles PDFium) and Pillow (MIT-CMU) for PDF text and page pictures"
+code = ["src/sovereign/web.py", "src/sovereign/research.py", "src/sovereign/attachments.py"]
+version_or_commit = "schema 7 (ADR-0025, PROPOSED; pypdfium2 5.16.1 and Pillow 12.3.0 in the runtime lock; needs macOS 13 or later)"
+license = "project; pypdfium2 BSD-3-Clause/Apache-2.0; Pillow MIT-CMU"
+boundary = "Search available by default on the Claude and ChatGPT routes (the model decides), switched off per conversation or message, refused on local, Ollama, Kimi and OpenRouter routes, bound in the approval token. Searchers see only their task (ADR-0031); a task that copies private text or figures is held back, but one that rewords a private detail is not recognised. The parser process is not a sandbox (same user, network not blocked)."
+exit_test = "delete web.py, research.py, attachments.py, pypdfium2 and Pillow and drop the three tables; conversations, memory and providers are unaffected"
+documentation = "docs/adr/0025-web-search-and-files.md"
+
+[[system]]
 id = "browser-ui"
-role = "Local browser interface: conversations with a per-message disclosure review, memory capture, library, claims and provenance"
+role = "Local browser interface: exact disclosure review, saved and archived conversations, study starters, streaming/Stop, Markdown/math/code, text upload previews, memory and provenance"
 status = "implemented"
 trust_class = "trusted-service"
 canonical_write = false
-personal_data = "content (display; the open tab holds its conversations in memory)"
+personal_data = "content (display; the open tab holds the conversations it shows in memory)"
 credentials = "none"
 egress = "none (same-origin requests to the loopback server)"
-persistent_state = "none (conversations live only in the open tab's memory and end on reload; no browser storage, checked by tests/test_policy_invariants.py; ADR-0008)"
+persistent_state = "none in the browser (no browser storage, checked by tests/test_policy_invariants.py); the server keeps saved conversations (saved-conversations) and the theme choice in ui-preferences.json beside the vault"
 upstream = "native: src/sovereign/static/*"
 code = ["src/sovereign/static/index.html", "src/sovereign/static/app.js"]
-version_or_commit = "main"
+version_or_commit = "operational candidate d59c1c8 (not remote main)"
 license = "project"
 boundary = "Unauthenticated; any local client can issue the same requests. Loopback and Origin checks are not authentication. Earlier conversation turns are client-held and unverifiable by the server: shown in the exact preview and bound by the token, never memory or authority (ADR-0008 §5)."
 exit_test = "API remains usable without the UI"
@@ -169,7 +238,7 @@ personal_data = "content (display)"
 credentials = "none"
 egress = "none"
 persistent_state = "none (computed on read)"
-upstream = "native: src/sovereign/provenance.py; GET /api/provenance/{kind}/{id}"
+upstream = "native: src/sovereign/provenance.py; GET /api/provenance/{kind}?id= (and /{kind}/{id})"
 code = ["src/sovereign/provenance.py"]
 version_or_commit = "PR #21, the replacement for #11"
 license = "project"
@@ -186,12 +255,12 @@ canonical_write = false
 personal_data = "none (must never receive the personal vault path)"
 credentials = "the coding agents' GitHub identity owlbuilder (Write, no ruleset bypass) and shell access (outside Sovereign)"
 egress = "whatever the external coding agents use (outside Sovereign)"
-persistent_state = "Git; reviewer findings artifacts; optional development vault (separate file)"
+persistent_state = "Git; reviewer findings artifacts; optional future development vault (not implemented)"
 upstream = "docs/DEVELOPMENT.md (WP-1, PR #18, which replaced PR #9); methods adapted from Ponytail (MIT), Compound Engineering (MIT), Cloudflare security-audit-skill (MIT) as text"
 code = ["tests/test_policy_invariants.py", "docs/engineering/FINDINGS-FORMAT.md"]
 version_or_commit = "PR #18 (8fd135e)"
 license = "project; attributions in docs/engineering/MINIMIZE.md and FINDINGS-FORMAT.md"
-boundary = "Contained by the GitHub ruleset on main and founder review, not by Sovereign code: pull request with one approval and Code Owner review (CODEOWNERS on main), stale approvals dismissed, the last push approved by someone other than its pusher, resolved threads, required CI up to date with main and run on drafts too (D-E), merge commits only, no force-push or deletion (D-F, applied 2026-10-27; GITHUB-GOVERNANCE-SETUP.md). Who presses merge after approval is not enforced; agents never merge."
+boundary = "Contained by the GitHub ruleset on main and founder review, not by Sovereign code: pull request with one approval and Code Owner review (CODEOWNERS on main), stale approvals dismissed, the last push approved by someone other than its pusher, resolved threads, required CI up to date with main and run on drafts too (D-E), merge commits only, no force-push or deletion (D-F, applied 2026-10-27; GITHUB-GOVERNANCE-SETUP.md). Live 2026-12-01 ruleset also has RepositoryRole actor_id 5 with always bypass; settings reconciliation is a founder action. Who presses merge after approval is not enforced; agents never merge."
 exit_test = "delete the documents; code unchanged"
 documentation = "docs/DEVELOPMENT.md; docs/engineering/BUILD-AND-INTEGRATION-PLAN.md #5.2, #7"
 
@@ -211,3 +280,74 @@ license = "project"
 boundary = "Not implemented; represented so that nothing is falsely marked enforced"
 exit_test = "n/a"
 documentation = "ARCHITECTURE.md #14.2"
+
+[[system]]
+id = "phone-access"
+role = "A paired iPhone uses the browser interface through Tailscale Serve on this computer; running replies outlive the page; optional launch agent"
+status = "implemented"
+trust_class = "trusted-service"
+canonical_write = false
+personal_data = "content (display on the phone; a running reply is held in server memory until it ends)"
+credentials = "passkey public keys only; no private key, password or Tailscale credential"
+egress = "none from Sovereign; the owner's Tailscale program forwards the interface inside their private network"
+persistent_state = "phones.json in the private folder: address, Tailscale account, paired phones; an optional launch agent file with switches and paths"
+upstream = "native: src/sovereign/phone.py, tailnet.py, service.py, replies.py; cryptography and segno (optional extra)"
+code = ["src/sovereign/phone.py", "src/sovereign/tailnet.py", "src/sovereign/service.py", "src/sovereign/replies.py"]
+version_or_commit = "PROPOSED; not verified on macOS or a real iPhone"
+license = "project; cryptography Apache-2.0 or BSD-3-Clause; segno BSD-3-Clause"
+boundary = "Off by default. One exact HTTPS address, one Tailscale account, a passkey with Face ID per phone (ADR-0032). An unlocked phone with an open page has access until it idles out."
+exit_test = "python -m sovereign phone off; the computer interface is unaffected"
+documentation = "docs/adr/0032-phone-access.md; docs/engineering/PHONE-SETUP.md"
+
+[[system]]
+id = "development-launcher"
+role = "Loopback lifecycle, pinned runtime setup, safe state directory and hidden credential input"
+status = "implemented"
+trust_class = "trusted-service"
+canonical_write = false
+personal_data = "none (development state only)"
+credentials = "explicitly entered provider keys passed to backend process environment; no Keychain integration"
+egress = "setup downloads hash-pinned wheels; lifecycle/readiness makes no provider call"
+persistent_state = "external development state directory: runtime, non-sensitive vault, non-secret models.json, process identity with the per-run API secret (removed on stop) and lifecycle lock; no provider keys persisted"
+upstream = "native scripts/sovereign-dev.py"
+code = ["scripts/sovereign-dev.py", "requirements-runtime.lock"]
+version_or_commit = "operational d59c1c8; CPython3.12 macOS ARM lock"
+license = "project"
+boundary = "Owner-only files and source/PID checks reduce accidental mistakes; per-run API token (ADR-0019, PROPOSED); no encryption or same-user isolation"
+exit_test = "stop and remove launcher; keep compatible external development database; application still runs independently"
+documentation = "docs/engineering/LOCAL-RUN.md; docs/engineering/PROVIDER-SETUP.md"
+
+[[system]]
+id = "bounded-builder-ledger"
+role = "Independent engineering contracts, durable holds, fenced attempts, verification and review evidence; operator-assisted execution"
+status = "implemented"
+trust_class = "restricted"
+canonical_write = false
+personal_data = "none (synthetic/project engineering state; no personal vault path)"
+credentials = "none in ledger; automatic Codex/Claude adapters blocked"
+egress = "none by ledger; trusted operator's external coding session has separate authorization and boundaries"
+persistent_state = "separate runtime SQLite task ledger outside Git and personal vault; immutable contract/event/review receipts; project Git candidates"
+upstream = "native src/sovereign_builder/ (standard library)"
+code = ["src/sovereign_builder/__main__.py", "src/sovereign_builder/ledger.py"]
+version_or_commit = "operational d59c1c8 including exact-blob repair f58e270"
+license = "project"
+boundary = "No personal sovereign imports. Trusted operator imports attributed reviews; strings are not authenticated identities. Worktree and ledger do not contain a malicious same-user agent. No autonomous dispatch, merge, billing or OS containment"
+exit_test = "remove sovereign_builder and its separate development ledger; personal application/vault and Git candidates remain intact"
+documentation = "docs/engineering/BUILDER-CAPABILITY-MATRIX.md; docs/engineering/BUILDER-RUN.md"
+
+[[system]]
+id = "generative-ui-model-registry-candidate"
+role = "Separate feature candidate: model metadata/discovery/reasoning preferences, interactive visuals and executable-artifact prototype"
+status = "evaluating"
+trust_class = "restricted"
+canonical_write = false
+personal_data = "none (synthetic feature validation only)"
+credentials = "configured providers only; metadata discovery is separate from content approval; not live-verified in this candidate"
+egress = "explicit discovery to configured provider endpoint; reviewed content egress remains exact-plan bound; executable artifact worker denied network"
+persistent_state = "no durable artifact/preferences schema; transient UI state and user-held exported specifications"
+upstream = "owner codex/generative-ui-model-registry; included here by codex/reconciled-ui-candidate-20261201"
+version_or_commit = "completed handoff b8d3ddcdc5e945d7852ba71a9fe674570e918571; joins core2cf2dc1 locally; later core join e55d378 with independent delta review; accepted metadata correction included"
+license = "project and pinned vendor licenses on feature branch"
+boundary = "Exact-head CONDITIONAL PASS for isolated synthetic acceptance, with original source hashes and successor attestation. Opaque iframe/Worker and timeout do not impose a hard memory quota. Registry metadata is not measured compatibility or permission"
+exit_test = "leave branch unmerged; current operational application unchanged"
+documentation = "docs/engineering/GENERATIVE-UI-INTEGRATION.md"

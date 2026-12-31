@@ -1,0 +1,117 @@
+{
+  "passed": 14,
+  "results": [
+    {
+      "name": "complete",
+      "status": "done",
+      "present": true,
+      "history": 2,
+      "reply": "synthetic reply",
+      "cleared": false
+    },
+    {
+      "name": "missing done",
+      "status": "interrupted",
+      "present": true,
+      "history": 0,
+      "reply": "synthetic reply",
+      "cleared": false
+    },
+    {
+      "name": "delta before start",
+      "status": "error",
+      "present": true,
+      "history": 0,
+      "reply": "",
+      "cleared": false
+    },
+    {
+      "name": "duplicate start",
+      "status": "error",
+      "present": true,
+      "history": 0,
+      "reply": "",
+      "cleared": false
+    },
+    {
+      "name": "wrong start target",
+      "status": "error",
+      "present": true,
+      "history": 0,
+      "reply": "",
+      "cleared": false
+    },
+    {
+      "name": "wrong done target",
+      "status": "interrupted",
+      "present": true,
+      "history": 0,
+      "reply": "synthetic reply",
+      "cleared": false
+    },
+    {
+      "name": "done before start",
+      "status": "error",
+      "present": true,
+      "history": 0,
+      "reply": "",
+      "cleared": false
+    },
+    {
+      "name": "event after done",
+      "status": "interrupted",
+      "present": true,
+      "history": 0,
+      "reply": "synthetic reply",
+      "cleared": false
+    },
+    {
+      "name": "error after delta",
+      "status": "interrupted",
+      "present": true,
+      "history": 0,
+      "reply": "synthetic reply",
+      "cleared": false
+    },
+    {
+      "name": "incomplete done",
+      "status": "interrupted",
+      "present": true,
+      "history": 0,
+      "reply": "synthetic reply",
+      "cleared": false
+    },
+    {
+      "name": "stop before late start",
+      "status": "interrupted",
+      "present": true,
+      "history": 0,
+      "reply": "",
+      "cleared": false
+    },
+    {
+      "name": "forget before late start",
+      "status": "sending",
+      "present": false,
+      "history": 0,
+      "reply": "",
+      "cleared": true
+    },
+    {
+      "name": "restore before late start",
+      "status": "sending",
+      "present": false,
+      "history": 0,
+      "reply": "",
+      "cleared": true
+    },
+    {
+      "name": "delete before late start",
+      "status": "sending",
+      "present": false,
+      "history": 0,
+      "reply": "",
+      "cleared": false
+    }
+  ]
+}

@@ -1,0 +1,935 @@
+{
+ "exchanges": [
+  {
+   "id": "y001",
+   "conversation_id": "k01",
+   "title": "Who actually owns the fabs",
+   "message": "Of the big chip names, who actually owns their fabs and who just designs? I want a clean map before I read any more annual reports.",
+   "reply": "Three groups, and most confusion comes from companies that sit between them.\n\nFabless: Nvidia, AMD, Qualcomm, Broadcom (mostly), Marvell and Apple's silicon team. They own designs, software and customer relationships, and rent manufacturing. AMD was integrated until it spun its plants out as GlobalFoundries in 2009, which makes it the best before-and-after case you can study.\n\nPure-play foundries: TSMC, GlobalFoundries, UMC and SMIC. They own plants and process know-how and sell wafers to everyone else. TSMC is the only one of these at the leading edge at volume.\n\nIntegrated manufacturers: Intel, Samsung, Texas Instruments, Micron, SK Hynix, Infineon. They design and make their own parts. Within this group the logic differs. Texas Instruments owns old, long-lived 300mm analog lines because cheap depreciated capacity is its advantage. Intel owns leading-edge plants because it historically believed design and process had to be tuned together. Memory makers own plants because in a commodity the plant is the product.\n\nTwo caveats when you read filings. Many integrated firms still buy outside wafers for some products, so look for the share made externally. And packaging is a separate layer: a company may own no fabs but have large commitments for advanced packaging capacity.\n\nA useful single number for sorting them is property, plant and equipment divided by revenue. Fabless names are usually well under 0.2, while foundries and memory makers commonly sit around or above 1."
+  },
+  {
+   "id": "y002",
+   "conversation_id": "k01",
+   "title": "Who actually owns the fabs",
+   "message": "So what does owning the plants do to margins across a cycle? Give me the mechanism, not a stock pick.",
+   "reply": "The mechanism is operating leverage through depreciation.\n\nA leading-edge plant costs something like $20bn or more, and most of that is equipment written off over about five years. That charge arrives whether or not wafers are running. So the cost per wafer is mostly fixed cost divided by volume, and utilisation becomes the variable that matters.\n\nTake a simple example. Suppose fixed cost is 60 a quarter, variable cost is 0.2 per unit, price is 1, and full capacity is 120 units. At full utilisation, revenue is 120, cost is 84 and the margin is 30%. At 75% utilisation, revenue is 90, cost is 78 and the margin is 13%. A 25% fall in volume removed more than half the margin, and that is before any price cut.\n\nThe fabless company has the opposite shape. Its cost of goods is mainly wafers it buys, so cost falls with volume. What it cannot escape is inventory: if it ordered wafers for demand that vanished, it writes them down. Nvidia took charges of this sort in 2022.\n\nThere are two offsets for owners. Once a node is fully depreciated the same equipment keeps producing with almost no capital charge, so old nodes can be very profitable. And long-term agreements shift some volume risk to customers.\n\nWhat I would check in any owner's accounts: utilisation disclosures, the depreciation life assumed, and whether that assumption was changed recently. Stretching useful life from five to eight years flatters gross margin without a single extra wafer being sold."
+  },
+  {
+   "id": "y003",
+   "conversation_id": "k01",
+   "title": "Who actually owns the fabs",
+   "message": "How do customer prepayments work at a foundry? Is that real money or an accounting thing?",
+   "reply": "Real money. The customer wires cash in advance to reserve capacity, and the foundry books it as a liability, usually called customer deposits, contract liabilities or temporary receipts. It is released as wafers ship, either as a reduction in what the customer pays or as a refund on hitting volume.\n\nThree things follow. First, operating cash flow looks strong in the year deposits arrive and weaker as they unwind, so strip them out when comparing years. Second, the customer is effectively lending to the foundry at zero interest, which is a sign of who holds bargaining power. Third, the deposit is an asset for the chip designer, sitting in prepaid supply agreements, and it can be impaired if demand disappears.\n\nWhen the shortage of 2021 ended, several buyers paid penalties or renegotiated instead of taking the wafers. So treat these agreements as a cushion, not a guarantee."
+  },
+  {
+   "id": "y004",
+   "conversation_id": "k02",
+   "title": "ASML and lithography",
+   "message": "Why has nobody managed to copy ASML's EUV machines? Money clearly isn't the constraint.",
+   "reply": "Because the machine is really a supply network that took about two decades to assemble, and only the final integration carries ASML's name.\n\nThe light source came through Cymer, which ASML bought in 2013. It fires a laser at tiny tin droplets about 50,000 times a second to make plasma that emits 13.5nm light. The laser itself is built by Trumpf. The mirrors come from Zeiss SMT, are polished to atomic-scale smoothness, and are made by a partner in which ASML holds a stake of just under 25%. Air absorbs this light, so the whole path runs in vacuum.\n\nA rival therefore needs to replicate several world-only suppliers at once, and those suppliers have exclusive or deeply entangled relationships with ASML.\n\nThe second barrier is learning. Early tools had dreadful uptime. Intel, Samsung and TSMC co-invested in 2012 and then spent years running unreliable machines so the faults could be found. A new entrant would need customers willing to repeat that, when a working alternative is for sale.\n\nNikon and Canon made a rational decision to stop. Canon has instead put effort into nanoimprint, which avoids the optics problem but struggles with defects and overlay.\n\nWhat could weaken the position is less a copy than a sidestep: state-funded work in China over a long horizon, or chip designs that gain more from packaging and stacking than from finer lines."
+  },
+  {
+   "id": "y005",
+   "conversation_id": "k02",
+   "title": "ASML and lithography",
+   "message": "How much of their revenue is servicing the installed base, and does that make it less cyclical?",
+   "reply": "Roughly a fifth to a quarter in recent years. ASML calls it Installed Base Management, and it covers service contracts, spare parts and field upgrades.\n\nIt helps with cyclicality but does not remove it. Service contracts track the number of machines in the field, which only grows, so that portion is steady. Upgrades behave differently: customers buy them when they want more output from existing tools, sometimes precisely because they are postponing new ones, but they also freeze them in a deep downturn.\n\nThe more powerful smoothing force is the order backlog. Lead times of a year or more mean shipments continue well after orders have dropped. That is why the shares react to bookings while reported sales barely move."
+  },
+  {
+   "id": "y006",
+   "conversation_id": "k03",
+   "title": "High-bandwidth memory",
+   "message": "Is HBM a real break from the memory boom and bust pattern or is this just another peak? Mainly thinking of SK Hynix and Micron.",
+   "reply": "I would call it a partial break in the contract structure and no break in the underlying economics.\n\nWhat is different. High-bandwidth memory is sold largely on contracts of about a year with volume and price agreed ahead, because it has to be qualified for a specific accelerator. Ordinary DRAM is priced quarterly or on spot. HBM is also harder to make: stacking dies with through-silicon vias costs yield, and each bit takes around three times the wafer area of standard DRAM. That consumes capacity and tightens the rest of the market.\n\nWhat is the same. There are three suppliers, all adding capacity in response to the same signal. The customer base is concentrated in a few accelerator buyers, so demand is lumpier than for phones and PCs. And a contract of a year only postpones repricing by a year.\n\nThe historical pattern is that memory peaks feel structural. In 2018 the argument was data centres and supply discipline; prices then fell by about half.\n\nSignals I would watch:\n\n1. Capital spending as a share of sales for all three producers together. Above about 35% has usually preceded trouble.\n2. Whether Samsung fully qualifies at the largest customer, since that is new supply without new plants.\n3. Inventory days at the producers and at their customers.\n4. Contract length. If buyers begin signing for three years with prepayments, that is evidence for a real change.\n\nThe awkward part for valuation is that these companies look cheapest on earnings at the top. Price to book, compared with its own range, has been a more honest guide."
+  },
+  {
+   "id": "y007",
+   "conversation_id": "k03",
+   "title": "High-bandwidth memory",
+   "message": "What do you mean they look cheapest at the top? Explain the P/E thing.",
+   "reply": "Earnings swing far more than the share price does. At the peak, profits are temporarily huge, so price divided by profit is small, perhaps 5 or 6. The market is not offering a bargain; it is refusing to pay for profits it expects to vanish.\n\nAt the bottom the producers lose money or barely break even, so the ratio is enormous or undefined, and that has often been the better time to buy.\n\nThe fix is to divide by something steadier. Use book value, or average earnings over a full cycle of about four to five years, or apply a mid-cycle margin to current sales. Then the ratio rises at peaks and falls at troughs, as you would want."
+  },
+  {
+   "id": "y008",
+   "conversation_id": "k04",
+   "title": "Mobile tower companies",
+   "message": "Explain the tower company model to me: American Tower, Crown Castle, Cellnex. Why did carriers sell their masts at all?",
+   "reply": "Carriers sold because a mast used by one operator is a poor asset and a mast shared by three is a very good one, and a neutral owner finds it easier to bring in rivals than a competitor does.\n\nThe economics are in the second tenant. A tower costs perhaps $250,000 to $300,000 to build in the US. With one tenant, return on capital is around 3%. Add a second and most of the extra rent falls straight to profit, since land lease, power and upkeep barely move, and the return rises to low double digits. A third pushes it above 20%.\n\nContracts are typically five to ten years with renewals, and escalate at about 3% a year in the US or with inflation in Europe. Churn runs at one or two percent a year, except when carriers merge.\n\nFor the carrier, selling raised cash for spectrum and shifted capital off its own books. The price was a permanent rent bill and reduced control. Some European operators took a middle road, putting masts into a separately listed or jointly owned company; Vodafone did this with Vantage.\n\nThe risks are consolidation among tenants (the Sprint and T-Mobile merger cost the US tower companies years of churn), high debt, and foreign currency for those in India, Africa or Latin America. The owners are valued much like bonds with growth, so rising interest rates hurt twice: refinancing costs more and the multiple falls."
+  },
+  {
+   "id": "y009",
+   "conversation_id": "k04",
+   "title": "Mobile tower companies",
+   "message": "And why did Crown Castle's fibre and small cells go so badly when towers went so well?",
+   "reply": "Because fibre lacked the sharing that makes towers work.\n\nA tower has a fixed footprint where a second and third carrier can attach at little extra cost. Small cells were pitched as the same idea on street poles, but each location usually served one carrier's particular coverage problem, so second tenants came slowly. New nodes often needed new trenching and permits from the city, which meant capital with every sale.\n\nMetro fibre also had competitors. Zoning protects a tower, while several cable and telecom companies can lay glass down the same street.\n\nThe result was returns of mid to high single digits on more than $15bn invested. Under pressure from activists, the company agreed in 2025 to sell the fibre and small cell units and go back to being a US tower business."
+  },
+  {
+   "id": "y010",
+   "conversation_id": "k04",
+   "title": "Mobile tower companies",
+   "message": "Would low earth orbit satellites that talk straight to phones wreck the tower thesis?",
+   "reply": "Not on current physics, though it trims the edges.\n\nA satellite beam covers a circle tens of kilometres wide, and everyone inside shares its capacity. A city cell covers a few hundred metres. Capacity per square kilometre differs by several orders of magnitude, so direct-to-phone service works for texting, emergency use and light data where there is no signal, and cannot carry an evening of video for a town.\n\nThe exposure is in the most rural sites, those built mainly to satisfy coverage obligations, with one tenant and little traffic. If a regulator accepted satellite coverage as meeting the obligation, a carrier might not renew there.\n\nSo the sensible watch item is regulatory language about coverage, more than launch counts. For scale, ask each company what share of its sites are single-tenant and rural."
+  },
+  {
+   "id": "y011",
+   "conversation_id": "k05",
+   "title": "Grid battery economics",
+   "message": "How does a grid-scale battery make money? I keep hearing \"revenue stack\" with no explanation.",
+   "reply": "A revenue stack just means several small income streams earned by the same asset at different hours.\n\nArbitrage: charge when power is cheap, discharge when it is dear. Income depends on the daily spread and on round-trip losses of about 12 to 15%.\n\nFrequency services: the grid operator pays for the ability to respond within a second or so when supply and demand drift apart. Batteries are ideal for this, which is why the price collapses once enough of them exist.\n\nCapacity payments: a fee for being available in tight periods, whether or not you are called. Contracts can run for many years, so lenders like them. Shorter-duration batteries are marked down because they may be empty when it matters.\n\nBalancing or congestion services: being paid by the operator to move output at a particular location.\n\nAn optimiser, often a separate company with trading software, decides hour by hour which to pursue and keeps a percentage.\n\nThe important pattern is saturation. In Great Britain, frequency income was superb in 2021 and 2022, then new capacity flooded a market of only a couple of gigawatts and prices fell by around 80%. Owners moved to arbitrage. In Texas the same thing happened to ancillary services in 2024. Arbitrage is a much deeper pool, but every added battery also flattens the spread it lives on."
+  },
+  {
+   "id": "y012",
+   "conversation_id": "k05",
+   "title": "Grid battery economics",
+   "message": "If the spread shrinks as more get built, how would you underwrite one of these?",
+   "reply": "Assume income falls and see whether the project still works.\n\nStart with the contracted floor: capacity payments plus any tolling agreement, where a utility or trader pays a fixed fee to control the battery. Size debt only against that. Everything else is equity risk.\n\nFor merchant income, avoid using last year's average. Build a price series with more storage in it, usually from a consultant's dispatch model, then cut it by another 20 to 30% for the fact that no operator captures the perfect-foresight spread. Real capture is often 70 to 85%.\n\nThen look at the physical side. Cells lose perhaps 2 to 3% of capacity each year, faster with heavy cycling. The warranty limits cycles, commonly one or two a day, so a model that cycles three times is fiction. Allow for adding modules around year eight to ten.\n\nThree questions kill bad projects quickly. When is the grid connection date, and is it firm? What duration is it, since one-hour systems are being squeezed towards two and four? Who takes the hit if the optimiser underperforms?\n\nFinally, the falling cost of cells is a threat as much as a help. A competitor who builds three years from now, 30% cheaper, sets the spread you have to live on. I would want payback inside eight years on the pessimistic curve before calling it interesting."
+  },
+  {
+   "id": "y013",
+   "conversation_id": "k05",
+   "title": "Grid battery economics",
+   "message": "Which places are the most attractive then, Texas, Britain, Australia, Germany?",
+   "reply": "Quick ranking by the shape of the opportunity, with the caveat that this moves fast.\n\nAustralia: large evening spreads because of rooftop solar, and government-backed revenue floors through the Capacity Investment Scheme. Strong, but crowded with developers.\n\nGermany: less storage relative to its solar and wind, wide spreads and many negative price hours. The bottleneck is grid connection and unclear future network charges.\n\nTexas: easy to build and connect, no capacity market, income concentrated in a few scarcity days. High variance, and already saturated in ancillary services.\n\nBritain: the most mature. Income has already been through its collapse, so expectations are realistic, and longer-duration projects have a cap and floor scheme.\n\nIf you want stable returns, start with Australia's floors. If you like volatility, Texas is the purest version."
+  },
+  {
+   "id": "y014",
+   "conversation_id": "k06",
+   "title": "Costco's membership model",
+   "message": "Is it fair to say Costco is a subscription business that happens to sell groceries?",
+   "reply": "Fair as a description of profit, misleading as a description of effort.\n\nMembership fees are around 2% of sales but have made up roughly half or more of operating income, since they carry almost no cost. Merchandise is priced to about cover the cost of running the warehouses. Markups are capped at about 14% on branded goods and 15% on Kirkland, against 25% or more at a normal supermarket.\n\nBut the fee is only renewable because the merchandise operation is superb. Renewal is about 92 to 93% in the US and Canada, and it stays there because members can see the savings. If prices drifted up, the fee income would follow the renewals down.\n\nThe operating choices all serve this. A warehouse carries about 4,000 products where a supermarket has 30,000 or more, so each item has huge volume and Costco is an important buyer to each supplier. Stock turns over about 12 times a year, often before the supplier has to be paid, so suppliers fund much of the inventory. Pallets go straight to the floor.\n\nSo I would describe it as a buying club. The fee aligns the company with the customer: it earns more from keeping you than from charging you more on any item.\n\nThe test for other companies claiming the same model is whether the fee pays for a real, visible cost advantage, or is simply added on top of ordinary prices."
+  },
+  {
+   "id": "y015",
+   "conversation_id": "k06",
+   "title": "Costco's membership model",
+   "message": "What would be the early warning signs that it's breaking?",
+   "reply": "In rough order of how early they would show:\n\n1. Renewal rate slipping, particularly among first-year members and those who signed up online, who renew less.\n2. The gap between fee growth and member growth. If fees grow only because of price rises, the base has stalled.\n3. Gross margin creeping up without an obvious mix reason. It sounds good but means the promise is being spent.\n4. Product count rising. Discipline on range is what gives buying power.\n5. Traffic falling while the average basket grows, which often just reflects inflation.\n\nRenewal is the one to watch every quarter. A drop of half a point sounds trivial and would be significant, because it has been so stable."
+  },
+  {
+   "id": "y016",
+   "conversation_id": "k07",
+   "title": "Ocado and warehouse robots",
+   "message": "Give me the bull and bear case for Ocado selling its robot warehouses to other grocers.",
+   "reply": "Bull case. Online grocery is brutally hard to do profitably by having staff walk the aisles of a shop. Ocado's grid, where robots shuttle over stacked crates and bring items to pickers, gets far more items per labour hour. Partners such as Kroger pay upfront fees and then a share of the sales capacity installed. Each additional site reuses software already written, so margins should climb with scale. Robotic arms picking individual groceries cut labour further.\n\nBear case. Large centralised warehouses need dense demand to fill them, and many regions lack it. Kroger paused its roll-out, then in late 2025 announced it would close several sites, and a Canadian partner stopped expansion too. The warehouses are expensive, Ocado funds much of the equipment, and so growth absorbs cash. Meanwhile shoppers have shown they like one-hour delivery from nearby stores, which suits Instacart, DoorDash and store picking rather than sheds outside town.\n\nWhat separates the two is utilisation. A half-full automated site has a worse cost per order than people with trolleys, because robots and building are fixed cost.\n\nThe evidence to look for is a partner ordering a second and third site after running the first for two years. Repeat orders from an informed customer would answer most of the argument, and cancellations have so far pointed the other way."
+  },
+  {
+   "id": "y017",
+   "conversation_id": "k08",
+   "title": "Container shipping cycles",
+   "message": "Why is container shipping such an awful business for most of its history, and what happened in 2021?",
+   "reply": "It has nearly every feature that destroys returns. Ships take two to three years to arrive after ordering, last around 25 years, and are ordered in bunches when rates are high, so supply lands after demand has cooled. The service is almost undifferentiated. Once a vessel is scheduled, filling an empty slot costs very little, so lines cut rates down to marginal cost. And governments have propped up national carriers, which keeps weak capacity afloat.\n\nIn 2021, demand for goods jumped while ports jammed. Ships queuing outside Los Angeles were in effect removed from the fleet, perhaps 10 to 12% of capacity at the worst. With supply fixed in the short run, the price rose until someone gave up: spot rates from Asia to the US west coast went from under $2,000 to more than $15,000 per forty-foot box. Maersk earned more in 2022 than in the previous decade or so combined.\n\nThen the pattern reasserted itself. Lines used the money to order an enormous number of ships. Rates collapsed in 2023, and were rescued by the Red Sea diversions around Africa from late that year, which lengthened trips and again absorbed vessels.\n\nThe lesson is that the price is set by effective capacity, meaning ships multiplied by speed and adjusted for delay, and not by the number of hulls.\n\nCosts explain who survives the bad years. Larger vessels burn less fuel per box, so each line is individually right to order giant ones, and together they create the glut that ruins the rate. Lines with cheap ships bought in a slump do well, and those that chartered at the top suffer for years; Hanjin went bankrupt in 2016 for essentially that reason.\n\nConsolidation has helped a little. Three alliances now control most long-distance trade and will cancel sailings to protect rates, which they did not do well before 2016. But the order book, at more than a quarter of the fleet, is the number I would keep in front of me."
+  },
+  {
+   "id": "y018",
+   "conversation_id": "k08",
+   "title": "Container shipping cycles",
+   "message": "Maersk bought warehouses and air freight to become an \"integrator\". Good idea or empire building?",
+   "reply": "The reasoning is decent; the evidence is mixed.\n\nThe good argument: ocean freight is volatile and undifferentiated, while customers dislike coordinating a carrier, a customs broker, a trucker and a warehouse. A company that handles all of it can charge for reliability and hold on to customers.\n\nThe sceptical argument: freight forwarders like DSV and Kuehne+Nagel already do this with almost no assets, choosing the best ship for the customer each week. Maersk's offer comes tied to its own vessels. Those forwarders also stopped favouring Maersk once it became a rival. And the acquisitions were paid for at the top, with cash from the boom.\n\nLogistics margins have been in the low to mid single digits, below target. MSC made the opposite bet, spending on ships and terminals, and passed Maersk to become the largest line.\n\nI would judge it on one figure: logistics operating margin through a year when ocean rates are poor. Above 6% and the idea is working. Below 4% it was mainly diversification."
+  },
+  {
+   "id": "y019",
+   "conversation_id": "k09",
+   "title": "Kelly and position sizing",
+   "message": "Walk me through the Kelly criterion and why everyone who uses it says use half.",
+   "reply": "Kelly answers one question: what fraction of capital, bet repeatedly, makes wealth grow fastest over the long run?\n\nFor a simple bet paying b to 1 with win probability p, the fraction is f = p − (1 − p)/b. With even odds and p = 0.6, that is 20%. For an investment with roughly normal returns it becomes the excess return divided by the variance: 5% excess with 20% volatility gives 0.05/0.04 = 1.25, meaning 125% invested.\n\nIt comes from maximising the expected logarithm of wealth.\n\nWhy half. The growth curve as a function of f is a parabola near its top. Betting half of the optimum gives three quarters of the maximum growth with half of the volatility. Betting double gives zero excess growth and terrifying swings. So errors are lopsided: too small costs little, too large costs a lot.\n\nAnd you will make errors, because p and expected return are guesses. An overestimate of your edge pushes f up. If your estimate of the edge is twice the truth, full Kelly puts you exactly at the point where growth vanishes, while half Kelly puts you at the true optimum.\n\nThere is a behavioural reason too. Under full Kelly, the chance of at some point falling to half of your starting wealth is about 50%. Few people sit through that without changing the plan.\n\nA worked case. You think a share is worth 30% more than its price over two years, with a 60% chance of being right and a loss of 30% otherwise. That is an even-money bet at p = 0.6, so full Kelly says 20% of your capital times the inverse of the 30% stake lost, or about 67% of the portfolio. Half is 33%. Both sound absurd for one share, and that tells you something: the formula assumes the 60% is known. Put in 53% and the full answer drops to 20%.\n\nFor a stock portfolio, I would use it to rank positions and to set a ceiling, and not take its exact output literally."
+  },
+  {
+   "id": "y020",
+   "conversation_id": "k09",
+   "title": "Kelly and position sizing",
+   "message": "How does that extend to several stocks at once that move together?",
+   "reply": "The scalar formula becomes a matrix one: f = Σ⁻¹μ, where μ is the vector of excess returns and Σ is the covariance matrix. It is the same direction as the mean-variance portfolio, with the scale fixed by log utility.\n\nThe effect of correlation is what you would hope. Two identical ideas each deserving 20% on their own should share the 20%, not take 40%. If two holdings have correlation 0.8, the joint answer gives each only a little more than half of its solo size.\n\nThe practical trouble is the inverse. Small errors in μ are blown up along directions where Σ has tiny eigenvalues, so you get huge long and short pairs in similar stocks. Three standard remedies: shrink the covariance towards a simple structure, shrink the expected returns towards a common value, or impose limits such as no shorting and a cap of 10% each.\n\nBy hand, group holdings by the thing that would hurt them all, for example \"AI capital spending falls\", size the group as if it were one position, then divide within it."
+  },
+  {
+   "id": "y021",
+   "conversation_id": "k09",
+   "title": "Kelly and position sizing",
+   "message": "What cap per position would you suggest for someone running about 15 names?",
+   "reply": "For 15 names, equal weight is about 6.7%, so a sensible ladder is 4% for a starter position, 7% for a normal one and 10 to 12% at cost for the very best. Let winners drift to about 15% before trimming.\n\nThen add a limit by theme: no more than 30% exposed to one shared cause of loss.\n\nA quick sanity check is to ask what happens if a holding halves. At 10% that costs 5% of the portfolio, which is painful and recoverable. If the answer makes you wince, the size is wrong regardless of what a formula says."
+  },
+  {
+   "id": "y022",
+   "conversation_id": "k10",
+   "title": "Forecast calibration",
+   "message": "I want to score my own predictions. What's a Brier score and is it the right thing for me?",
+   "reply": "It is the average squared gap between the probability you gave and what happened, with 1 for yes and 0 for no. Say 80% and it happens: (0.8 − 1)² = 0.04. Say 80% and it does not: 0.64. Lower is better. Always saying 50% earns 0.25, so that is the number to beat.\n\nIt is a proper score, meaning your best strategy is to state what you really believe. That is not true of \"percentage I got right\", which rewards rounding everything to certain.\n\nIt splits into two useful parts. Calibration asks whether things you call 70% happen about 70% of the time. Resolution asks whether you move away from the base rate when you should. You can be perfectly calibrated and useless by always quoting the base rate.\n\nIs it right for you? Mostly. With investing forecasts, two cautions.\n\nFirst, sample size. With 30 predictions, the noise swamps any difference between a good year and a bad one. You need a hundred or more before the calibration curve means much, so make many small forecasts with short horizons, not five grand ones a year.\n\nSecond, compare with something. A score of 0.18 is excellent on hard questions and poor on easy ones. Write down the base rate or market-implied probability beside your own number and report the difference between the two scores.\n\nLog score is the alternative. It punishes confident mistakes far more harshly, going to infinity if you say 100% and are wrong. I would begin with Brier because it is forgiving and easy to explain."
+  },
+  {
+   "id": "y023",
+   "conversation_id": "k10",
+   "title": "Forecast calibration",
+   "message": "What kinds of question should I be writing down? Mine keep turning out unresolvable.",
+   "reply": "A forecast is resolvable if a stranger could settle it from a named source on a named date. So each needs four parts: the event, a threshold, a deadline and where you will look.\n\nBad: \"Margins at the chipmaker will improve.\" Good: \"Gross margin in the Q3 release, reported before 30 November, will be above 52%.\"\n\nAim for a mix. Company numbers for the next quarter resolve fast. Events such as an approval, a departure or a deal closing test base rates. A few long ones, over a year, matter to your actual theses.\n\nBreak big beliefs into small ones. \"This company wins\" cannot be scored, but it implies several things that should be visible within six months: customer count, pricing, a second product shipping. If those fail, you have learned something long before the big claim resolves.\n\nFinally, decide the awkward cases in advance. What if the company changes its reporting segments, or is acquired? \"Void if the metric is no longer disclosed\" is enough."
+  },
+  {
+   "id": "y024",
+   "conversation_id": "k10",
+   "title": "Forecast calibration",
+   "message": "My 90% predictions come true about 70% of the time. How do I fix that?",
+   "reply": "That is standard overconfidence, and the most common pattern there is.\n\nThe mechanical fix is to pull your numbers towards the middle. When your gut says 90, write 75 and see how the next fifty resolve. It feels wrong and it works.\n\nThe better fix is to change where you start. Begin with the base rate for that kind of event, then adjust for the specifics, instead of starting from the story. Before you write anything above 85%, list two concrete ways it could fail. If you can list them quickly, it was not a 90.\n\nAlso check whether the misses are clustered. If most come from one subject or one kind of claim, such as timing, you do not have a general problem. People are frequently right about what and wrong about when."
+  },
+  {
+   "id": "y025",
+   "conversation_id": "k11",
+   "title": "When to sell",
+   "message": "I'm decent at buying and terrible at selling. How should I decide when to sell a stock?",
+   "reply": "Decide the reasons in advance, because at the moment of selling your judgement is being pulled around by the purchase price.\n\nThere are only four good reasons.\n\nThe thesis broke. When you buy, write two or three facts that must stay true. If one fails, sell, whatever the price. This is the one people avoid, because it means admitting error, and they quietly invent a new reason for holding.\n\nThe price got ahead. Work out what growth the current price requires. If you would need heroic assumptions to buy today, trim.\n\nSomething better appeared. Only if clearly better, since switching has tax and trading costs and you know the old one more thoroughly.\n\nIt became too large. This is a risk decision and says nothing about quality.\n\nBad reasons: it went up, it went down, you are bored, someone clever sold.\n\nA test that cuts through a lot: if you held cash today, would you buy this at this price in this size? If not, why do you own it? Studies of professional managers found their buying added value while their selling was worse than picking a holding at random, largely because they sold whatever had moved most and gave it no real analysis. So give the sale the same written page you give a purchase.\n\nFor winners, sell in thirds. It spares you the need to be exactly right and reduces regret either way."
+  },
+  {
+   "id": "y026",
+   "conversation_id": "k11",
+   "title": "When to sell",
+   "message": "Can you give me a template for the pre-mortem I'd write when buying?",
+   "reply": "Keep it to one page.\n\n1. What I am buying and why it is mispriced, in two sentences.\n2. Three facts that must remain true, each with where I will check it.\n3. It is three years later and I have lost half. Write the story of what happened, in the past tense. Then write a second story with a different cause.\n4. The earliest visible sign of each story.\n5. What I will do if I see it: sell, halve, or investigate within a week.\n6. Probability that I lose more than 30%.\n7. Date for the next review.\n\nThe past tense in step 3 matters. \"What could go wrong\" gets polite generalities, while \"it went wrong, explain\" gets specifics.\n\nReread it before every decision about the holding, and never edit the original. Add dated notes beneath."
+  },
+  {
+   "id": "y027",
+   "conversation_id": "k12",
+   "title": "Lintel: landlord app data model",
+   "message": "I'm building Lintel, an app for small landlords with 1 to 20 units. What's the right data model for rent, so I don't regret it in a year?",
+   "reply": "Model it as a ledger from the first day. Most of the regret in property software comes from storing a balance as a number that gets edited.\n\nCore tables: property, unit, person, tenancy, charge, payment and allocation. A tenancy joins one unit to one or more people over dates. That matters because joint tenants, replacements and renewals all happen, and a tenant_id column on unit cannot express them.\n\nA charge is something owed: rent for March, a late fee, a repair bill. A payment is money that arrived. An allocation says how much of a payment settled which charge. The balance is always computed as charges minus payments. It is never stored, except as a cache you can rebuild.\n\nRules that save pain:\n\n- Money in integer pence or cents, with a currency column.\n- Never update or delete a financial row. Correct a mistake with a reversing entry that points at the original.\n- Keep the due date separate from the date recorded.\n- Rent changes are rows with an effective date, not an edit to the tenancy.\n\nGenerate charges with a scheduled job that is safe to run twice. A unique constraint on (tenancy, period, type) is enough to guarantee that.\n\nLeave out for now: full double-entry accounts, tax categories and multi-currency. With the structure above you can derive double-entry later. You cannot derive history that you overwrote.\n\nOn screens, resist showing the raw ledger to landlords. They want one line per tenancy: paid, part paid, or late by so many days. All of that is a view over the three tables, and because it is computed, the list, the tenancy page and the yearly export can never disagree with each other. Write one function that returns the balance as of a given date and use it everywhere, including in tests. \"What did this person owe on 5 April?\" will be asked, usually by an accountant.\n\nOne question to settle early is whether several landlords can share a property. If yes, put ownership in its own table with a percentage. Adding that later touches every report."
+  },
+  {
+   "id": "y028",
+   "conversation_id": "k12",
+   "title": "Lintel: landlord app data model",
+   "message": "How should Lintel handle partial payments and somebody paying from the wrong bank account?",
+   "reply": "Those are two separate problems: matching money to a person, then matching it to a debt.\n\nMatching to a person. Import each bank line as an unmatched payment and suggest a tenancy using the reference, amount and past payer names. Let the landlord confirm, and remember the payer account so that a parent or employer who pays once is recognised next time. Never auto-confirm the first occurrence.\n\nMatching to a debt. Allocate to the oldest charge first by default, and let the landlord override it. A payment of 600 against rent of 900 leaves that charge 300 short, which the ledger shows without any special state.\n\nIf money arrives for no known reason, keep it as credit on the tenancy. Do not force it onto a charge."
+  },
+  {
+   "id": "y029",
+   "conversation_id": "k12",
+   "title": "Lintel: landlord app data model",
+   "message": "Security deposits: same ledger or something separate in Lintel?",
+   "reply": "Same mechanism, separate account. A deposit is not the landlord's income. It is money held for someone else, and in many places the law requires it to be kept in a protected scheme or separate account within a deadline. In England it is 30 days.\n\nSo give each tenancy a deposit account with its own entries: received, registered (with scheme reference and date), deductions proposed, deductions agreed, and returned. Never let it net against rent arrears automatically. A landlord who does that informally can end up owing a penalty.\n\nTwo features landlords will love. A countdown until the registration deadline. And an end-of-tenancy screen where each deduction must have a photo and an amount, compared with the check-in inventory. Disputes are mostly lost for lack of evidence.\n\nMake the jurisdiction a property of the unit, with rules in a table: maximum deposit, deadline, interest required. You will want to add places without writing code each time."
+  },
+  {
+   "id": "y030",
+   "conversation_id": "k12",
+   "title": "Lintel: landlord app data model",
+   "message": "What would you charge for Lintel and how would you get the first 50 customers?",
+   "reply": "Pricing: free for one unit, then about £8 a month for up to five and £20 up to twenty. Landlords compare it with a spreadsheet, which costs nothing, so the first paid feature should be something a spreadsheet cannot do: bank matching and automatic reminders. Avoid charging per unit at this size, because it makes people hide units from you.\n\nFirst 50 customers, one at a time. Local landlord associations hold monthly meetings and are always short of speakers. Offer a talk on deposit rules, not on your product. Online landlord forums work if you answer questions for a month before mentioning anything. Bookkeepers who serve landlords are the best channel, because each brings ten.\n\nFor the first twenty, import their spreadsheet for them, by hand if necessary. The switch is the obstacle, not the price. You will also see twenty real spreadsheets, which is better product research than any interview.\n\nAim to learn one thing: do they still open it in the third month? If rent day brings them back without a nudge, then spend on growth."
+  },
+  {
+   "id": "y031",
+   "conversation_id": "k13",
+   "title": "Tenant behind on rent",
+   "message": "Need a polite but firm message to a tenant who's two weeks late for the first time. Good tenant otherwise.",
+   "reply": "Here is a version that assumes a mistake but asks for a date.\n\n\"Hi, I hope you're well. I noticed that this month's rent, due on the 1st, hasn't reached my account yet. It may simply be a bank hiccup, so could you check? If something has come up, let me know and we can agree a date that works. Otherwise please could you send it by Friday. Thanks very much.\"\n\nKeep it in writing, and keep it short. If Friday passes, the next message should state the amount, the date and what happens next, without the friendly guesses.\n\nIf they do propose instalments, confirm the amounts and dates by email so that both of you have the same record."
+  },
+  {
+   "id": "y032",
+   "conversation_id": "k13",
+   "title": "Tenant behind on rent",
+   "message": "Same flat, the boiler has stopped working. What am I obliged to do and how fast? England.",
+   "reply": "Heating and hot water are your responsibility under section 11 of the Landlord and Tenant Act 1985, and it applies whatever the tenancy agreement says. It also applies even though rent is late; you cannot hold back a repair because of arrears.\n\nThe law says a reasonable time, not a number of days. In practice, losing heat in winter is treated as urgent, so expect 24 to 48 hours for someone to attend, sooner if there is a young child or an elderly person.\n\nWhat I would do today: reply in writing to acknowledge it, book a Gas Safe registered engineer, and drop off a couple of electric heaters. If a part has to be ordered, tell them the date. Offer something towards the electricity used by the heaters.\n\nKeep the engineer's report and invoice. The repair is normally deductible against rental income, and replacing a like-for-like boiler generally is as well. Also check that the annual gas safety certificate is up to date while the engineer is there, since it is a legal requirement and you will save a visit."
+  },
+  {
+   "id": "y033",
+   "conversation_id": "k14",
+   "title": "Group actions and Sylow",
+   "message": "Can you explain group actions so that orbit-stabiliser feels obvious rather than like a trick?",
+   "reply": "Think of an action as a group moving points around. Fix one point x and ask where it can go. That set is the orbit. Now ask which elements leave x where it was. That is the stabiliser, and it is a subgroup.\n\nTake two elements g and h that send x to the same place. Then h⁻¹g sends x back to x, so it is in the stabiliser, which says that g and h lie in the same left coset. The argument runs backwards too. So \"where x lands\" and \"which coset you are in\" are the same information, and there is a bijection between points of the orbit and cosets of the stabiliser. Count both sides: |orbit| = |G| / |stabiliser|.\n\nPicture the rotations of a cube acting on its faces. One face can go to any of 6 places. Rotations that keep it fixed are the 4 turns about its axis. So the group has 6 × 4 = 24 elements. Do the same with vertices: 8 × 3 = 24. With edges: 12 × 2 = 24. Three different counts of the same group, and none required listing rotations.\n\nThat is the habit to build: to find the size of a group, find something it acts on where the orbit and stabiliser are both easy.\n\nTwo actions you will use constantly. G acting on itself by conjugation, where orbits are conjugacy classes and the stabiliser is the centraliser; this gives the class equation. And G acting on the left cosets of a subgroup H, which gives a homomorphism into a symmetric group and often shows that a normal subgroup must exist."
+  },
+  {
+   "id": "y034",
+   "conversation_id": "k14",
+   "title": "Group actions and Sylow",
+   "message": "How do the Sylow theorems come out of that?",
+   "reply": "Each one is a well-chosen action.\n\nExistence. Let |G| = pᵃm with p not dividing m. Let G act by left multiplication on the subsets of size pᵃ. The number of these subsets is not divisible by p, so some orbit has size not divisible by p. The stabiliser of a subset in that orbit then has order divisible by pᵃ. It also has at most pᵃ elements, since it acts freely on the subset. So it is exactly a Sylow subgroup.\n\nConjugacy. Let P be a Sylow subgroup and Q any p-subgroup. Let Q act on the cosets of P. There are m of them, not divisible by p, and orbits of Q have p-power size, so some coset gP is fixed. That means Q sits inside gPg⁻¹.\n\nCounting. Let P act by conjugation on the set of Sylow subgroups. P itself is fixed, and one checks it is the only fixed one, so the number is 1 modulo p. Letting the whole group act shows that the number divides m.\n\nOne lemma does all the work: when a p-group acts on a finite set, the size of the set is congruent modulo p to the number of fixed points. Learn that and you can rebuild the rest."
+  },
+  {
+   "id": "y035",
+   "conversation_id": "k14",
+   "title": "Group actions and Sylow",
+   "message": "Show me one: no simple group of order 30.",
+   "reply": "30 = 2 · 3 · 5. Let n₅ and n₃ be the numbers of Sylow 5- and 3-subgroups.\n\nn₅ divides 6 and is 1 mod 5, so it is 1 or 6. n₃ divides 10 and is 1 mod 3, so it is 1 or 10.\n\nSuppose neither is 1. Six subgroups of order 5 meet pairwise in the identity, which gives 6 × 4 = 24 elements of order 5. Ten subgroups of order 3 give 10 × 2 = 20 elements of order 3. That is 44 elements in a group of 30, a contradiction.\n\nSo one of them equals 1, and a unique Sylow subgroup is normal. Hence the group is not simple.\n\nThe element count works here because the primes appear to the first power. For something like order 12, subgroups of order 4 can overlap, and you need to be more careful."
+  },
+  {
+   "id": "y036",
+   "conversation_id": "k15",
+   "title": "Swapping limits and integrals",
+   "message": "When am I allowed to swap a limit and an integral? I keep doing it on instinct.",
+   "reply": "The honest default is: not allowed, until one of three theorems says so.\n\nUniform convergence on a bounded interval. If fₙ → f uniformly on [a, b], the integrals converge, because the difference is at most (b − a) times the largest gap. Simple, but uniform convergence is a lot to ask, and it fails on unbounded domains.\n\nMonotone convergence. If fₙ ≥ 0 and increases to f, the swap is valid, even when the answer is infinite. This is the right tool for series of non-negative terms.\n\nDominated convergence. If fₙ → f pointwise and there is a single integrable g with |fₙ| ≤ g for all n, the swap is valid. This is the one you will use nine times in ten.\n\nTwo examples to keep in your head as warnings. Let fₙ be n on (0, 1/n) and zero elsewhere. It tends to 0 at each point, while every integral is 1. The mass escapes upwards into a spike. Now let fₙ be 1 on [n, n + 1]. Again it tends to 0 and the integral stays 1. The mass escapes to infinity sideways. A dominating function forbids both, because it traps everything beneath a finite area.\n\nSo the working procedure is: find the pointwise limit, then look for g by taking the supremum over n of |fₙ(x)|. If that supremum is integrable, you are done. If not, the swap may well be false, so test it against the spike."
+  },
+  {
+   "id": "y037",
+   "conversation_id": "k15",
+   "title": "Swapping limits and integrals",
+   "message": "And differentiating under the integral sign, is that the same theorem?",
+   "reply": "Yes, applied to difference quotients.\n\nLet F(t) = ∫ f(x, t) dx. Then (F(t + h) − F(t))/h is the integral of (f(x, t + h) − f(x, t))/h. By the mean value theorem that quotient equals ∂f/∂t at some intermediate point. So if |∂f/∂t| ≤ g(x) for all t near the point, with g integrable, dominated convergence lets h → 0 inside.\n\nThe detail people miss is that the bound has to hold for a whole neighbourhood of t, not only at the single t you want. It is fine for the neighbourhood to be small.\n\nStandard example: F(t) = ∫₀^∞ e^(−tx) dx = 1/t for t > 0. The derivative in t is −x e^(−tx). For t > a > 0 this is bounded by x e^(−ax), which is integrable. So you may differentiate as often as you like, and you get ∫ xⁿ e^(−tx) dx = n!/tⁿ⁺¹ with no integration by parts."
+  },
+  {
+   "id": "y038",
+   "conversation_id": "k15",
+   "title": "Swapping limits and integrals",
+   "message": "What's the difference between uniform continuity and uniform convergence? I mix up the words.",
+   "reply": "They are about different objects.\n\nUniform continuity concerns one function and asks whether a single δ works at every point. On all of ℝ, x² is continuous but not uniformly so, because it steepens and δ has to shrink as you move out.\n\nUniform convergence concerns a sequence of functions and asks whether a single N works at every point. On [0, 1), xⁿ tends to 0 pointwise but not uniformly, since near 1 you must wait ever longer.\n\nThe word \"uniform\" means the same in both cases: the choice does not depend on x. In symbols, it moves \"for all x\" to after \"there exists\".\n\nThe connection worth remembering is that a uniform limit of continuous functions is continuous."
+  },
+  {
+   "id": "y039",
+   "conversation_id": "k16",
+   "title": "KKT and duality",
+   "message": "Give me intuition for the KKT conditions. I can apply them but they feel like a checklist.",
+   "reply": "Picture a ball rolling down a landscape inside a fenced field. It stops where no permitted move goes downhill.\n\nIf it stops away from any fence, the slope is zero: ∇f = 0. If it stops against a fence, the slope can be non-zero, as long as the fence pushes back exactly. That push is λ∇g, and balance of forces reads ∇f + λ∇g = 0. This is stationarity.\n\nThe remaining conditions describe how fences behave. A fence can push you inwards but cannot pull you, so λ ≥ 0. A fence you are not touching exerts no force, so λ g(x) = 0. That is complementary slackness. And you have to be inside the field, so g(x) ≤ 0. Nothing on the checklist is arbitrary once you see λ as a force.\n\nλ also has units and a meaning. It is the rate at which the best value improves if you move the fence outwards by a small amount. Economists call it a shadow price. If the limit is \"at most 100 hours of machine time\" and λ = 30, an extra hour is worth 30.\n\nWhen do the conditions decide the matter? For a convex problem with a mild regularity condition (Slater's: some point strictly inside every fence), they are necessary and sufficient, so any solution of the system is a global optimum. Without convexity they are only necessary, and they will also be satisfied by some saddle points and local optima.\n\nThe regularity condition is there because at a badly formed corner, the fences' normals may fail to span the directions needed to balance the slope."
+  },
+  {
+   "id": "y040",
+   "conversation_id": "k16",
+   "title": "KKT and duality",
+   "message": "How does the dual problem fit in, and why would I ever solve that instead?",
+   "reply": "Replace each hard fence with a price for crossing it. The Lagrangian is L(x, λ) = f(x) + λg(x). For fixed prices, minimise over x with no restrictions, and call the result d(λ). Since breaking rules is now merely expensive, d(λ) is never above the true optimum. So each λ ≥ 0 gives a lower bound, and the dual problem is to find the best one.\n\nFor convex problems with Slater's condition the best bound is exact. That is strong duality, and the prices that achieve it are the KKT multipliers.\n\nReasons to solve the dual:\n\n- Size. If there are a million variables and ten constraints, the dual has ten variables.\n- A certificate. A feasible x with cost 105 and a λ with bound 100 prove you are within 5 of the best, even if you stop early.\n- Structure. Prices can split a joint problem into independent ones. Departments each optimise given the price of a shared resource, and a coordinator adjusts the price.\n- Kernels. The support vector machine's dual depends on data only through inner products.\n\nThe dual is always concave in λ, even when the original is a mess, so it is also used for bounds in integer programming."
+  },
+  {
+   "id": "y041",
+   "conversation_id": "k17",
+   "title": "Shrinkage estimators",
+   "message": "Why does shrinking estimates toward the average give better predictions? It feels like cheating.",
+   "reply": "Because the most extreme observations are extreme partly through luck, and luck does not repeat.\n\nSuppose 50 shops each report a month's conversion rate. Observed spread is real difference plus noise, so it is wider than the true spread. The shop at the top probably is good, and probably also had a good month. The best prediction for next month sits between its figure and the group mean.\n\nHow far to pull is given by a ratio. With true variance τ² between shops and noise variance σ² for each measurement, the best weight on the shop's own number is τ²/(τ² + σ²). A shop with ten times the data has smaller σ² and is pulled less. With almost no data, you predict the average.\n\nThe surprising part is Stein's result from the 1950s: when estimating three or more means at once under squared error, raw averages are beaten by a shrunken version for every possible value of the truth, even if the quantities are unrelated. You pay with a little bias and gain more in reduced variance.\n\nIt is the same thing as a Bayesian posterior mean with a normal prior, and the same thing as ridge regression, where the penalty strength plays the part of σ²/τ².\n\nWhen it misleads: if one unit truly is unlike the others, the group is the wrong reference and you will pull it too far. Choosing the comparison group is where judgement enters. And if you only care about one particular item, the guarantee about the total does not promise an improvement for it."
+  },
+  {
+   "id": "y042",
+   "conversation_id": "k17",
+   "title": "Shrinkage estimators",
+   "message": "How do I pick between ridge and lasso for a regression with 200 predictors and 500 rows?",
+   "reply": "Ask what you believe about the predictors.\n\nIf many each matter a little, ridge. It shrinks everything smoothly and copes well with correlated columns by sharing weight between them.\n\nIf only a few matter and the rest are junk, lasso. It sets coefficients exactly to zero. With correlated columns, though, it picks one almost arbitrarily, so do not read the selection as \"these are the true causes\". Refit on resampled data and see how often each is chosen.\n\nIf you are not sure, elastic net combines both.\n\nWith 500 rows, choose the penalty by ten-fold cross-validation and standardise the columns first. If the rows are ordered in time, use forward-looking splits instead of random folds. Then compare both with a very plain model of five sensible predictors. It wins more often than people expect."
+  },
+  {
+   "id": "y043",
+   "conversation_id": "k18",
+   "title": "Marrow: searching my notes",
+   "message": "Marrow is my side project, a search box over about 40,000 of my own notes. Keyword or embeddings, or both?",
+   "reply": "Both, combined simply. They fail in different places.\n\nKeyword search (BM25) is excellent at names, codes, rare terms and exact phrases. It finds nothing if you wrote \"car\" and search \"vehicle\". Embeddings catch the paraphrase but are vague about names and numbers, and always return something, even when nothing is relevant.\n\nFor 40,000 notes you do not need a separate vector database. Postgres with full-text search and pgvector will hold both. SQLite would also do.\n\nPipeline:\n\n1. Split each note into passages of about 200 to 400 words, at paragraph breaks, and put the note's title at the head of each passage.\n2. Run both searches and take the top 50 from each.\n3. Merge by reciprocal rank fusion: score = sum of 1/(60 + rank). It uses only positions, so you avoid comparing scores that live on different scales.\n4. Optionally rerank the top 20 with a cross-encoder. This usually gives the largest single quality jump.\n5. Group by note so one long note does not fill the page.\n\nBuild a small test before tuning anything: 40 questions you have really asked yourself, with the notes that answer them. Without that you will spend weeks tuning by feel.\n\nSkip for now: query rewriting by a language model, knowledge graphs and fine-tuned embeddings. Each can help, but each is hard to judge until the test exists."
+  },
+  {
+   "id": "y044",
+   "conversation_id": "k18",
+   "title": "Marrow: searching my notes",
+   "message": "Marrow returns junk when there's no good answer. How do I make it say \"nothing found\"?",
+   "reply": "Nearest neighbour search always has a nearest neighbour, so you need a separate decision about whether the best is good enough.\n\nA fixed cosine cutoff is the obvious try and usually disappoints, because typical similarity shifts with the length and style of the query. Better signals:\n\n- The reranker's score. A cross-encoder is trained to judge relevance, so a threshold there means something.\n- The gap between the first result and the crowd, say the 50th. When something is a real match it stands out. When nothing is, scores are flat.\n- Agreement. If keyword and embedding search share no results in their top ten, be suspicious.\n\nSet the threshold from data. Add 30 questions to your test whose answer is definitely not in the notes, then plot scores for the answerable and unanswerable groups and choose the point that suits you. For personal search I would accept some silence in return for trust.\n\nAnd show it honestly: \"Nothing close. The nearest was this.\" The user can then judge."
+  },
+  {
+   "id": "y045",
+   "conversation_id": "k18",
+   "title": "Marrow: searching my notes",
+   "message": "Search in Marrow takes 1.8 seconds. Where would you look first?",
+   "reply": "Measure the stages before guessing. Log the time for embedding the query, each search, the merge and the reranking.\n\nMy bet, in order:\n\n1. The embedding call. A network trip to an API can be 200 to 600 ms. A small local model takes about 10 to 20 ms, and caching repeated queries is free.\n2. The reranker on a CPU. Twenty passages of 400 words may take a second. Try fewer or shorter passages, or a smaller model.\n3. A missing index. Run EXPLAIN ANALYZE. A sequential scan of 150,000 vectors is noticeable. An HNSW index should bring it to a few milliseconds.\n4. Loading whole notes from the database when you only need the snippets.\n\nRun the keyword and vector searches at the same time, not one after the other. Also display keyword results immediately and let the improved order arrive after. It feels instant even if the total does not change."
+  },
+  {
+   "id": "y046",
+   "conversation_id": "k18",
+   "title": "Marrow: searching my notes",
+   "message": "When I edit a note, how do I keep the Marrow index in sync without re-embedding everything?",
+   "reply": "Hash each passage. On save, split the note again, compare hashes with those stored, embed only the passages that are new, and delete those that vanished. Most edits touch one passage.\n\nDo it through a queue, not inside the save. Write the note and a \"needs indexing\" row in the same transaction, then let a worker clear the rows. If the embedding service is down, nothing is lost.\n\nStore the model name and version beside each vector. When you change the model, the old and new vectors cannot be compared, so you fill a second column in the background and switch over once it is complete."
+  },
+  {
+   "id": "y047",
+   "conversation_id": "k19",
+   "title": "Working with coding agents",
+   "message": "I use AI coding agents every day now. How do I stop them making a mess in a bigger codebase?",
+   "reply": "Most of the mess comes from giving too large a task with no way for the agent to tell that it went wrong.\n\nMake checking cheap. One command that runs type checks, lint and quick tests in under a minute, and an instruction to run it before claiming to be finished. Agents are much better at fixing a failing check than at noticing an unstated expectation.\n\nMake tasks small. One change that could be reviewed in ten minutes. For anything larger, ask for a plan first, correct the plan, then let it do step one.\n\nWrite down conventions in a short instruction file at the root: how to run things, where things live, what never to touch. Keep it below about a hundred lines. Add a line only when the agent made a mistake that the line would have prevented.\n\nProtect the tests. A common failure is that an agent weakens a test to make it pass. Review changes in test files first, and be suspicious if an assertion disappeared.\n\nWork in a branch or a separate worktree, and commit after each good step, so that undoing is trivial.\n\nWatch for duplicates. An agent that did not find your existing helper will write a second one. Asking \"search for something that already does this\" at the start helps a great deal.\n\nAnd read the diff. If you cannot explain a change, do not merge it. The time you save on typing should partly go on reviewing."
+  },
+  {
+   "id": "y048",
+   "conversation_id": "k19",
+   "title": "Working with coding agents",
+   "message": "Can I run several agents in parallel without them stepping on each other?",
+   "reply": "Yes, if you split by files and not by theme. Two agents that both need to edit the same module will conflict however well you describe the tasks.\n\nA workable routine: agree on the shared interface first and commit it. Then give each agent its own git worktree and branch, along with a list of directories it may change. Merge one at a time, running the complete checks after each.\n\nKeep database migrations, dependency upgrades and shared types with a single agent, or do them yourself beforehand.\n\nThe limit is your own attention. Two or three is comfortable for most people. Beyond that, branches wait for review, drift apart, and the merge costs what you saved."
+  },
+  {
+   "id": "y049",
+   "conversation_id": "k20",
+   "title": "Hiring the first engineer",
+   "message": "I'm a solo founder about to hire my first engineer. What should I look for that's different from a normal hire?",
+   "reply": "You are hiring someone to work without most of what makes a normal engineering job function: no specification, no second reviewer, no product manager, and priorities that change on Tuesday.\n\nSo look for these, in order.\n\nFinishing. Ask about something they carried from idea to people using it, and dig into the dull last 20%. Those who like only the beginning will leave you with six half-built things.\n\nJudgement about what not to build. Give them a real, vague problem from your backlog and see whether they ask about the user or start with architecture.\n\nRange over depth. They will touch the database, the interface, deployment and a support email in one day. A world expert in one layer is a wonderful fifth hire.\n\nDirectness. With two people, unspoken disagreement is fatal. During the process, defend a slightly wrong idea and see if they push back.\n\nWhat matters less than it seems: big company names, knowledge of your exact framework, and puzzles.\n\nFor the process, use a paid trial. Two or three days on a real task tells you more than five interviews, and lets them judge you too. Pay a proper rate and accept evenings or a weekend if they are employed.\n\nTake references seriously. Ask former colleagues, \"Would you hire them again, and for what would you not?\" The second half is where the information is.\n\nFinally, be candid about the money and runway in the first conversation. Anyone alarmed by it would have left in month four."
+  },
+  {
+   "id": "y050",
+   "conversation_id": "k20",
+   "title": "Hiring the first engineer",
+   "message": "How much equity for that person?",
+   "reply": "For a true first engineer joining before meaningful funding, 1 to 2% is typical, going higher if the salary is well below market or if nothing is built yet. After a seed round, 0.5 to 1.5%. If they are taking no salary and sharing the risk from the beginning, you are discussing a co-founder, which is a different number altogether.\n\nUse four-year vesting with a one-year cliff. Extend the period for exercising options after leaving, from the usual 90 days to several years. It costs you little and matters greatly to them.\n\nOffer two packages, one with more cash and one with more shares, and let them choose. The choice tells you something, and they will feel better about it.\n\nExplain it honestly: the percentage, the number of shares outstanding, the last valuation and the likelihood it is worth nothing."
+  },
+  {
+   "id": "y051",
+   "conversation_id": "k20",
+   "title": "Hiring the first engineer",
+   "message": "What about a contractor first instead of employing someone?",
+   "reply": "Good for a bounded piece of work you can specify: a payments integration, a mobile wrapper, a design system. Poor for the core of the product, because the understanding walks out of the door with them.\n\nIf you do it, own the repository and all accounts from day one, get written assignment of intellectual property, and ask for small merged pieces each week, not a grand delivery at the end.\n\nIt can also serve as a long trial. If after two months you find yourself asking their opinion about product decisions, make an offer.\n\nBe careful about someone who works full time for you for a year under a contractor label. Tax authorities may treat them as an employee."
+  },
+  {
+   "id": "y052",
+   "conversation_id": "k21",
+   "title": "Writing investment memos",
+   "message": "My investment memos are ten pages and nobody reads them. How would you restructure?",
+   "reply": "Put the decision at the top and make everything else optional.\n\nFirst page, five parts: what we should do and at what size; why the opportunity exists, meaning what others are getting wrong; the two or three things that must be true; what would change our mind; and what it is worth in a bad, middle and good case.\n\nA reader who stops there has what they need. Everything after is support, arranged by question and not by topic. \"Can a rival copy this?\" is a better heading than \"Competitive landscape\", because it forces an answer.\n\nThen cut. Company history goes, unless it explains the present. Market size goes, unless the thesis depends on it. Any table that is not mentioned in the text goes to an appendix.\n\nMake claims carry their evidence. \"Customers are loyal\" is an opinion. \"Of 40 customers from 2019, 36 are still paying\" can be discussed. Mark clearly which statements are facts, which are estimates and which are guesses.\n\nGive the other side its best shot. Write the argument against as someone clever who is short the stock would write it. If your summary of it sounds silly, you have not understood it yet.\n\nFinally, read it aloud. Wherever you run out of breath, split the sentence. A ten-page memo usually contains a good three-page one, and writing the first page before the research is complete shows you what you still have to find out."
+  },
+  {
+   "id": "y053",
+   "conversation_id": "k21",
+   "title": "Writing investment memos",
+   "message": "Any tips for the first sentence specifically?",
+   "reply": "State the conclusion and the reason in one line, with a number.\n\n\"We should buy a 4% position in X because the market is pricing its service contracts as if they were one-off sales.\"\n\nAvoid opening with background (\"Founded in 1987...\"), with process (\"Over the past six weeks we...\") or with hedging (\"There may be an interesting...\").\n\nA quick test: if the reader were interrupted after that sentence, could they tell somebody else what you think? If not, the real first sentence is probably at the end of your second paragraph. Move it up."
+  },
+  {
+   "id": "y054",
+   "conversation_id": "k22",
+   "title": "Learning proofs properly",
+   "message": "I read maths textbooks, follow every line, and a month later can't reproduce any proof. What should I change?",
+   "reply": "Following a proof and being able to produce it are different skills, and reading trains only the first.\n\nBefore reading a proof, close the book and try for ten minutes. You will usually fail, and the failure shows you where the difficulty is, so the author's key step has somewhere to land.\n\nAfter reading, compress it. Write the idea in one or two sentences: \"Take a maximal element, and show it must be everything, or else you could enlarge it.\" Then rebuild the details from that. If you cannot, the summary missed the idea. The details are not what you store.\n\nNext day, rebuild it from the summary on blank paper. Again after a week and after a month. Those four sittings of ten minutes beat an hour of rereading.\n\nAsk what each hypothesis is for. Drop one and look for a counterexample. A theorem whose hypotheses you can defend is hard to forget.\n\nCollect moves, not theorems. Most proofs in a course use perhaps fifteen: count in two ways, pass to a quotient, approximate by something nice, take an extremal object, and so on. Keep a list, with two examples beside each. When you are stuck, go down the list.\n\nAnd do more exercises than feels natural. A fair split is one third reading and two thirds solving. One section with most of its problems done is worth more than a chapter that you have merely read and nodded through."
+  },
+  {
+   "id": "y055",
+   "conversation_id": "k22",
+   "title": "Learning proofs properly",
+   "message": "Do flashcards work for this kind of material?",
+   "reply": "Yes for definitions, statements and key ideas. No for complete proofs.\n\nGood cards are short and have one answer: \"Definition of a compact set\", \"Which hypothesis fails for xⁿ on [0, 1)?\", \"Key trick in the proof that ℚ is countable?\" A card that asks for an entire proof takes ten minutes and you will start avoiding the deck.\n\nMake cards only after you have understood the thing, and make few: three to five per section. Fifteen minutes a day is a sensible limit.\n\nDelete cards freely. If one has annoyed you three times, it is badly written, or you do not care about it."
+  },
+  {
+   "id": "y056",
+   "conversation_id": "k23",
+   "title": "Sourdough troubleshooting",
+   "message": "My sourdough comes out dense with a gummy middle. Starter seems lively. What's wrong?",
+   "reply": "Most likely it is under-fermented. Dense crumb with a few large tunnels and a gummy centre is the classic picture.\n\nThe usual cause is a cold kitchen. Recipes that say \"four hours\" assume about 25°C. At 19°C the same dough may need eight. So judge the dough and not the clock: it should have grown by about 50 to 75%, have a domed edge where it meets the bowl, wobble when shaken, and show some bubbles.\n\nAn easy way to see it is to put a small piece of dough in a straight-sided glass and mark the level.\n\nTwo other checks. The gummy feel can simply come from cutting too soon; the crumb continues setting for at least two hours after baking. And the centre should reach about 97 to 98°C, so use a thermometer if you have one.\n\nTest the starter too: it should double within four to six hours of feeding. \"Lively\" with a few bubbles is not enough.\n\nChange only one thing next time. I would extend the first rise until the dough is up by two thirds, and keep everything else the same."
+  },
+  {
+   "id": "y057",
+   "conversation_id": "k23",
+   "title": "Sourdough troubleshooting",
+   "message": "Could I do the long rise in the fridge so it fits around work?",
+   "reply": "Yes, though the fridge should hold the second rise, not the first.\n\nLet the dough do most of its growing at room temperature in the evening, shape it, then put it in the fridge overnight, covered, for 8 to 16 hours. Bake straight from cold in the morning.\n\nPut it in too early and it barely ferments, and you are back to a dense loaf."
+  },
+  {
+   "id": "y058",
+   "conversation_id": "k24",
+   "title": "Cold radiator",
+   "message": "One radiator upstairs is hot at the bottom and cold at the top. Can I fix this myself?",
+   "reply": "Yes, that is trapped air, and it takes five minutes.\n\nTurn the heating off and let it cool. Put a cloth beneath the bleed valve, which is the small square pin at one upper end. Turn the key a quarter turn anticlockwise. Air hisses out. When water starts to dribble, close it gently.\n\nThen check the boiler pressure gauge. Letting air out lowers it, and it should read about 1 to 1.5 bar when cold. If it is below 1, top up using the filling loop.\n\nIf it is the other way round, hot at the top and cold at the bottom, that is sludge, and bleeding will not help. If the air returns every few weeks, the system is drawing it in somewhere, and that is worth a visit from a heating engineer."
+  },
+  {
+   "id": "y059",
+   "conversation_id": "k25",
+   "title": "Returning to the piano",
+   "message": "Getting back to piano after 12 years, about 25 minutes a day. How would you spend the time?",
+   "reply": "Twenty-five minutes daily is plenty, provided you do not spend it playing through things you already know.\n\nSplit it roughly like this. Five minutes of warm-up: one scale and its arpeggio, slowly, hands together, a new key each week. Twelve minutes of hard spots: take two passages of two to four bars from your current piece and work only on those. Five minutes of sight-reading something far easier than your level. Then finish by playing something for pleasure.\n\nFor the hard spots, slow down until you can play it three times in a row without a mistake, then raise the metronome a few beats. Practise hands separately if one hand is guessing. Start from the last bar and add bars backwards, so that you are always playing towards what you know.\n\nChoose pieces a level or two below where you stopped. Bach's two-part inventions, Schumann's Album for the Young, or easier Chopin waltzes are good for returning players. Your ears remember more than your fingers do, and this gap is the main frustration in the first two months.\n\nRecord yourself once a week on the phone. You will hear uneven rhythm that you do not notice while playing, and in three months the early recordings are very encouraging.\n\nStop if anything hurts. Tightness in the forearm usually means you are pressing after the key is already down."
+  },
+  {
+   "id": "y060",
+   "conversation_id": "k26",
+   "title": "Four days in Portugal",
+   "message": "Four days in Portugal in October, Lisbon and Porto. Train or car, and how would you split it?",
+   "reply": "Train. The Alfa Pendular takes about three hours between the two, tickets are cheap if bought a few weeks ahead, and a car is a nuisance in both cities.\n\nFly into one and out of the other, so that you do not double back. Two nights in each.\n\nLisbon day one: Alfama and the castle early, then the Gulbenkian museum, which is less crowded than it deserves. Day two: Belém in the morning, or a trip to Sintra if you prefer palaces. Go to Sintra on the first train, because by eleven it is a queue.\n\nPorto day three: arrive by lunch, walk the Ribeira and cross the upper deck of the Dom Luís bridge at sunset. Day four: port lodges in Gaia, or the Serralves museum and gardens.\n\nOctober is usually mild, about 15 to 23°C, though Porto can be wet. Bring shoes with grip. The polished stone pavements are slippery when it rains, and both cities are steep."
+  }
+ ],
+ "queries": [
+  {
+   "id": "r01",
+   "kind": "owner_words",
+   "question": "Lintel deposits",
+   "expected": [
+    "y029"
+   ],
+   "acceptable": [
+    "y027",
+    "y028",
+    "y030"
+   ]
+  },
+  {
+   "id": "r02",
+   "kind": "owner_words",
+   "question": "Marrow 1.8 seconds",
+   "expected": [
+    "y045"
+   ],
+   "acceptable": [
+    "y043",
+    "y044",
+    "y046"
+   ]
+  },
+  {
+   "id": "r03",
+   "kind": "owner_words",
+   "question": "Lintel pricing",
+   "expected": [
+    "y030"
+   ],
+   "acceptable": [
+    "y027",
+    "y028",
+    "y029"
+   ]
+  },
+  {
+   "id": "r04",
+   "kind": "owner_words",
+   "question": "What did you tell me about half Kelly and overestimating my edge?",
+   "expected": [
+    "y019"
+   ],
+   "acceptable": [
+    "y020",
+    "y021"
+   ]
+  },
+  {
+   "id": "r05",
+   "kind": "owner_words",
+   "question": "orbit-stabiliser with the cube rotations",
+   "expected": [
+    "y033"
+   ],
+   "acceptable": [
+    "y034"
+   ]
+  },
+  {
+   "id": "r06",
+   "kind": "owner_words",
+   "question": "HBM boom and bust, SK Hynix and Micron contracts",
+   "expected": [
+    "y006"
+   ],
+   "acceptable": [
+    "y007"
+   ]
+  },
+  {
+   "id": "r07",
+   "kind": "owner_words",
+   "question": "Alfa Pendular Lisbon Porto",
+   "expected": [
+    "y060"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "r08",
+   "kind": "owner_words",
+   "question": "Can you bring back the revenue stack explanation for a grid-scale battery, with the optimiser bit?",
+   "expected": [
+    "y011"
+   ],
+   "acceptable": [
+    "y012",
+    "y013"
+   ]
+  },
+  {
+   "id": "r09",
+   "kind": "owner_words",
+   "question": "pre-mortem template",
+   "expected": [
+    "y026"
+   ],
+   "acceptable": [
+    "y025"
+   ]
+  },
+  {
+   "id": "r10",
+   "kind": "owner_words",
+   "question": "reciprocal rank fusion, BM25 plus pgvector passages",
+   "expected": [
+    "y043"
+   ],
+   "acceptable": [
+    "y044",
+    "y045",
+    "y046"
+   ]
+  },
+  {
+   "id": "r11",
+   "kind": "paraphrase",
+   "question": "The heater in the spare bedroom only gets warm along its lower half. What do I do?",
+   "expected": [
+    "y058"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "r12",
+   "kind": "paraphrase",
+   "question": "My home-baked loaf turned out heavy and sticky inside, even though the culture was bubbling nicely.",
+   "expected": [
+    "y056"
+   ],
+   "acceptable": [
+    "y057"
+   ]
+  },
+  {
+   "id": "r13",
+   "kind": "paraphrase",
+   "question": "I'm far too sure of myself when I guess what will happen. What's the remedy?",
+   "expected": [
+    "y024"
+   ],
+   "acceptable": [
+    "y022",
+    "y023"
+   ]
+  },
+  {
+   "id": "r14",
+   "kind": "paraphrase",
+   "question": "What stops a rival from making the extreme ultraviolet tools that the Dutch company sells?",
+   "expected": [
+    "y004"
+   ],
+   "acceptable": [
+    "y005"
+   ]
+  },
+  {
+   "id": "r15",
+   "kind": "paraphrase",
+   "question": "Why would a phone network hand over its antenna sites and then pay rent to use them?",
+   "expected": [
+    "y008"
+   ],
+   "acceptable": [
+    "y009",
+    "y010"
+   ]
+  },
+  {
+   "id": "r16",
+   "kind": "paraphrase",
+   "question": "A renter of mine has no heat or hot taps. What does the law expect from me, and by when?",
+   "expected": [
+    "y032"
+   ],
+   "acceptable": []
+  },
+  {
+   "id": "r17",
+   "kind": "paraphrase",
+   "question": "What justifies moving a lim past the ∫ sign?",
+   "expected": [
+    "y036"
+   ],
+   "acceptable": [
+    "y037",
+    "y038"
+   ]
+  },
+  {
+   "id": "r18",
+   "kind": "paraphrase",
+   "question": "What slice of the company should employee number one get?",
+   "expected": [
+    "y050"
+   ],
+   "acceptable": [
+    "y049",
+    "y051"
+   ]
+  },
+  {
+   "id": "r19",
+   "kind": "paraphrase",
+   "question": "Does that big American warehouse club really live off annual dues and not off the goods?",
+   "expected": [
+    "y014"
+   ],
+   "acceptable": [
+    "y015"
+   ]
+  },
+  {
+   "id": "r20",
+   "kind": "paraphrase",
+   "question": "My entries are fine but my exits are awful. Any rules for getting out of a holding?",
+   "expected": [
+    "y025"
+   ],
+   "acceptable": [
+    "y021",
+    "y026"
+   ]
+  },
+  {
+   "id": "r21",
+   "kind": "paraphrase",
+   "question": "What makes a lookup tool admit it has no match, and not serve up rubbish?",
+   "expected": [
+    "y044"
+   ],
+   "acceptable": [
+    "y043"
+   ]
+  },
+  {
+   "id": "r22",
+   "kind": "paraphrase",
+   "question": "Why did sea freight prices explode during the pandemic and then crash?",
+   "expected": [
+    "y017"
+   ],
+   "acceptable": [
+    "y018"
+   ]
+  },
+  {
+   "id": "r23",
+   "kind": "paraphrase",
+   "question": "I can nod along to an argument in class, yet weeks afterwards I can't rebuild it on my own. Help?",
+   "expected": [
+    "y054"
+   ],
+   "acceptable": [
+    "y055"
+   ]
+  },
+  {
+   "id": "r24",
+   "kind": "paraphrase",
+   "question": "In constrained optimisation, what does the multiplier on a limit tell me in money terms?",
+   "expected": [
+    "y039"
+   ],
+   "acceptable": [
+    "y040"
+   ]
+  },
+  {
+   "id": "r25",
+   "kind": "paraphrase",
+   "question": "Two bots will be changing one repository at the same time. How do I avoid clashes?",
+   "expected": [
+    "y048"
+   ],
+   "acceptable": [
+    "y047"
+   ]
+  },
+  {
+   "id": "r26",
+   "kind": "related",
+   "question": "Do Microsoft, Amazon and Oracle own their data centres or lease them, and how should that show up in their margins when demand dips?",
+   "expected": [
+    "y001",
+    "y002"
+   ],
+   "acceptable": [
+    "y003",
+    "y008"
+   ]
+  },
+  {
+   "id": "r27",
+   "kind": "related",
+   "question": "Airlines are reporting record profits and trade on 5 times earnings. Are they actually cheap?",
+   "expected": [
+    "y007"
+   ],
+   "acceptable": [
+    "y002",
+    "y006",
+    "y017"
+   ]
+  },
+  {
+   "id": "r28",
+   "kind": "related",
+   "question": "How does Amazon Prime compare as a business? Is the fee where the profit is?",
+   "expected": [
+    "y014"
+   ],
+   "acceptable": [
+    "y015"
+   ]
+  },
+  {
+   "id": "r29",
+   "kind": "related",
+   "question": "Equinix rents space to lots of companies in the same building. What drives the return on a site like that?",
+   "expected": [
+    "y008"
+   ],
+   "acceptable": [
+    "y002",
+    "y009"
+   ]
+  },
+  {
+   "id": "r30",
+   "kind": "related",
+   "question": "A friend runs a music school and wants software for lesson fees, refunds and families who pay late or in bits. How should the money side be stored?",
+   "expected": [
+    "y027",
+    "y028"
+   ],
+   "acceptable": [
+    "y029"
+   ]
+  },
+  {
+   "id": "r31",
+   "kind": "related",
+   "question": "How many different necklaces can I make with 6 beads in 3 colours, if rotations count as the same?",
+   "expected": [
+    "y033"
+   ],
+   "acceptable": [
+    "y034"
+   ]
+  },
+  {
+   "id": "r32",
+   "kind": "related",
+   "question": "I've been shown a hydrogen electrolyser project in Spain that relies on cheap midday solar power. How do I test whether the economics hold up?",
+   "expected": [
+    "y012"
+   ],
+   "acceptable": [
+    "y011",
+    "y013"
+   ]
+  },
+  {
+   "id": "r33",
+   "kind": "related",
+   "question": "One of our eight salespeople had a spectacular quarter. Should I assume they'll be the best next quarter too?",
+   "expected": [
+    "y041"
+   ],
+   "acceptable": [
+    "y022"
+   ]
+  },
+  {
+   "id": "r34",
+   "kind": "related",
+   "question": "A friend's company wants its support staff to find similar past tickets by meaning. What design would you start from?",
+   "expected": [
+    "y043",
+    "y044"
+   ],
+   "acceptable": [
+    "y045",
+    "y046"
+   ]
+  },
+  {
+   "id": "r35",
+   "kind": "related",
+   "question": "Applied Materials: how protected is it from competitors, and how steady is its income from maintaining machines already sold?",
+   "expected": [
+    "y004",
+    "y005"
+   ],
+   "acceptable": [
+    "y002"
+   ]
+  },
+  {
+   "id": "r36",
+   "kind": "none",
+   "question": "What's a decent first telescope for looking at Saturn from a balcony?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r37",
+   "kind": "none",
+   "question": "When do I need the subjunctive in Spanish?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r38",
+   "kind": "none",
+   "question": "How often should I water tomato seedlings on a windowsill?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r39",
+   "kind": "none",
+   "question": "Explain the offside rule in football.",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r40",
+   "kind": "none",
+   "question": "Why did the Byzantine Empire last so long after the west fell?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r41",
+   "kind": "none",
+   "question": "Is it rude to leave a tip in Japan?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r42",
+   "kind": "none",
+   "question": "What aperture should I use for a group photo indoors?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r43",
+   "kind": "none",
+   "question": "Suggest a few names for a grey rescue kitten.",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r44",
+   "kind": "none",
+   "question": "Why are there two high tides a day and not one?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r45",
+   "kind": "none",
+   "question": "Winter tyres or all-season tyres for someone who mostly drives in town?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r46",
+   "kind": "trap",
+   "question": "Is Battery Park a good base for four days in New York if I'm getting around by train?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r47",
+   "kind": "trap",
+   "question": "How can I shrink a cotton shirt so it ends up closer to an average fit?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r48",
+   "kind": "trap",
+   "question": "What container is best for shipping homemade jam so the jars don't break?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r49",
+   "kind": "trap",
+   "question": "How long do I roast marrow bones, and any notes on seasoning?",
+   "expected": [],
+   "acceptable": []
+  },
+  {
+   "id": "r50",
+   "kind": "trap",
+   "question": "What size steel lintel goes over a 1.2 metre doorway in the brick wall of a small rental property?",
+   "expected": [],
+   "acceptable": []
+  }
+ ]
+}

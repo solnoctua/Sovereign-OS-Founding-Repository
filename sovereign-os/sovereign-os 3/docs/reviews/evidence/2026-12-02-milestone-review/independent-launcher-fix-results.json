@@ -1,0 +1,44 @@
+{
+  "source": "sovereign-os/sovereign-os 3/scripts/sovereign-dev.py @909c895610b04b369b84df1938b2c3c28a918f80",
+  "results": [
+    {
+      "case": "NUL",
+      "status": 1,
+      "events": []
+    },
+    {
+      "case": "control",
+      "status": 1,
+      "events": []
+    },
+    {
+      "case": "DEL",
+      "status": 1,
+      "events": []
+    },
+    {
+      "case": "unicode",
+      "status": 1,
+      "events": []
+    },
+    {
+      "case": "surrogate",
+      "status": 1,
+      "events": []
+    },
+    {
+      "case": "space",
+      "status": 1,
+      "events": []
+    },
+    {
+      "case": "valid_printable_ASCII",
+      "status": 0,
+      "events": [
+        "stop",
+        "start"
+      ]
+    }
+  ],
+  "F-1_disposition": "accepted fixed at909c895: malformed keys refused before stop/start; valid ASCII prepared key preserved exactly"
+}

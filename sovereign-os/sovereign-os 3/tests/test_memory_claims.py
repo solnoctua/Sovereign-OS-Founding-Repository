@@ -56,7 +56,7 @@ def test_model_claim_defaults_to_proposed_with_provenance(client):
     assert c["sources"]==[{"id":rec["id"],"state":"active","content":rec["content"],"sensitivity":"private"}]
     assert statuses(c)==[(None,"proposed","model")]
     assert claim(client,[rec["id"]])["origin"]=="human"
-    assert client.get("/api/memories").json()["records"]==[rec]   # evidence unchanged
+    assert client.get("/api/memories").json()["records"]==[{**rec,"effective_sensitivity":"private","sensitivity_basis":None}]   # evidence unchanged
 
 @pytest.mark.parametrize("smuggled",[{"status":"approved"},{"status":"contested"},{"history":[]},
                                      {"authoritative":True},{"supersedes_id":"x"},{"origin":"model"},{"origin":"human"}])
@@ -219,7 +219,7 @@ def test_deleting_a_claim_forgets_it(client):
     rec=create(client)
     c=claim(client,[rec["id"]])
     assert client.delete(f"/api/claims/{c['id']}").status_code==200
-    assert claims(client)=={} and client.get("/api/memories").json()["records"]==[rec]
+    assert claims(client)=={} and client.get("/api/memories").json()["records"]==[{**rec,"effective_sensitivity":"private","sensitivity_basis":None}]
 
 # 8. Export / trusted restore preserves claim state and provenance
 
@@ -238,10 +238,13 @@ def test_trusted_restore_preserves_state_and_history(client,tmp_path):
     a,b,made=lifecycle_fixture(client)
     before=claims(client)
     snapshot=client.get("/api/export").json()
-    assert snapshot["schema"]=="sovereign.v0.records.3" and len(snapshot["claims"])==6
+    assert snapshot["schema"]=="sovereign.v0.records.5" and len(snapshot["claims"])==6
     second=TestClient(create_app(str(tmp_path / "new.db")))
     assert restore(second,snapshot)=={"imported":2,"records_skipped":0,"claims_restored":6,"approved_claims_restored":1,
-                                      "claims_skipped_existing":0,"claims_skipped_conflict":0,"claims_forgotten":0}
+                                      "claims_skipped_existing":0,"claims_skipped_conflict":0,"claims_forgotten":0,
+                                      "conversations_restored":0,"conversation_turns_restored":0,
+                                      "conversations_skipped_existing":0,"conversation_turns_withheld":0,
+                                      "conversation_turns_cleared":0}
     assert claims(second)==before
     assert restore(second,snapshot)["claims_skipped_existing"]==6
     assert claims(second)==before
@@ -314,7 +317,7 @@ def test_existing_vault_migrates_without_touching_evidence(tmp_path):
                                       db.execute("SELECT * FROM tombstones").fetchall()); db.close()
     vault=Vault(path)
     db=sqlite3.connect(path)
-    assert db.execute("PRAGMA user_version").fetchone()[0]==SCHEMA_VERSION==5
+    assert db.execute("PRAGMA user_version").fetchone()[0]==SCHEMA_VERSION==8   # 0 -> 4 -> 5 -> 6 -> 7 -> 8 (ADR-0014, ADR-0025, ADR-0022)
     assert (db.execute(f"SELECT {columns} FROM records ORDER BY id").fetchall(),db.execute("SELECT * FROM tombstones").fetchall())==before
     assert db.execute("SELECT DISTINCT legacy FROM records").fetchall()==[(1,)]   # pre-claims rows are flagged legacy
     db.close()
@@ -358,7 +361,7 @@ def test_claims_are_never_sent_to_cloud(client,monkeypatch):
     act(client,c["id"],"approve")
     seen=[]
     monkeypatch.setattr(providers,"available",lambda:[{"id":"kimi","ready":True}])
-    monkeypatch.setattr(providers,"generate",lambda p,m:seen.append(m) or "ok")
+    monkeypatch.setattr(providers,"generate",lambda p,m, **kwargs:seen.append(m) or "ok")
     assert client.post("/api/ask",json={"question":"Q","provider":"kimi","source_ids":[c["id"]],"approve_cloud_disclosure":True}).status_code==422
     payload={"question":"Q","provider":"kimi","source_ids":[rec["id"]]}
     assert client.post("/api/ask",json={**payload,"approve_cloud_disclosure":True}).status_code==428 and not seen
@@ -372,7 +375,7 @@ def test_cloud_restrictions_intact_with_approved_claims(client,monkeypatch):
     act(client,c["id"],"approve")
     seen=[]
     monkeypatch.setattr(providers,"available",lambda:[{"id":"kimi","ready":True}])
-    monkeypatch.setattr(providers,"generate",lambda p,m:seen.append(m) or "ok")
+    monkeypatch.setattr(providers,"generate",lambda p,m, **kwargs:seen.append(m) or "ok")
     payload={"question":"Q","provider":"kimi","source_ids":[secret["id"]]}
     assert client.post("/api/ask",json=payload).status_code==403
     assert client.post("/api/ask",json={**payload,"approve_cloud_disclosure":True}).status_code==403

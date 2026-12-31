@@ -1,0 +1,27 @@
+{
+  "reviewer": "codex:/root/builder_review",
+  "date": "2026-12-01",
+  "subject": "Actual synthetic task C",
+  "base_commit": "795b27f55d9bc1442284d384b01007bd7f53c093",
+  "head_commit": "bfaa19e049d3b9029f414c21ef12b60b8e786ef1",
+  "scope": "clip.py",
+  "verdict": "PASS",
+  "findings": [],
+  "assessment": "clip checks low > high before clamping, raises ValueError for reversed bounds, returns min(max(value, low), high); normal numeric bounds are inclusive, including equal bounds.",
+  "exact_scope": "git diff BASE HEAD changes only clip.py; protected tests have empty diff.",
+  "checks": [
+    {
+      "command": "work/venv/bin/python -I -B -m unittest discover -s tests -v (absolute runtime path; task workspace cwd)",
+      "result": "exit 0; Ran 5 tests; OK"
+    },
+    {
+      "command": "git rev-parse HEAD; git status --porcelain; rg --files -uu",
+      "result": "Exact supplied candidate; clean; no ignored bytecode or additional payload observed"
+    },
+    {
+      "command": "git diff --exit-code BASE HEAD -- tests; git diff --check BASE HEAD",
+      "result": "exit 0"
+    }
+  ],
+  "limits": "Review of this exact synthetic commit and protected tests. No integration, merge, live runtime, cross-provider review, or OS containment claim."
+}

@@ -1,0 +1,364 @@
+{
+  "reviewer": "Claude (separate reviewer session, same model family as the builder)",
+  "date": "2026-12-31",
+  "subject": "ADR-0032 phone access",
+  "base_commit": "c7dcbdf3560328e28a518db88b3820ac657fe9ca",
+  "head_commit": "4708547dc08340389751d19e9387617340701be8",
+  "scope": "Diff base...head: access, phone, app, replies, store, tailnet, service, __main__, static/access.js, static/app.js, new tests and documents. Probed with synthetic data on Linux: TestClient, a real uvicorn server, Chromium with a virtual passkey and the test HTTPS forwarder, a stand-in Tailscale. Nine of ten mutations of the checks were caught by the new tests. Not covered: real Tailscale, launchd, macOS, Safari, a real iPhone; the full suite was not rerun. The reviewer shares the builder's model family, so this is not the different-model review SECURITY-GATE asks for. RECHECK of ac2a05d (diff 75e4c92..ac2a05d read in full): F-1 to F-5 no longer reproduce and are set to fixed; F-6 to F-10 are new, all from that commit. 75 tests in test_replies, test_phone_setup, test_phone_access, adversarial/test_access and the 7 in browser/test_phone_ui passed. Line numbers in F-1 to F-5 refer to 75e4c92, those in F-6 to F-10 to ac2a05d. RECHECK of a73526b (diff ac2a05d..a73526b read in full): F-6 to F-10 fixed; F-11 (P3, advisory) is new, with line numbers of a73526b. Passed: test_replies, test_phone_setup and browser/test_phone_ui (36), browser/test_operational_ui and test_chat_ui (104). PASS covers this reviewer's scope only: real Tailscale, macOS, Safari and an iPhone are unverified, and the different-model review asked for by SECURITY-GATE is outstanding. RECHECK of 918d9c6 (diff a73526b..918d9c6 read in full): F-11 fixed, nothing new; browser/test_phone_ui passed (9). REVIEW of 918d9c6..4e4a601: without_forgotten and the replayed start event, the launch agent settings, the Home Screen app and its picture policy, and the merge of 9049477 only where it meets replies that outlive the page. F-12 to F-14 are new and come from that meeting; their line numbers are of 4e4a601. Passed: browser/test_phone_ui, test_replies, test_phone_setup, test_phone_access and test_forget_what_is_necessary (121). Not run: the full suite and the other browser tests. The merged change itself was not reviewed as a whole. RECHECK of 99882b8 (diff 4e4a601..99882b8 read in full): F-12 to F-14 fixed; F-15 (P3, advisory) is new, with line numbers of 99882b8. The two changed test expectations were judged and are justified. Passed: test_forget_what_is_necessary, test_replies, test_saved_conversations, the changed test in browser/test_chat_ui and browser/test_phone_ui (97), and 43 more of browser/test_chat_ui about Forget, tabs and titles. PASS has the limits stated above. RECHECK of 4708547 (diff 99882b8..4708547 read in full), F-15 only, at vault level: fixed, no new finding. test_forget_what_is_necessary passed (57).",
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "P1",
+      "title": "Stop on a reply that already finished says it was stopped; the exchange stays saved, and Remove does not delete it",
+      "summary": "While the page is reconnecting, the server can finish and save the reply. DELETE /api/replies/{turn} then answers {\"stopped\": false}, but the page ignores the body and shows 'Stopped. This incomplete reply is excluded from future context.' The offered Remove only drops the turn from the tab, so an exchange the person removed remains in the vault, returns after a reload and can be recalled into later requests. Retry would generate and save the same question a second time. The window is the whole reconnect wait (up to 8 s between attempts), not one round trip. AGENTS.md makes a delete path that leaves what it promises to remove a merge blocker.",
+      "evidence": [
+        "src/sovereign/static/app.js:158-162 stopReply() discards the DELETE result",
+        "src/sovereign/static/app.js:450-453 stopGeneration() always states that the reply was stopped and excluded",
+        "src/sovereign/static/app.js:454-458 cancel() (Remove) sends no deletion",
+        "src/sovereign/replies.py stop() returns False when nothing is running; src/sovereign/app.py:644-646",
+        "ADR-0032 Limits only covers a Stop that cannot reach the server; here it did reach it",
+        "Recheck ac2a05d: a late Stop shows the saved reply; if that lookup fails, Remove still deleted it from the vault (Chromium). See F-6 for a side effect."
+      ],
+      "reproduction": "In Chromium with tests/browser/test_phone_ui.py fixtures and a provider held by an event: pair, send, approve, wait for the first words; block GET /api/replies/*; cut the forwarder's connections; release the provider; wait 1.5 s (page 'Reconnecting', vault already holds 'Slow start. The end.'); click Stop generation; click Remove. Observed: turn 'interrupted' with the Stopped text and no warning, then an empty conversation in the tab, while vault.get_conversation still returns the full exchange.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Stop's answer is read; a saved reply is shown. Retry checks the vault first and Remove deletes there too. Browser tests cover both.",
+          "commit": "ac2a05d"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-2",
+      "severity": "P2",
+      "title": "Deleting a conversation whose first reply is still running does not prevent its save",
+      "summary": "There is no conversation row yet, so the deletion answers 404 and changes no revision ('none' stays 'none'); nothing stops the running reply, which is then saved and recreates the conversation. The page sends its reply stop and its conversation deletion as two independent requests and swallows the 404, so if the stop is lost or arrives second, the deleted conversation comes back. For a conversation that already has a saved row the fence works.",
+      "evidence": [
+        "src/sovereign/app.py:616-620 delete_conversation does not look at running replies",
+        "src/sovereign/store.py _revision(): 'none' before and after",
+        "src/sovereign/static/app.js deleteChat(): retire() and sync() are not ordered; sync() ignores 404",
+        "Recheck ac2a05d: same requests, 404, reply stopped, nothing in the vault after the provider was released. See F-7 for a side effect."
+      ],
+      "reproduction": "On a live server: start a streamed reply with conversation_id chat-1 and turn_id turn-1; DELETE /api/conversations/chat-1 -> 404; let the provider finish. Observed: done event with saved.stored true, and get_conversation('chat-1') is not None. Confirmed at the API; the page's request order was not forced in a browser.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Deleting a conversation or message first stops what is being written for it. A restore lifts the mark.",
+          "commit": "ac2a05d"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-3",
+      "severity": "P2",
+      "title": "A reply stopped from another page can never be retried in the page that asked",
+      "summary": "The server refuses a stopped turn id for the rest of its run (until 256 later stops). Only the page that pressed Stop marks the turn as stopped and takes a new id. Any other page following it receives the 'stopped' event as an ordinary error and keeps the id, so every Retry, each with a fresh approval, ends in 'Stopped.' until the message is removed and typed again. Phone plus computer is the case this change is for.",
+      "evidence": [
+        "src/sovereign/static/app.js:288 a new id only when turn.stopped",
+        "src/sovereign/static/app.js:388-391 the error event with code 'stopped' does not set it",
+        "src/sovereign/replies.py start(): any id in _stops is refused",
+        "Recheck ac2a05d: stopped from another client, Retry took a new id and completed; two provider calls in all."
+      ],
+      "reproduction": "Browser: send and approve; from another client DELETE /api/replies/<turn id> -> stopped true; in the page click Retry and approve, three times. Observed each time: status 'error', 'The request was refused or interrupted: Stopped.', the same turn id, provider call count stays 1.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Every retry of a sent streamed message settles the earlier attempt and uses a new id.",
+          "commit": "ac2a05d"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-4",
+      "severity": "P2",
+      "title": "service install with a relative SOVEREIGN_DB_PATH checks one vault and starts another",
+      "summary": "Relative paths are accepted and resolved against the current folder. Install validates that vault, then writes the relative text into the launch agent, whose working directory is the state folder. The service therefore opens or creates a different, empty vault, so the person's memory looks lost and new data goes elsewhere. A relative SOVEREIGN_STATE_DIR has the same fault: open and phone then do not find the service.",
+      "evidence": [
+        "src/sovereign/service.py:35-36 values copied as written; WorkingDirectory is the state folder",
+        "src/sovereign/private_files.py prepare_vault() and state_folder() call .absolute()",
+        "Recheck ac2a05d: both variables are now written as absolute paths; read, and covered by a passing test. launchd not run."
+      ],
+      "reproduction": "In /tmp/p1/work with SOVEREIGN_DB_PATH=v/my.db and SOVEREIGN_STATE_DIR=/tmp/p1/state: prepare_vault() -> /tmp/p1/work/v/my.db. Apply description()'s EnvironmentVariables and WorkingDirectory, call it again -> /tmp/p1/state/v/my.db, newly created. launchd itself was not run.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The launch agent gets absolute paths.",
+          "commit": "ac2a05d"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-5",
+      "severity": "P3",
+      "title": "phone off can leave Tailscale forwarding without saying so",
+      "summary": "The forwarding is removed only when it points at the port of the running server, or 8765 when none runs. With the hidden --port option and the server stopped, the targets differ and the command prints only that access is off. Sovereign still refuses the address, but another program that later uses that port would be reachable inside the private network.",
+      "evidence": [
+        "src/sovereign/tailnet.py:106 no message when root differs from _target()",
+        "tests/test_phone_setup.py covers only the default port",
+        "Recheck ac2a05d: the port is recorded and forwarding is removed; covered by a passing test. See F-9 for a side effect."
+      ],
+      "reproduction": "With the stand-in Tailscale: write_run(9123, ...), phone on, clear_run(), phone off. Observed: exit 0, output only 'Phone access is off, and every paired phone was removed.', and the Serve configuration still proxies / to http://127.0.0.1:9123.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The forwarding target is recorded, so off removes it after a port change; anything else is left and named.",
+          "commit": "ac2a05d"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-6",
+      "severity": "P2",
+      "title": "Remove on a stopped regeneration can delete the answer the person meant to keep",
+      "summary": "A regeneration that is saved replaces the original exchange in the vault. If Stop did not reach the server and the regeneration was saved, the tab still shows the original as kept beside the interrupted attempt. Remove on that attempt now deletes the saved regeneration, so the vault holds neither exchange, while the tab still shows the original. It is gone after a reload. Before ac2a05d one of the two remained saved.",
+      "evidence": [
+        "src/sovereign/static/app.js:163 discard() and :477 cancel() delete without looking whether turn.replaces was already carried out",
+        "src/sovereign/store.py record_turn(): replaces removes the original in the same save",
+        "Suggested: for a turn with replaces, look first and adopt a saved reply instead of deleting it",
+        "Recheck a73526b, Chromium: a saved regeneration is shown instead of deleted, an unsaved one is removed and the original stays in the vault, and while the server cannot be asked nothing is removed or sent."
+      ],
+      "reproduction": "Chromium: one saved exchange; regenerate, approve, wait for the first words; abort all /api/replies/* requests and cut the forwarder; Stop generation; release the provider. The vault holds only the regeneration. Click Remove on the interrupted attempt: the tab shows the original as 'done', and the vault holds no exchange.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "A sent regeneration is looked up before it is dropped, also by Edit and by sending a new message.",
+          "commit": "a73526b"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-7",
+      "severity": "P2",
+      "title": "A conversation whose deletion failed, or that another page deleted, answers every message with only 'Stopped.'",
+      "summary": "The conversation is marked deleted before the vault deletes it, and the mark is not taken back if that fails. The conversation then still exists and returns on reload, but every streamed reply in it is refused until a restart, a restore or 256 later deletions. The same happens, without any failure, in a second page that still has the deleted conversation open. Not reviving it is right there, but 'Stopped.' does not tell the person that it was deleted, and Retry can never work.",
+      "evidence": [
+        "src/sovereign/app.py:619-624 no undo when vault.delete_conversation raises",
+        "src/sovereign/replies.py:69 the same STOPPED event for both reasons",
+        "Recheck a73526b: read, and covered by a passing test that makes the deletion raise and then checks the 'deleted' event."
+      ],
+      "reproduction": "Live server: save one exchange; make vault.delete_conversation raise sqlite3.OperationalError; DELETE -> 500; get_conversation still returns it; a new turn in it -> 'error' (stopped). Separately: DELETE -> 200, then two new turn ids in that conversation -> 'error' both times.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "A failed deletion lifts the mark; a deleted conversation gives its own message.",
+          "commit": "a73526b"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-8",
+      "severity": "P3",
+      "title": "The warnings about an unheard Stop disappear by themselves",
+      "summary": "The composer note is the only place that says a stopped reply may still be saved, or that this could not be checked. The unfinished approve()/rejoin() call redraws the chat when its wait ends, and updateComposer() replaces the note, within at most about 8 seconds. What stays is 'This incomplete reply is excluded from future context.' ADR-0032 says that the page tells the person. Retry and Remove do check again.",
+      "evidence": [
+        "src/sovereign/static/app.js:880 updateComposer() overwrites composer-note",
+        "the draw(chat) at the end of approve() also runs for a turn that is no longer current",
+        "Recheck a73526b, Chromium: the warning is now part of the message and still shown after 9 s."
+      ],
+      "reproduction": "Chromium with a MutationObserver on #composer-note: let the reply be saved unseen, abort GET /api/conversations/*, press Stop. Observed notes in order: the usual text, 'Sovereign could not check whether this reply had already bee...', the usual text again, all within 3 s. The 'could not be told' note uses the same element; its loss was read, not observed.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The warning is part of the message itself.",
+          "commit": "a73526b"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-9",
+      "severity": "P3",
+      "title": "Running phone off when it is already off warns that Tailscale may still forward",
+      "summary": "With no record and nothing served, root is None and equals the missing target, so the command asks Tailscale to remove a handler that does not exist. If Tailscale answers with an error, the person is told that forwarding may continue although nothing is served. Nothing is damaged.",
+      "evidence": [
+        "src/sovereign/tailnet.py:106 None in (_target(), None)",
+        "Recheck a73526b: read, and covered by a passing test: nothing is asked of Tailscale and no warning is printed."
+      ],
+      "reproduction": "Stand-in Tailscale that exits 1 when there is no handler to remove: phone on, phone off, phone off. The second off calls serve --https=443 off and prints the warning. That real Tailscale returns an error here was not verified.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Nothing is asked of Tailscale when nothing is served.",
+          "commit": "a73526b"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-10",
+      "severity": "P3",
+      "title": "Edit now clears a typed conversation title in the vault but not in the tab",
+      "summary": "Edit and Remove on an interrupted message now delete the saved exchange, and that deletion clears the typed title on the server. removeExchange() clears it in the tab too; these two do not, so the title stays visible and then vanishes on reload.",
+      "evidence": [
+        "src/sovereign/static/app.js:477 cancel(), :487 editLast()",
+        "src/sovereign/store.py delete_turn(): custom_title=NULL",
+        "Recheck a73526b, Chromium: after Edit the tab's title is cleared like the vault's."
+      ],
+      "reproduction": "Chromium: save an exchange, set the title 'My title', Edit, confirm, send again. Vault custom_title is None; the tab's chat.customTitle is still 'My title'.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The tab clears a typed title when the vault did.",
+          "commit": "a73526b"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-11",
+      "severity": "P3",
+      "title": "A Forget that completes while Remove is checking turns the removal into a retry",
+      "summary": "While Remove or Edit checks a sent regeneration, the turn has status 'preparing'. invalidateReviews(), which runs after a Forget, treats every preparing turn as a pending review and prepares it again. The removal is dropped, and in a conversation with a standing approval the attempt the person removed is sent to the provider again, under that approval. The window is the length of the check, so it needs a slow connection and two actions close together.",
+      "evidence": [
+        "src/sovereign/static/app.js settle() sets status 'preparing'; invalidateReviews() selects that status and calls prepare(); prepare() then approves by itself when covered()",
+        "Suggested: mark a turn that is only being checked for removal, and let invalidateReviews() skip it",
+        "Recheck 918d9c6, same Chromium reproduction with a conversation approval set: the attempt is removed, the original stays, provider calls stay at 2. A Retry in the same situation still sends exactly once."
+      ],
+      "reproduction": "Chromium, order forced from script: interrupted regeneration, server reachable, conversation approval set; call cancel(chat, turn) and invalidateReviews('x') in the same tick. Observed: the turn is 'sending' again and the provider call count goes from 2 to 3. Not reproduced by hand through the interface.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "A turn that is only being checked is skipped. The new test failed before the fix.",
+          "commit": "918d9c6"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-12",
+      "severity": "P2",
+      "title": "Reading a conversation again undoes what the person did meanwhile: a new message vanishes, a removed one returns",
+      "summary": "reloadChat() empties the conversation, waits for the vault, then replaces chat.turns with the saved turns and the message it noted at the start. The composer stays usable during the wait. A message sent meanwhile is dropped without a word, and its text is no longer in the box. A pending message removed meanwhile is put back and prepared again for approval; this also happens to a regeneration that Remove was checking (settle/mayDrop), so it is F-11 by another way, though nothing is sent without a new approval. The function came with the merge, but adopt() and rejoin() now reach it through finish(), and the wait is as long as the phone's connection is slow.",
+      "evidence": [
+        "src/sovereign/static/app.js:197-219 reloadChat(), above all :217 chat.turns=keep?[...turns,keep]:turns",
+        "src/sovereign/static/app.js:238 and :753 prepare the message again when it is back in chat.turns; :399 finish() reloads a stale conversation",
+        "Suggested: when the answer arrives, keep the turns added since the call began, and keep `keep` only if chat.turns still holds it",
+        "Recheck 99882b8, Chromium: all three reproductions, and a message sent after a stale reply finished, now keep what the person added and leave out what was removed. Also held: a message approved during the wait (one provider call, shown and saved) and a second reload during the first."
+      ],
+      "reproduction": "Chromium, the reload's read of the conversation held back by script. (a) Saved exchange; vaultChangedElsewhere(); type and send 'typed meanwhile': status 'review'; release the read: only the saved exchange is left and the box is empty. The same after a reply that finished while the conversation was marked stale. (b) Message in review; vaultChangedElsewhere(); cancel(): gone; release: back in 'review'. (c) Stopped regeneration; cancel() and vaultChangedElsewhere() in one tick: gone; release: back in 'review', provider calls unchanged at 2.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Turns added during the read stay and are prepared again; removed ones do not return. The new test failed before the fix.",
+          "commit": "99882b8"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-13",
+      "severity": "P2",
+      "title": "A running reply that repeats a forgotten item is saved when it rests only on exchanges that Forget kept",
+      "summary": "Forget now keeps exchanges that rest on a removed one without repeating the item, and deletes those that repeat it. A reply still being written is not saved yet, so it is not compared. Its save is refused only if something it was written from is gone or its own conversation was cleared. If it rests on a kept exchange in another conversation, neither holds: it is listed, joined and saved although the same reply, saved a moment earlier, would have been deleted. Under the former full reach the kept exchange went, and the save was refused. It is narrow: the repeated text must come from the person's message or the model, because an item the compiler supplied is checked by itself.",
+      "evidence": [
+        "src/sovereign/store.py:1714-1725 _fallen() has no trace of a Forget that kept what the reply rests on",
+        "src/sovereign/store.py:1345-1375 _forget_exchanges() raises `cleared` only in conversations that lost an exchange",
+        "Suggested: also change the revision of conversations that hold a kept exchange, so a reply running there is refused, or compare a running reply when it is saved",
+        "Recheck 99882b8: the same vault sequence now gives reply_stands() False and record_turn() 'forgotten'. A request that begins while the Forget is being written is F-15."
+      ],
+      "reproduction": "Vault level, synthetic: record 'The quokka weighs 4417 grams'; a1 in conversation a used it; b1 in b quotes a1 and does not repeat it; b2 in b rests on b1 and repeats the record. With b2 saved first, delete() removes a1 and b2. With b2 recorded after delete(), with the revision read before it, as a running reply does: reply_stands() is True, record_turn() stores it and the text is in the vault. Not driven through a live provider stream.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "A reply written from an exchange that a Forget has kept since is refused. Tested, and the expectation of one existing browser test changed with it.",
+          "commit": "99882b8"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-14",
+      "severity": "P3",
+      "title": "A change in another tab drops a typed message whose sending failed",
+      "summary": "vaultChangedElsewhere() keeps only a pending message. One that failed ('Could not prepare this message', usual on a phone without a connection) or was stopped has status 'error' or 'interrupted'. It is removed with its text, without a notice. For a Stop that was not heard, the warning that the reply may still be saved goes with it.",
+      "evidence": [
+        "src/sovereign/static/app.js:231-239 keeps pendingTurn(chat) only",
+        "src/sovereign/static/app.js:197-219 with lost=0 no notice stays",
+        "Recheck 99882b8, Chromium: the failed message stays. A stopped one stays too with its warning, and Try again shows the saved reply without a second provider call."
+      ],
+      "reproduction": "Chromium: one saved exchange; abort /api/context/compile; send 'typed while offline': status 'error', text shown; vaultChangedElsewhere(). Observed: only the saved exchange remains, the box is empty, no notice. The stopped case was read, not run.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "Failed and stopped messages stay, without automatic retry. The new test failed before the fix.",
+          "commit": "99882b8"
+        }
+      ],
+      "independent_disposition": "accepted"
+    },
+    {
+      "id": "F-15",
+      "severity": "P3",
+      "title": "A reply requested while a Forget is being written escapes the check added for F-13",
+      "summary": "The counter is raised inside the Forget's transaction, before it is committed. A request that begins between that moment and the commit still reads the vault as it was, but already gets the new number, so its reply does not count as older than the Forget. If it rests on a kept exchange and repeats the item, it is saved. The window is part of one Forget: short in a small vault, up to seconds in a very large one by the measurement in ADR-0015. The same narrow conditions as in F-13 apply.",
+      "evidence": [
+        "src/sovereign/store.py:1358-1361 the number is raised and given to the kept exchanges before the commit",
+        "src/sovereign/store.py conversation_revision() reads the last committed state and the current number",
+        "Suggested: mark the kept exchanges with the next number before the commit, and raise the counter only after it",
+        "Recheck 4708547: a request made during the Forget gets the old number, so reply_stands() is False and the save is 'forgotten'; one made after it stands. Three threads forgetting 12 items, one writing and three requesting: none of 28 sampled requests that still saw the item stood afterwards, and new requests did. After a Forget that rolled back, requests resting on what it would have kept are refused until the next write commits: it errs towards refusing and ends by itself, so it is not a finding."
+      ],
+      "reproduction": "Vault level, the vault of F-13: during delete(), at the call of _remove_turns, another thread reads conversation_revision('b'); it gets '0:0@1' while the record and a1 are still visible to it. After delete() returns: reply_stands() True, record_turn() stores 'The quokka weighs 4417 grams'.",
+      "confidence": "confirmed",
+      "status": "fixed",
+      "builder_response": [
+        {
+          "date": "2026-12-31",
+          "kind": "fixed",
+          "note": "The counter is raised after the commit and read before the vault.",
+          "commit": "4708547"
+        }
+      ],
+      "independent_disposition": "accepted"
+    }
+  ]
+}

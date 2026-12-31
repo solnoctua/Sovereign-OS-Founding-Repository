@@ -56,7 +56,7 @@ Constitutional constraints:
   - `rank` is the 1-based position in the bundle.
 - **Budget:** candidates are admitted in rank order while the bundle holds at most **12 items** and **12,000 characters** of item content. A maximum-size 10,000-character record still fits.
   - Candidates that do not fit are excluded as `budget_exceeded`. Smaller later candidates may still be admitted.
-  - The question is not counted; it is at most 2,000 characters.
+  - The question is not counted; it was at most 2,000 characters. Amendment A1 raises this to 16,000 characters and keeps retrieval to 2,000 of them (the first and last 1,000); see *Amendment A1*.
 - **Duplicates:** the same text in the same role is included once. The others are excluded as `duplicate`, with `duplicate_of`. Each item appears once however many relationships reach it.
 
 ### Authority policy: MemoryClaim stays the source of truth
@@ -85,6 +85,8 @@ Constitutional constraints:
 
 ### Sensitivity inheritance
 
+> Amended by [Amendment A2](#amendment-a2--lineage-sensitivity-policy-v1-proposed) (ADR-0007, PROPOSED): the cloud boundary uses *effective* sensitivity. The rules below describe v0.
+
 - **Claims.** A claim's sensitivity is the **most restrictive among its current evidence**. It is computed from storage at compile time, never taken from client input.
   - It is `private` only if every source is present, verified and `private`.
   - Any `sensitive`, missing or unverified source makes it `sensitive`.
@@ -106,13 +108,13 @@ Constitutional constraints:
 ### ContextBundle contract (`POST /api/context/compile`, also returned by `/api/ask` as `context`)
 
 ```text
-policy_version                      "sovereign.context.v0"
+policy_version                      "sovereign.context.v1" (A2; "sovereign.context.v0" before)
 question
 target                              {provider, boundary: local | cloud}
 retrieval                           {terms, pinned, records_matched, claims_matched, claims_citing_candidates, limit_per_kind,
                                      fingerprint (opaque, local only)}
 included[]                          {id, label: M# | E#, type: source | claim, role: approved_memory | evidence, reason, rank,
-                                     content, created_at, status, sensitivity,
+                                     content, created_at, status, sensitivity (effective, A2), sensitivity_basis (A2),
                                      relevance {score, matched_terms, pinned, via: pinned | lexical | provenance},
                                      claims also: support, origin, source_ids}
 excluded[]                          {same descriptive fields, reason, reasons[], duplicate_of?}
@@ -295,3 +297,55 @@ The Forget preview's lesson (ADR-0003) applied to disclosure: **the human approv
   - **outbound contract:** `outbound.items[]` holds only `label`, `type`, `role` and `sensitivity`, and no durable ID appears anywhere in `outbound`. Each label maps to exactly one `included[]` item, the provider receives exactly `outbound.messages`, and `included[]`, `excluded[]` and the receipt keep the durable IDs;
   - **execution point:** an exclusive vault lock is acquired inside the mocked provider call, so no transaction spans it. A Forget committed during the call does not alter the authorised payload, and the old token then gets 409.
 - **Mutation check:** 26 deliberately injected policy bugs were each caught by at least one of these tests. Five of them are egress bugs: claim IDs, record IDs or claim `source_ids` in messages; evidence outside the bundle mentioned by ID; arbitrary capture text sent.
+
+## Amendment A1 — longer messages, bounded retrieval (2026-12-04)
+
+- **Decision:** the founder approved raising the per-message limit ("raise the character limit for sure", VELA founder
+  decisions, 2026-12-04). It stays within `sovereign.context.v0`:
+  - for any message of 2,000 code points or fewer, retrieval, terms, bundle and token are byte-identical to before;
+  - longer messages were refused (422), so no existing token changes meaning;
+  - `sovereign.context.v1` remains reserved for D15 (ADR-0007), following the precedent of ADR-0008 §2, which also
+    declined to bump v0 without a disclosure change for existing inputs.
+
+  From now on a change to either bound requires a new version.
+- **Change:**
+  - a message may be up to **16,000 code points** (`ContextPolicy.max_question_chars`). This equals ADR-0008's bound
+    on an earlier message, so an accepted message can always be sent back as conversation history;
+  - retrieval and relevance read at most **2,000 code points** of a message (`ContextPolicy.retrieval_question_chars`,
+    `context.retrieval_text`). A longer message is read as its **first 1,000 and last 1,000** code points (founder
+    decision 2026-12-05, replacing the first-2,000 prefix of 2026-12-04), so a question typed after a pasted document
+    is searched. A word cut by either edge is dropped, and the two parts are joined by a line break so no term spans
+    the gap. This applies to the scorer, the match terms and the bundle's `terms`. A longer message is sent whole to the selected provider, but its length cannot widen
+    which vault items match. Without this bound, a pasted document would share a term with nearly every record, and
+    the relevance rule (context minimisation) would stop limiting cloud disclosure;
+  - the token still binds the full message, and the disclosure preview shows the full message as sent;
+  - the review card says when only the start and end of a message selected memory.
+- **Unchanged:** the item and character budgets, sensitivity rules, approval, re-compilation and the conversation
+  history budget (32,000 code points, after which older messages are omitted and reported).
+- **Consequences:**
+  - cost and latency grow with message length;
+  - outstanding previews stay valid, and no existing token changes meaning;
+  - a question placed after a long paste does not influence memory selection. The card states this, and pinning
+    remains the explicit route;
+  - this widens the scope of the pending independent audit.
+- **Tests:** `test_long_message_retrieval_reads_only_its_first_2000_characters` (tests/test_context_compiler.py),
+  the API bound tests, and the browser test for long pasted input.
+- **Rollback:** revert the two policy fields and the version. No storage change is involved.
+
+## Amendment A2 — lineage sensitivity, policy v1 (PROPOSED)
+
+- **Status:** implemented on a branch with [ADR-0007](0007-lineage-sensitivity.md) revision 2; PROPOSED pending
+  independent Tier 2 review and founder ratification. ADR-0007 is normative; this lists what it changes here.
+- **Sensitivity inheritance.** The boundary uses one derived value, *effective sensitivity*. An item is `private` only if
+  its own label (record) or evidence (claim) is private **and** every item it corrects or supersedes is found and private.
+  A claim's evidence counts by each record's effective sensitivity, and only when its evidence set is `committed`. A
+  record's stored label is still immutable; it no longer decides disclosure alone.
+- **Disclosure.** `sensitive_cloud` and the refusal of a pinned record use the effective value. The refusal text is fixed.
+- **Contract.** `sensitivity` is the effective value in `included[]`, `excluded[]` and `outbound.items[]`.
+  `sensitivity_basis` (`own`, `evidence`, `active_with_correction`, `lineage`, `lineage_unresolved` or null) is local only.
+- **Exact-plan approval.** The fingerprint adds each record's and claim's effective sensitivity and basis, each source's
+  effective sensitivity, and each claim's evidence-set integrity. The token adds the basis of included items and the
+  sensitivity and basis of excluded ones. The evidence hash alone is no longer a record's complete disclosure state.
+- **Version.** `sovereign.context.v1`, with `max_lineage_depth = 1000`. Every pending approval is refused once. For a vault
+  without lineage the messages are unchanged, byte for byte (`tests/test_conversation.py`, against the v0 digests).
+- **Unchanged:** authority, support, relevance, ranking, budget, local use and the reason codes.

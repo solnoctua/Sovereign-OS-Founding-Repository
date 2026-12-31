@@ -1,0 +1,53 @@
+{
+  "reviewer": "Independent Codex runtime_review session, reassigned Builder delta audit; not a Builder implementation session",
+  "date": "2026-12-01",
+  "subject": "Independent final-head Builder F-1/F-2 remediation delta audit",
+  "base_commit": "8bb18b3923a91935f1b900a6981a6b26031b3080",
+  "head_commit": "d59c1c87a1f9de20cdf11f66b7a31a7ec878134f",
+  "scope": "f58e270 Builder remediation present in final head: raw Git blob verifier/tree comparison, ignored bytecode/index hiding, candidate lesson evidence sequencing and related tests/docs. Original Builder audit reviewed remaining implementation; this is a delta audit.",
+  "verdict": "PASS",
+  "findings": [],
+  "resolutions": [
+    {
+      "finding": "builder-8bb18b3-report.json:F-1",
+      "status": "fixed",
+      "independent_disposition": "accepted",
+      "evidence": "Independently reproduced unchecked-hash bytecode still fooling direct -I -B unittest, then verified the final runtime refuses the same contamination before submit and before verification without deleting it. Raw filesystem equality defeats ignored files and assume-unchanged/skip-worktree edits. A clean candidate executes tests from fresh raw pinned Git blobs despite archive attributes; repository regressions also cover test-tree mutation."
+    },
+    {
+      "finding": "builder-8bb18b3-report.json:F-2",
+      "status": "fixed",
+      "independent_disposition": "accepted",
+      "evidence": "Independent disposable ledger probe refuses lesson before later regression, refuses after passing tests while finding unresolved, then permits candidate lesson only after current candidate PASS and accepted independent resolution; binds regression/resolution event IDs. A later failed attempt at the same SHA cannot reuse earlier PASS. Original review body remains unchanged."
+    }
+  ],
+  "original_report": {
+    "path": "builder-8bb18b3-report.json",
+    "sha256": "4da030f400824240422aead9b6a064f49abceef6ffe0cd0a37e96449ba5c30da",
+    "unchanged": true
+  },
+  "checks": [
+    {
+      "command": "PYTHONPATH=src <review-python> -m pytest -q tests/builder",
+      "result": "29 passed"
+    },
+    {
+      "command": "Independent test_builder_delta.py",
+      "result": "6 passed; own disposable repositories and ledgers; original bytecode exploit mechanism exercised"
+    },
+    {
+      "command": "Combined immutable evidence rerun tests/builder + independent Builder probes",
+      "result": "35 passed; raw log in ../runtime/d59c1c8-runtime-checks.txt"
+    },
+    {
+      "command": "compileall + source diff --check",
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "No actual operational proof ledger opened or changed.",
+    "Trusted-operator synthetic proof only: process-group cleanup, raw blobs and hashes do not establish OS/network/credential isolation or safety for malicious candidate code.",
+    "No autonomous Codex/Claude runtime, paid call, principal authentication, live provider budget enforcement, actual Symphony execution, merge or founder approval is established.",
+    "Source review and synthetic tests validate the two fixes; this does not replace the original broader Builder audit."
+  ]
+}

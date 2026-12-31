@@ -1,0 +1,16 @@
+{
+  "reviewer": "Codex gpt-6.1-terra, independent reviewer session; builder model distinction not independently attested",
+  "date": "2026-12-01",
+  "subject": "Final combined documentation and evidence successor attestation",
+  "base_commit": "e55d378307ac4988b623e31f2b415bad78c43ed0",
+  "head_commit": "f9283f140378cca65c02c459414401da63ed9007",
+  "scope": "Documentation and evidence successor, previously accepted F-1 correction and preservation of reviewed source and tests; no fresh full executable audit.",
+  "verdict": "CONDITIONAL PASS",
+  "findings": [],
+  "review_notes": [
+    "The e55d378 to f9283f1 diff contains documentation, review records, evidence and registry descriptions only. Git confirms src, tests, scripts, pyproject.toml and requirements-runtime.lock are unchanged; all 20 recorded UI source SHA-256 hashes match f9283f1.",
+    "The previously accepted F-1 correction is included; active registry and handoff summaries now identify b8d3ddc and the combined candidate, while the 2ed5357 snapshot is marked historical. No additional confirmed contradiction was identified in the reviewed active status records.",
+    "The local full-suite log ends 1163 passed, 1 warning, 157.13s and its SHA-256 4c21a855d0bfb392e0b9ed7ac15b96777a47fdf6e6b261c02ce4575ebf9f60ce matches combined-validation.json. This is a builder-run log attributed to e55d378, not an independently rerun full suite. The reported 108 browser/1055 backend subdivision and Linux CI result were not independently reconstructed or queried.",
+    "git diff --check e55d378 f9283f1 passed. The prior 40 independent launcher/registry/policy tests remain scoped to e55d378; source and tests are unchanged, but registry descriptions have since changed. This attestation is not founder acceptance, private-data authorization, deployment or permission for a final merge. A new exact-head check is needed for any subsequent change."
+  ]
+}

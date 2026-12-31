@@ -1,83 +1,75 @@
 # SOVEREIGN
 
-**More life. Less interface.** · Founding prototype v0.1 · October 18, 2026
+**Focused operational milestone (2026-12-02):** see the [implementation and acceptance record](docs/engineering/OPERATIONAL-MILESTONE.md) for the new launcher, identity, browser CI, unreadable-text and retrieval-evaluation changes, and the [security completion register](docs/engineering/SECURITY-COMPLETION-REGISTER.md). New engineering work is distinct from the historical combined-candidate evidence below.
 
-Sovereign is a proposed long-lived, personal-first AI operating environment designed to increase independent human capability, agency and presence. The Constitution defines enduring values; the Architecture and code are deliberately replaceable.
+**Historical combined candidate (2026-12-01):** this branch joins completed UI `b8d3ddc` with reconciled core `229fce5`, including the Linux launcher repair and accepted metadata correction. Executable source was tested at `e55d378`: 1,163 tests including 108 browser tests, plus six native checks. Changes from that source through `6334010` were documentation/review only; final independent attestation and CI are recorded in the publication handoff. This remains an unmerged candidate; the running application is unchanged.
 
-**Governance:** [`CONSTITUTION.md`](CONSTITUTION.md) is a **v0.3 candidate awaiting explicit ratification**. Do not call it approved. See [`ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/SOURCE-RECONCILIATION.md`](docs/SOURCE-RECONCILIATION.md), and [`docs/adr/0002-first-vertical-slice.md`](docs/adr/0002-first-vertical-slice.md).
+**More life. Less interface.** A personal-first AI operating environment with durable human-controlled knowledge, replaceable models and a native engineering capability.
 
-**Development:** shared AI coding instructions live in [`AGENTS.md`](AGENTS.md); the lightweight multi-model workflow is in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). Model/vendor roles are provisional and are not part of Sovereign's Constitution or permanent architecture.
+**Current status (2026-12-31):** this branch is the one combined candidate for daily use. It adds saved conversations, memory and recall across chats, files, web search, subscription and local models, and an iPhone view to what `main` holds. All of it is PROPOSED until the independent audit and the founder's approval. Earlier dated records below are history.
 
-## What's working in the first build
+The [Constitution v1.0](CONSTITUTION.md) was ratified on 31 December 2026. The [Security Gate](docs/SECURITY-GATE.md) is **NOT PASSED**. Use synthetic or explicitly authorized non-sensitive content only. There is no authenticated private-data boundary, encrypted vault or reviewed production recovery setup. Localhost alone provides no such guarantee.
 
-1. A real local browser interface to capture and search source notes.
-2. SQLite persistence independent of a model provider.
-3. Source revisions/corrections, active-record deletion with tombstones, JSON export and import.
-4. Ask through a deterministic Context Compiler: it selects approved memory and evidence for a question, shows exactly what would leave the device, and sends a cloud model only that approved, exact context ([ADR-0004](docs/adr/0004-governed-retrieval-context-compiler.md)).
-5. Offline, non-generative evidence inspection without any API key.
-6. Optional Kimi/Moonshot or OpenAI API integration with explicit per-request consent. **There are no automatic provider requests or model-driven tool actions.**
-7. **Conversations** ([ADR-0008](docs/adr/0008-conversation-threads.md), PROPOSED): a chat-first interface with several conversations per session. Each message gets fresh, governed memory from your vault; a cloud message is sent only after you review and approve exactly what leaves the device, including the conversation's earlier turns and any reply another provider wrote. Conversations live only in the open browser tab (reloading clears them) until a storage contract is approved. Forgetting a record or deleting a claim clears, in this tab, each affected conversation from the first message that used the item onward, and a trusted restore clears every conversation in the tab; a notice says why. Copies already sent to a provider are outside Sovereign's control.
+## Canonical navigation
 
-### Critical safety warning
+- [Architecture](ARCHITECTURE.md), [Roadmap](ROADMAP.md), [founder decisions](docs/FOUNDER-DECISIONS.md) and [systems registry](docs/architecture/systems-registry.toml).
+- [Builder capability matrix and implementation roadmap](docs/engineering/BUILDER-CAPABILITY-MATRIX.md), [complete Builder history](docs/engineering/BUILDER-HISTORY.md), [original Builder 1 archive](docs/engineering/history/builder1-11affa3/README.md), [execution guide](docs/engineering/BUILDER-RUN.md).
+- [VELA design system, usability findings and open founder decisions](docs/design/VELA-DESIGN-SYSTEM.md) (branch `vela/wp01-identity-usability`; display identity only, codename unchanged).
+- [Generative UI/model registry integration](docs/engineering/GENERATIVE-UI-INTEGRATION.md), [study starters and exact prompts](docs/engineering/STUDY-STARTERS.md).
+- [Use it from your iPhone](docs/engineering/PHONE-SETUP.md) (ADR-0032, PROPOSED).
+- [Run with a local model only](docs/engineering/LOCAL-MODELS.md).
+- [Build and integration plan](docs/engineering/BUILD-AND-INTEGRATION-PLAN.md), [development governance](docs/DEVELOPMENT.md), [agent instructions](AGENTS.md).
 
-This is **prototype software for synthetic or deliberately non-sensitive sample data only**. There is no login, encrypted database, authenticated mobile access, background scheduler, secure wipe of backups, hardened threat model or independent security review. Running it on `127.0.0.1` is not a guarantee of secrecy against local malware or a compromised browser. Do **not** expose the server on a public host or store actual private life records yet. See [`docs/SECURITY-GATE.md`](docs/SECURITY-GATE.md).
+## Implemented operational candidate
 
-## Run it on your Mac
+The loopback web application captures and searches source notes, governs MemoryClaims, corrects and forgets records, exports and restores canonical state, and shows deterministic SB-2a provenance. One SQLite vault (schema 8) holds sources, claims and conversations independently of any provider. Each item below is PROPOSED in its ADR:
 
-Python 3.11+ required. Open Terminal inside the repository folder:
+- **Conversations** are saved in the vault with their files and web sources until deleted ([ADR-0014](docs/adr/0014-saved-conversations.md)), and backups contain them, without pictures of file pages ([ADR-0020](docs/adr/0020-backups-with-conversations.md)).
+- **Every message** can use approved memory and passages of earlier conversations, found by words and, once `scripts/recall_model.py` has installed the local model, by meaning ([ADR-0015](docs/adr/0015-conversation-recall.md), [ADR-0022](docs/adr/0022-recall-by-meaning.md)). The search reads the current message only, so a short follow-up finds less.
+- **Approval** is per message or for the rest of one conversation ([ADR-0016](docs/adr/0016-conversation-approval.md)). Sensitive items never leave the computer.
+- **Models:** API keys, or a Claude, ChatGPT or Grok plan ([ADR-0017](docs/adr/0017-claude-subscription-route.md), [ADR-0018](docs/adr/0018-chatgpt-subscription-route.md), [ADR-0030](docs/adr/0030-grok-subscription-route.md)), or only a model on this computer ([guide](docs/engineering/LOCAL-MODELS.md)).
+- **Files and web search:** PDF, Office, picture and text files, and on Claude and ChatGPT a web search by separate searchers that see only a short task ([ADR-0025](docs/adr/0025-web-search-and-files.md), [ADR-0031](docs/adr/0031-private-parallel-research.md)). Web can be switched off.
+- **iPhone:** off until paired, through your own Tailscale network ([ADR-0032](docs/adr/0032-phone-access.md)).
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-python -m sovereign
+Forget reaches saved conversations, recall vectors and files. It cannot recall what a provider already received or an exported copy.
+
+Real HTTP adapters support OpenAI Responses, Anthropic Messages and Kimi Chat Completions. Anthropic and Kimi each passed one authorized synthetic request. OpenAI is **user-confirmed working** after two assistant-observed authentication/permission failures; the successful model was not independently captured. OpenAI/Anthropic support content-only continuation; Kimi is single-turn. A configured key or model is not a live verification result. See [provider setup and limits](docs/engineering/PROVIDER-SETUP.md).
+
+The operational build selects explicitly configured individual models. Dynamic discovery, reasoning controls, capability metadata, native interactive visuals and an executable-artifact prototype from completed UI `b8d3ddc` are **included in this combined candidate**. All 20 reviewed UI source hashes are preserved alongside the core launcher repair. The [combined record](docs/engineering/COMBINED-CANDIDATE-2026-12-01.md) scopes tests, review and publication; this is not the running application or main. Artifact persistence and complete portable round trips are not implemented.
+
+Builder is the broader research, creation, delegation, verification and engineering system described in the matrix. Its current native CLI records bounded contracts, holds, evidence and independent review. Two real operator-assisted tasks reached `READY_FOR_FOUNDER`; autonomous coding adapters, OS containment and spend enforcement remain blocked. Builder 1's Git-first context compiler now has a separate unmerged candidate at `6623163`, awaiting independent review/full acceptance; it is not yet part of this application branch. The workflow is useful without claiming the full vision has shipped.
+
+## Run and verify
+
+From this canonical folder, use the [local run guide](docs/engineering/LOCAL-RUN.md). Its checked lock targets Python 3.12 on Apple Silicon macOS:
+
+```sh
+python3.12 scripts/sovereign-dev.py setup
+python3.12 scripts/sovereign-dev.py start
+python3.12 scripts/sovereign-dev.py status
 ```
 
-Open **http://127.0.0.1:8765** in your Mac's browser. The server creates a local SQLite database in `./data/sovereign.db`. The root `.gitignore` excludes vault databases and generated artifacts, and CI checks that none are tracked (see [`docs/SECURITY-GATE.md`](docs/SECURITY-GATE.md)). **Never commit a vault database or secrets**; check `git status` before every commit. Ignore rules do not remove data from Git history. Press Ctrl+C in Terminal to stop it.
+Open the one-time link that `start` prints; `open` makes a new one after a reload. Or run `python -m sovereign`. Dedicated development state stays outside Git. Enter credentials only through the launcher's hidden local prompt; keys remain in the backend environment and must be re-entered after restart. Never paste them into a chat, browser field, file or shell command.
 
-Run checks:
+For a separate development environment, install `.[dev]`, then run from this folder:
 
-```bash
-pytest -q
+```sh
+PYTHONPATH=src pytest -q
+PYTHONPATH=src pytest -q tests/adversarial
+python -m compileall -q src tests evaluation
+git diff --check
 ```
 
-The browser tests in `tests/browser/` run only where Playwright for Python and a Chromium build are installed (`pip install playwright`, then `playwright install chromium`); elsewhere, CI included, they are skipped, so a CI pass is not evidence that they ran. An advisory browser CI job is proposed, not applied, in [`docs/reviews/2026-11-28-pr26-audit-remediation.md`](docs/reviews/2026-11-28-pr26-audit-remediation.md).
+Browser tests require Python Playwright and Chromium and a free port; set `SOVEREIGN_TEST_PORT` to avoid the running application (the combined run used 8894). They skip where those dependencies are absent. The new milestone CI installs Chromium and Node and fails if any required browser module is skipped; actual Linux execution still needs observation. Earlier PR29/30 CI omitted browsers. Do not run the browser fixture against a live user instance. Current reconciliation checks and the earlier 1,118-test operational run are recorded separately in the report.
 
-## Optional cloud model connection
+## Knowledge and long-term interfaces
 
-Cloud is OFF unless you choose a model in the conversation header, review the context compiled for a message and approve that exact payload. Only the private items shown in the review are sent, together with your message and, in a conversation, its earlier cloud exchanges; sensitive items never leave, and any change before sending requires a new review. Model API usage can incur provider charges.
+The second-brain direction preserves L1/L2 readable views, target L3/L4 semantic/hybrid retrieval and evidence-backed graphs, and deferred L5 always-on intelligence. SB-2a provenance exists; the [Obsidian snapshot exporter](docs/second-brain/OBSIDIAN-PROJECTION.md), production semantic retrieval, dossiers and typed knowledge relations remain planned. The [synthetic Obsidian demo](docs/second-brain/obsidian-demo-vault/) is a viewable example, not an exporter or personal vault. See [ADR-0005](docs/adr/0005-governed-second-brain-architecture.md), the [five-level guide](docs/second-brain/LEVELS-AND-OBSIDIAN.md), and Benchmark 0003 for retrieval evaluation.
 
-Kimi and OpenAI APIs have distinct API keys/billing from their respective chat or coding subscriptions. Configure only what you intend to use; find a current supported model identifier in the provider's own API account:
+The roadmap retains secure phone capture/sync, local generative inference, cognitive postures, governed agents, voice, computer control, Pocket, Optical Keyhole and Virtual Window. Useful software and recovery precede hardware. Strategic Slack / Capacity Sovereignty is [proposed candidate G](docs/CONSTITUTIONAL-AMENDMENT-CANDIDATES.md), not a ratified policy or enforced utilization target.
 
-```bash
-export KIMI_API_KEY='...'
-export KIMI_MODEL='<model-id-from-your-Moonshot-API-account>'
-# or
-export OPENAI_API_KEY='...'
-export OPENAI_MODEL='<model-id-from-your-OpenAI-API-account>'
-python -m sovereign
-```
+## Repository governance
 
-No key is stored in the database; **never paste secrets into chat or commit `.env` files**. Kimi API base URL is `https://api.moonshot.ai/v1`. A future model provider should be added through a similarly scoped adapter, not scattered across feature code. Provider behavior is not independently certified; research their actual retention/terms before real data use.
+This is the canonical active project; obsolete founding v0.1 files remain in Git at `37553c0`, not as live authority. The repository is public. The founder authorized publishing this reconciliation through the established process: agents use `owlbuilder`; founder `solnoctua` approves and merges. For this workstream only, the founder subsequently authorized temporary publication as `solnoctua`; normal D-F remains the default and founder-authored PR review limitations remain unresolved. No automatic merge, bypass change, private-data publication or constitutional ratification is authorized.
 
-## Git and public/private state
-
-This folder is the canonical active project. `main` carries the prototype, MemoryClaim authority (PR #1) and the Context Compiler (PR #2); the Constitution here is the **v0.3 candidate, not ratified**. The original v0.1 founding drafts that used to sit one level up (`sovereign-os/*.md`) are retained only in Git history — added unchanged in commit `37553c0` (for example `git show 37553c0:sovereign-os/CONSTITUTION.md`) — and are not live instructions. Push only to a **private** GitHub repository after review. Vault data, secrets, images, recordings, and personal archives must never enter the source code repository.
-
-## Next development tickets
-
-- `SOV-002`: threat model, encrypted vault, auth boundary, recovery and deletion guarantee tests.
-- `SOV-003`: explicit evidence/claim/intention states with approval workflow.
-- `SOV-004`: evaluated memory retrieval + context policy / disclosure receipt. Context Compiler V0 (ADR-0004) provides deterministic retrieval, the context policy and a request-scoped receipt; evaluated retrieval and durable disclosure receipts remain.
-- `SOV-005`: first meaningful use case (project commitment → reason → propose → human approve → observe outcome).
-- `SOV-006`: iPhone local/offline capture and authenticated sync.
-
-The Pocket hardware and sophisticated world model remain important research tracks, not blockers to a useful, safe software baseline.
-
-## Governed second brain — planned Level 3–4 extension
-
-Sovereign's next knowledge capability is a **governed second brain**, combining structured project/wiki views (Levels 1–2), local hybrid semantic discovery (Level 3; embeddings deferred by the founder's approval of ADR-0005 §12.2 on 2026-10-21 — the first user-visible slice is SB-2a, provenance navigation in the existing UI, followed by SB-2b, an Obsidian snapshot export) and source-backed provenance/domain graphs (Level 4). It must preserve the existing canonical vault, MemoryClaim authority, the Context Compiler and exact disclosure approvals. **Level 5 always-on agents and continuous ingestion are deferred** pending demonstrated value, security, and operating-cost budgets.
-
-An **Obsidian-compatible, one-way Markdown snapshot export** — made on request as a ZIP or a new folder, labeled with its snapshot time and not kept in sync — is an explicit future interface requirement ([export spec](docs/second-brain/OBSIDIAN-PROJECTION.md)). For an immediately viewable **synthetic** Obsidian graph, copy [`docs/second-brain/obsidian-demo-vault/`](docs/second-brain/obsidian-demo-vault/) out of the repository, open it as an Obsidian vault and start at `_Navigation/Start Here`. This is a demonstration, **not** a working exporter or a place to put personal memory.
-
-Read [ADR-0005](docs/adr/0005-governed-second-brain-architecture.md) (architectural direction approved 2026-10-21, D15 deferred; not implemented), [the five-level guide](docs/second-brain/LEVELS-AND-OBSIDIAN.md) and [the second-brain validation specification](docs/second-brain/SECOND-BRAIN-VALIDATION.md). Retrieval evaluation is Benchmark 0003, delivered by [PR #4](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/4) and merged to `main` on 2026-10-22 (`eeed753`) as evaluation infrastructure only. These describe a proposed workstream, not currently running retrieval, graph or sync features. The consolidated execution plan, enforcement-kernel boundaries and decision register are in [`docs/engineering/BUILD-AND-INTEGRATION-PLAN.md`](docs/engineering/BUILD-AND-INTEGRATION-PLAN.md), [`ARCHITECTURE.md` §14](ARCHITECTURE.md) and [`docs/FOUNDER-DECISIONS.md`](docs/FOUNDER-DECISIONS.md).
+Never commit API keys, credentials, runtime databases, personal records, recordings or private exports. Ignore rules do not remove already tracked data or replace a content/history check. Required tests, independent review, founder decisions and the [GitHub governance record](docs/engineering/GITHUB-GOVERNANCE-SETUP.md) remain applicable.

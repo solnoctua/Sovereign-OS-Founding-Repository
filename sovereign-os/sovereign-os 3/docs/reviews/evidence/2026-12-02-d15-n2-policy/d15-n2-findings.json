@@ -1,0 +1,42 @@
+{
+  "reviewer": "Independent Codex reviewer session; requested gpt-6.1-sol/high override, not independently attested backend identity or model diversity",
+  "date": "2026-12-01",
+  "subject": "D15 amended ADR-0007 revision 2 and N2 rules3/7 policy specification",
+  "base_commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "head_commit": "63340109a8697b33828d589f5e56c0c8ddfcef2b",
+  "scope": "Read-only policy/specification review. D15 exact baseline ADR-0007, founder decision register, schema 5 source; N2 exact research 783e312. Non-authoritative helper separated. No runtime implementation, ratification or storage-schema decision.",
+  "verdict": "PASS",
+  "findings": [],
+  "source_trace": [
+    "ADR-0007:123-243 defines own/evidence precedence, same-kind lookup, cycle/malformed/missing handling and exactly 1000-predecessor bound.",
+    "ADR-0007:254-295 now propagates active-with-correction restriction through every reached descendant and evidence link; corrected E3-A/E3-B examples at660-669 distinguish restored historical private labels from new API sensitive corrections.",
+    "ADR-0007:297-347 matches schema 5: ordinary correction check in write transaction; import predecessor namespacing plus two skip cases align with claims_linear_supersession at store.py:147-152. Existing validation still rejects malformed complete import files.",
+    "ADR-0007:368-407 binds effective pair and evidence-set integrity for all matching/linked claims before cutoff. Per-source effective value is sufficient for claim evidence restriction; raw ancestor changes with identical derived pair deliberately need not invalidate.",
+    "ADR-0007:245-252 and438-474 preserve authority/relevance/Forget/schema; static claims.py and context.py support separation. Immutable IDs/text, evidence hashes and commitment integrity remain distinct inputs.",
+    "Founder register:28,43,52 records direction and detailed-ratification/provisional boundaries, consistent with ADR-0007 status and N2 source.",
+    "Research 783e312:514-555 and final S1-S8 explicitly support forward-only initial private classification, full-thread stricter labels, actual recorded dependencies, no inference from previous transmission, local-turn exclusion and stop-at-first-ineligible/budget cloud suffix."
+  ],
+  "verification": [
+    "30 reviewer-authored in-memory specification checks passed. No Sovereign imports, SQLite opens, provider dispatch, process enumeration or network. This is a toy transcription of normative rules, not a production implementation.",
+    "D15 examples checked: 999/1000/1001 predecessors; active anomaly plus multi-hop forward descendants; no equivalent claim active rule; no backward propagation; self/cycle/missing/nontext; precedence; unconfirmed/mismatch/committed ancestor evidence; import conflict skip table.",
+    "N2 examples checked:initial classification leaves earlier messages unclassified; stricter thread classification reaches past messages; ordinary lowering refused; S2 private continuation; S3 local-only exchange excluded; S4 dependent latest replies stop all history; middle ineligible boundary; newest-too-large and ordinary suffix budget.",
+    "No confirmed authoritative-policy conflict or additional blocker found in the amended specification. Previously described F-5 propagation and E3 fixture defects appear repaired in text; this does not close absent historical reviewer artifacts or certify an unimplemented resolver."
+  ],
+  "founder_recommendation": {
+    "D15": "Recommend explicit ratification of exact ADR-0007 revision 2 amended 2026-11-07: 1000-predecessor bound, record-only active-with-correction forward restriction, namespaced import pointer/skip, commitment integrity in sensitivity/fingerprint, omitted correction classification inheritance. Accept documented forward-only/restatement and permanent over-restriction residuals; D16 remains deferred.",
+    "N2_rule3": "Recommend confirming first private thread classification applies from that act onward; earlier messages remain unclassified. Stricter thread marking reaches the whole thread. Classifying an old excerpt for a use-once pin requires its own explicit first-classification act; it is not automatic thread backfill or permission to lower an existing sensitive label.",
+    "N2_rule7": "Recommend confirming newest contiguous eligible complete cloud-exchange suffix, stopping at the first ineligible or over-budget exchange; no skipping, placeholder or generated summary. Local turns stay excluded as explicit S3. Show every omitted count/reason; recover older eligible material only by separately approved episode pin or a new thread.",
+    "authorization_boundary": "These are recommendations for concrete founder policy approval only. A2 schema, receipts, interrupted-send lifecycle, security thresholds and production implementation still need separate contracts/review. No implementation or data ingestion is authorized by this artifact."
+  },
+  "implementation_gates_not_findings": [
+    "A2 must distinguish prospective approved request-dependency records from confirmed transmission history. A new unsent message cannot be required to possess evidence of a completed send; absent dependency metadata on a stored dependent reply must fail closed. The current policy permits this distinction but does not yet specify its storage lifecycle.",
+    "Define the precise initial-classification act for an unclassified archived excerpt (N2 S5) versus a forbidden downgrade of sensitive content. Thread enablement alone must never retroactively backfill it.",
+    "Keep classification order and dependency snapshots token-bound under concurrent marking, Forget, restore and send; a past disclosure/receipt never grants eligibility or authority.",
+    "Pure toy checks do not establish production memoization equivalence, statement counts, CPU/memory bounds, import handling or below-cutoff token behavior. Execute ADR-0007 acceptance/random graph/performance cases on the eventual separately reviewed implementation."
+  ],
+  "limits": [
+    "No runtime source edited or instantiated; no actual/private vault, permission change, provider, network, model understanding or paid inference.",
+    "No whole A2 schema or new migration/version allocated. No classification UI or security control certified. Security Gate remains NOT PASSED.",
+    "No new semantic classifier, backward inheritance, authority lifecycle, relevance source, Forget exception, tombstone expansion or retained disclosure ledger recommended."
+  ]
+}

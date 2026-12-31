@@ -86,6 +86,8 @@ class Aliases:
         self._canonical = dict(members)
 
     def __call__(self, text: str) -> str:
+        if not self._canonical:
+            return text.lower()
         return self._pattern.sub(lambda m: self._canonical[m.group(1)] + (m.group(2) or ""), text.lower())
 
 

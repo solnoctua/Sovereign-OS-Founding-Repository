@@ -1,0 +1,13 @@
+{
+  "source_commit": "3d9a27dc3139bae6aa896653a19818ab7529cbc3",
+  "data": "fresh synthetic temporary vaults only; target and package unopened",
+  "provider_calls": 0,
+  "local_evidence": true,
+  "cross_origin_write_denied": true,
+  "ordinary_import_claim_stays_proposed": true,
+  "synthetic_restore_roundtrip": true,
+  "forget_tombstone_dominates_stale_restore": true,
+  "existing_eof_wrapper_trims_trailing_newlines": true,
+  "proposed_footer_preserves_inner_text_and_hash": true,
+  "footer_status": "reviewer proposal requiring inclusion in exact admission plan; no production edit or actual ingestion"
+}

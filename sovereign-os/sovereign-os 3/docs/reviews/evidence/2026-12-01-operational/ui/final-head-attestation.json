@@ -1,0 +1,33 @@
+{
+  "reviewer": "Codex /root/consolidation_review, independent reviewer agent",
+  "date": "2026-12-01",
+  "reviewed_source_commit": "87521814db6ca2774d13280ec450a40b9bf1a579",
+  "final_candidate_commit": "b8d3ddcdc5e945d7852ba71a9fe674570e918571",
+  "final_candidate_tree": "736124971f9aad25dae1805fbcd2cd85224e70f9",
+  "verdict": "CONDITIONAL PASS",
+  "disposition": "The final candidate is an evidence-only successor of the independently reviewed source. The prior conditional disposition applies to this exact candidate for isolated synthetic acceptance testing. No additional executable or test source changed.",
+  "checks": {
+    "changed_paths": [
+      "sovereign-os/sovereign-os 3/docs/engineering/GENERATIVE-UI-CONSOLIDATION.md",
+      "sovereign-os/sovereign-os 3/docs/engineering/GENERATIVE-UI-VALIDATION.md",
+      "sovereign-os/sovereign-os 3/docs/reviews/2026-12-01-ui-consolidation-findings.json",
+      "sovereign-os/sovereign-os 3/docs/reviews/2026-12-01-ui-consolidation-report.md"
+    ],
+    "recorded_source_hashes_verified": 20,
+    "source_hash_mismatches": [],
+    "worktree_clean": true,
+    "new_test_run": "Not needed: only the four documentation/review files changed."
+  },
+  "review_artifacts": {
+    "docs/reviews/2026-12-01-ui-consolidation-findings.json": "292a86bad69e6d8d9942dd6267c7756c12cf28ad44f09a2e117b521eab74b76e",
+    "docs/reviews/2026-12-01-ui-consolidation-report.md": "25bf73f502a83c3808ac75ba8f83d62902c600e2f702f6ce92a22279f189c2ba"
+  },
+  "documentation_review": "Read both builder documentation deltas. They record the final browser count and independent review accurately, and explicitly preserve the outstanding core Linux launcher dependency as a report from the coordinating workstream. The external core CI claim was not independently revalidated in this attestation.",
+  "conditions_and_limits": [
+    "Security Gate remains NOT PASSED; synthetic or deliberately approved non-sensitive data only.",
+    "No live provider spending, credential verification or model semantic reliability evaluation was performed.",
+    "No authorization to merge, replace the primary application on port 8765, or deploy to private-data use is given.",
+    "Future integration of a core launcher repair or any executable change requires exact-commit reconciliation, appropriate regression checks and independent review.",
+    "P2 F-1 remains independently verified fixed at the reviewed source; no remaining confirmed defect in that review scope."
+  ]
+}
