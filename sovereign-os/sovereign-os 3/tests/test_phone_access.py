@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 import pytest
 from starlette.testclient import TestClient     # carries no token
 
-from sovereign import access, phone
+from sovereign import access, local, phone
 from sovereign.app import create_app
 
 HOST, LOGIN = "synthetic-mac.example-net.ts.net", "owner@example.test"
@@ -273,3 +273,17 @@ def test_pictures_load_only_from_the_icon_folder(client, computer, phones):
     assert client.get("/assets/app.webmanifest").headers["content-type"].startswith("application/manifest+json")
     phones.turn_off()
     assert "img-src 'none'; " in client.get("/").headers[policy]
+
+
+def test_local_only_mode_refuses_the_phone_and_keeps_the_computer(tmp_path, app, client, phones, monkeypatch):
+    _, token = paired(app, client)
+    assert client.get("/api/status", headers=bearer(token)).status_code == 200
+    monkeypatch.setattr(local, "active", lambda: True)         # started again: Serve still runs, the phone is still paired
+    monkeypatch.setattr(local, "activate", lambda *_: None)    # the real one would last for this whole test process
+    app = create_app(str(tmp_path / "other.db"), secret=SECRET, phones=phones)
+    client = TestClient(app, base_url=f"https://{HOST}", headers=dict(SERVE))
+    computer = TestClient(app, base_url="http://127.0.0.1")
+    for path in ("/", "/api/status"):
+        refused = client.get(path, headers=bearer(token))
+        assert refused.status_code == 403 and "local-only" in refused.text
+    assert computer.get("/api/status", headers=bearer(app.state.access.open())).status_code == 200

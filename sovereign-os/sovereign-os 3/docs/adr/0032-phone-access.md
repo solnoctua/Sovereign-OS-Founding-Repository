@@ -26,6 +26,7 @@
    hours, or at the next request once the phone is removed. The launcher's secret and one-time links do not work there.
 6. **Only the computer pairs, lists and removes phones,** in a terminal. No route does it.
 7. **Export, import and restore are refused on the phone,** because each moves the whole vault at once.
+   In local-only mode every phone request is refused (ADR-0028).
 8. **A reply that will be saved belongs to the server, not to the page.** Closing, reloading or locking no longer
    cancels it. It is saved under the same conditions as before. A page can follow it again from its first word
    (`GET /api/replies/{turn}`), unless something it rests on was forgotten meanwhile. What was only considered for it

@@ -36,6 +36,7 @@ MAX_SESSION_BYTES = 4096
 LOCKED = "Locked. Open Sovereign again from the terminal: python -m sovereign open"
 PHONE_LOCKED = "Locked. Unlock with Face ID."
 NOT_HERE = "This phone may not open Sovereign."
+LOCAL_ONLY = "Sovereign is in local-only mode, so it answers only on your computer."
 # What a proxy adds. On this computer's own address it means that something forwards Sovereign without the phone rules.
 FORWARDED = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "tailscale-user-login",
              "tailscale-funnel-request")
@@ -102,11 +103,12 @@ class Access:
     """The secret, the open sessions and the used codes of one server run. Everything ends with the process.
     Used only from the server's event loop, so checking and consuming a code is one step."""
 
-    def __init__(self, secret: str | None = None, clock=time.time, phones=None):
+    def __init__(self, secret: str | None = None, clock=time.time, phones=None, local_only=False):
         if secret is not None and len(secret) < 32:
             raise ValueError("The server secret must be at least 32 characters.")   # never run with a weak or empty one
         self.secret = new_secret() if secret is None else secret
         self.phones = phones            # None: no phone can ever connect
+        self.local_only = local_only    # the mode lasts for the life of the process
         self._clock = clock             # wall time: idle hours include the time the computer slept
         self._sessions: dict[str, float] = {}
         self._phone_of: dict[str, tuple[str, float]] = {}       # a phone's session: which phone, and when it opened
@@ -192,6 +194,8 @@ def refusal(access: Access, scope, path: str, headers, backup_bytes: int) -> tup
         if (headers.get("x-forwarded-proto") != "https" or "tailscale-funnel-request" in headers
                 or headers.get("tailscale-user-login", "").lower() != record["login"].lower()):
             return 403, NOT_HERE
+        if access.local_only:              # Tailscale connects over loopback, so the mode's own hook cannot see it (ADR-0028)
+            return 403, LOCAL_ONLY
         own = f"https://{host}"
     else:
         if not _HOST.fullmatch(host):
