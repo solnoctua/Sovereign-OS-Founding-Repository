@@ -619,7 +619,12 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     def delete_conversation(conversation_id: ConversationId):
         # First, so a reply being written cannot save itself after this and bring the conversation back.
         anyio.from_thread.run_sync(running.stop_conversation, conversation_id)
-        if not vault.delete_conversation(conversation_id):
+        try:
+            deleted = vault.delete_conversation(conversation_id)
+        except BaseException:
+            anyio.from_thread.run_sync(running.kept, conversation_id)
+            raise
+        if not deleted:
             raise HTTPException(404, "Conversation not found.")
         return {"deleted": True}
 

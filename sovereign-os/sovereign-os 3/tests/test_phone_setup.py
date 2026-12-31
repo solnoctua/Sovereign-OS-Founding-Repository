@@ -151,3 +151,8 @@ def test_a_phone_is_not_added_for_an_address_that_changed_meanwhile():
     with pytest.raises(phone.NotVerified):
         phones().add("another.example.ts.net", "iPhone", "c" * 27, "k" * 86)
     assert phones().current()["devices"] == []
+
+
+def test_off_when_already_off_asks_nothing_of_tailscale(tail, capsys):
+    assert launcher.main(["phone", "off"]) == 0
+    assert not [c for c in tail.calls() if c[-1] == "off"] and "may still" not in capsys.readouterr().out

@@ -15,6 +15,8 @@ import json
 MAX_RUNNING = 8                         # one person; a page that loops cannot start unbounded paid work
 REMEMBERED_STOPS = 256
 STOPPED = {"type": "error", "code": "stopped", "message": "Stopped.", "disclosure_status": "unknown"}
+DELETED = {**STOPPED, "code": "deleted", "message": "This conversation was deleted, so nothing was sent. Start a new one.",
+           "disclosure_status": "not_sent"}
 
 
 class Refused(Exception):
@@ -67,8 +69,9 @@ class Replies:
             raise Refused("Too many replies are being written. Wait for one to finish, or stop one.")
         reply = Reply(about, fence)
         if turn_id in self._stops or about["conversation_id"] in self._deleted:   # never started, so nothing is sent
+            ending = DELETED if about["conversation_id"] in self._deleted else STOPPED
             await lines.aclose()
-            reply.add(json.dumps(STOPPED) + "\n")
+            reply.add(json.dumps(ending) + "\n")
             reply.end()
             return reply
         self.running[turn_id] = reply
@@ -105,6 +108,10 @@ class Replies:
         for turn_id, reply in list(self.running.items()):
             if reply.about["conversation_id"] == conversation_id:
                 self.stop(turn_id)
+
+    def kept(self, conversation_id: str) -> None:
+        """The deletion failed, so the conversation is still there and must be usable."""
+        self._deleted.pop(conversation_id, None)
 
     def restored(self) -> None:
         """A backup can bring a deleted conversation back under its own id, and it must be usable again."""

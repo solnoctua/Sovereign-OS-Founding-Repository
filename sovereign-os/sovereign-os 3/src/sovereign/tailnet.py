@@ -103,7 +103,7 @@ def turn_off() -> None:
     try:
         host = record["host"] if record else here()[0]
         root, other, _ = served(host)
-        if root in (_target(), (record or {}).get("target")) and not other:
+        if root is not None and root in (_target(), (record or {}).get("target")) and not other:
             subprocess.run([program(), "serve", "--https=443", "off"], stdin=subprocess.DEVNULL, timeout=30, check=True)
         elif root is not None or other:
             print("Tailscale still serves something on this address that Sovereign did not set up. It was left as it is. "

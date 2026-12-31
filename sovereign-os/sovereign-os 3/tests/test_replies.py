@@ -73,7 +73,8 @@ def start(app, turn="turn-1", question="A synthetic question about lanterns", **
     connection, response = call(app, "POST", "/api/ask", {**body, "turn_id": turn, "approve_cloud_disclosure": True,
                                                           "context_token": plan["context_token"]})
     assert response.status == 200, response.read()
-    first = [json.loads(response.readline())["type"]]
+    start.last = json.loads(response.readline())
+    first = [start.last["type"]]
     if first == ["start"]:
         first.append(json.loads(response.readline())["type"])
     return connection, response, first
@@ -177,4 +178,21 @@ def test_deleting_the_conversation_or_message_stops_its_first_reply_for_good(liv
     assert status == 200, detail
     connection, _, first = start(live, turn="turn-3")
     assert first != ["error"]
+    connection.close()
+
+
+def test_a_failed_deletion_leaves_the_conversation_usable_and_a_done_one_says_why(live, monkeypatch):
+    def fails(conversation_id):
+        raise RuntimeError("synthetic")
+    with monkeypatch.context() as broken:
+        broken.setattr(live.state.vault, "delete_conversation", fails)
+        connection, response = call(live, "DELETE", "/api/conversations/chat-1")
+        assert response.status == 500
+        connection.close()
+    connection, _, first = start(live)
+    assert first != ["error"]
+    connection.close()
+    asked(live, "DELETE", "/api/conversations/chat-1")
+    connection, response, _ = start(live, turn="turn-9")
+    assert response.read() == b"" and start.last["code"] == "deleted"
     connection.close()

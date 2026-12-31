@@ -66,6 +66,7 @@ def test_link_reload_reopen_and_used_link(browser, server):
 def test_an_ended_session_locks_in_place_and_keeps_the_draft(browser, server):
     page = open_page(browser, server)
     page.fill("#message", "An unsent synthetic draft")
+    page.wait_for_load_state("networkidle")                             # or a request of the page's start locks it first
     server["app"].state.access._sessions.clear()                        # idle limit reached
     page.locator("#usage summary").click()                              # a read: refused, then repeated after unlocking
     expect(page.locator("#locked")).to_contain_text("This session ended")

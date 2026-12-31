@@ -276,13 +276,42 @@ def test_stop_after_the_reply_was_saved_shows_it_and_remove_removes_it(iphone, s
     assert saved_turns(streamed) == [] and page.errors == []
 
 
+def test_a_saved_regeneration_is_shown_before_it_can_be_removed(iphone, streamed, phones, tunnel, slow):
+    page = iphone
+    slow.set()
+    open_paired(page, streamed)
+    say(page, "A slow synthetic question")
+    approve(page)
+    expect(page.locator(".msg.assistant .md")).to_contain_text("And its end.")
+    slow.clear()
+    old = saved_turns(streamed)
+    page.get_by_role("button", name="Regenerate").click()
+    approve(page)
+    expect(page.locator(".streaming")).to_contain_text("slow synthetic start")
+    page.route("**/api/replies/*", lambda r: r.abort())
+    cut(tunnel)
+    page.get_by_role("button", name="Stop generation").click()
+    expect(page.locator(".interrupted .notice")).to_contain_text("may still finish and be saved")
+    slow.set()
+    for _ in range(100):
+        if saved_turns(streamed) != old:
+            break
+        page.wait_for_timeout(50)
+    page.unroute("**/api/replies/*")
+    page.locator(".interrupted").get_by_role("button", name="Remove").click()
+    expect(page.locator(".msg.user")).to_have_count(1)
+    expect(page.locator(".msg.assistant .md")).to_contain_text("And its end.")
+    assert page.evaluate("activeChat().turns.map(t=>t.status)") == ["done"]
+    assert saved_turns(streamed) == [page.evaluate("activeChat().turns[0].id")] != old and page.errors == []
+
+
 def test_retry_after_an_unheard_stop_shows_the_saved_reply_instead_of_paying_twice(iphone, streamed, phones, tunnel, slow):
     page = iphone
     ask_slowly(page, streamed)
     page.route("**/api/replies/*", lambda r: r.abort())
     cut(tunnel)
     page.get_by_role("button", name="Stop generation").click()
-    expect(page.locator("#composer-note")).to_contain_text("could not be told to stop")
+    expect(page.locator(".interrupted .notice")).to_contain_text("could not be told")
     slow.set()
     page.wait_for_timeout(300)
     page.get_by_role("button", name="Retry with fresh approval").click()

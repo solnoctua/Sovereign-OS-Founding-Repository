@@ -160,9 +160,29 @@ function stopReply(turn){
     $("composer-note").textContent=`The server could not be told to stop this reply, so it may still finish and be saved: ${e.message}`;return null}):null;
 }
 // A message that leaves the tab leaves the vault too: its reply may have been saved without this page seeing it.
-function discard(chat,turn){if(turn.sent||turn.stored)sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"})}
+// The vault clears a typed title with it, so the tab does too.
+function discard(chat,turn){
+  if(turn.sent||turn.stored)sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"}).then(r=>{if(r&&chat.customTitle){chat.customTitle=null;drawChatList()}});
+}
 // What the vault saved wins over what this page last saw.
 function adopt(chat,turn,saved){chat.saved=true;Object.assign(turn,saved,{seq:turn.seq,plan:null,link:null,error:null,sent:true});finish(chat,turn)}
+// Make sure an attempt that was sent is over, and learn what became of it: "gone", "saved" (then it is shown as the reply
+// it is), or null when the computer could not be asked, and then nothing else may happen to it.
+async function settle(chat,turn){
+  const seq=begin(turn);turn.status="preparing";turn.error=null;draw(chat);
+  try{
+    await api(`/api/replies/${encodeURIComponent(turn.id)}`,{method:"DELETE"});
+    const saved=await savedTurn(chat,turn);
+    if(!current(chat,turn,seq))return null;
+    if(saved){adopt(chat,turn,saved);draw(chat);return "saved"}
+    return "gone";
+  }catch(e){
+    if(current(chat,turn,seq)){turn.status="error";turn.error=`Could not check the earlier attempt, so nothing was sent or removed: ${e.message}`;draw(chat)}
+    return null;
+  }
+}
+// A regeneration that was saved has replaced the reply this tab still shows. Dropping it unseen would lose both.
+async function mayDrop(chat,turn){return !(turn.replaces&&turn.sent)||await settle(chat,turn)==="gone"}
 
 // Unicode-safe, bounded head-and-tail clipping (ADR-0008 §2, F-2): lengths are counted in code points as the server
 // counts them, cuts fall on grapheme-cluster boundaries where the browser can segment text (never inside a surrogate
@@ -266,8 +286,10 @@ async function send(){
   // A failed regeneration can be retried only while it is the conversation's last exchange. Sending a new message
   // abandons it, so a later retry can never remove an exchange whose reply the new turns may repeat, together with
   // the record of what that exchange used (ADR-0008 §6.2).
-  for(const t of chat.turns)if(t.replaces&&["error","interrupted"].includes(t.status))retire(t);
-  chat.turns=chat.turns.filter(t=>!(t.replaces&&["error","interrupted"].includes(t.status)));
+  for(const t of chat.turns.filter(t=>t.replaces&&["error","interrupted"].includes(t.status))){
+    if(await mayDrop(chat,t)){retire(t);chat.turns=chat.turns.filter(x=>x!==t)}
+    else if(t.replaces)return;                     // it could not be checked: the text stays in the box, unsent
+  }
   const turn={id:uid(),message:text,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:selectedRecords().map(r=>r.id),status:"preparing"};
   chat.turns.push(turn);touch(chat);
   $("message").value="";autosize();follow.on=true;draw(chat);
@@ -288,19 +310,12 @@ async function runLocal(chat,turn){
 const STILL_HELD="Your vault still holds an item this tab treats as forgotten, after a deletion whose outcome it could not confirm. Nothing was sent, and nothing can be approved until it is resolved: delete it again in Memory and try again, or reload the page to start afresh.";
 async function prepare(chat,turn,notice=null){
   // Compile and show exactly what this message would send; nothing leaves the device until it is approved.
-  const seq=begin(turn);
   if(turn.sent&&turn.stream){
-    // It was sent before. Make sure that attempt is over and was not saved after all, then ask under a new id: the
-    // server never answers one it was told to stop, and a saved reply must not be paid for twice.
-    turn.status="preparing";turn.error=null;draw(chat);
-    try{
-      await api(`/api/replies/${encodeURIComponent(turn.id)}`,{method:"DELETE"});
-      const saved=await savedTurn(chat,turn);
-      if(!current(chat,turn,seq))return;
-      if(saved){adopt(chat,turn,saved);draw(chat);return}
-    }catch(e){if(!current(chat,turn,seq))return;turn.status="error";turn.error=`Could not check the earlier attempt, so nothing was sent: ${e.message}`;draw(chat);return}
+    // The server never answers a message id it was told to stop, and a saved reply must not be paid for twice.
+    if(await settle(chat,turn)!=="gone")return;
     turn.id=uid();turn.sent=false;
   }
+  const seq=begin(turn);
   visualStates.delete(turn);
   Object.assign(turn,{status:"preparing",notice,error:null,plan:null,request:null,
     context:null,receipt:null,reply:"",usage:null,requestId:null,reportedModel:null,reportedUpstream:null,used:[],listed:[]});draw(chat);
@@ -468,13 +483,17 @@ function stopGeneration(chat,turn){
   retire(turn);turn.status="interrupted";turn.error="Stopped. This incomplete reply is excluded from future context. The provider may already have processed or billed the request.";draw(chat);
   // Too late to stop: it had finished and was saved, so it is shown as what it is.
   const seq=turn.seq;
+  const warn=text=>{if(current(chat,turn,seq)){turn.error=`Stopped here, but ${text} Retry or Remove checks first.`;draw(chat)}};
   turn.stopping?.then(async stopped=>{
-    if(stopped!==false)return;
+    if(stopped===null)return warn("your computer could not be told, so this reply may still finish and be saved.");
+    if(stopped)return;
     const saved=await savedTurn(chat,turn);
     if(saved&&current(chat,turn,seq)){adopt(chat,turn,saved);$("composer-note").textContent="This reply had already finished and was saved before Stop reached your computer.";drawChatList();if(chat.id===state.activeId){const note=$("composer-note").textContent;drawChat();$("composer-note").textContent=note}}
-  }).catch(()=>{$("composer-note").textContent="Sovereign could not check whether this reply had already been saved. Retry or Remove checks again."});
+  }).catch(()=>warn("your computer could not be asked whether this reply had already been saved."));
 }
-function cancel(chat,turn){
+async function cancel(chat,turn){
+  if(turn.status==="sending")retire(turn);
+  if(!await mayDrop(chat,turn))return;
   retire(turn);discard(chat,turn);chat.turns=chat.turns.filter(t=>t!==turn);
   if(!turn.replaces&&!$("message").value.trim()){$("message").value=turn.message;autosize()}
   draw(chat);$("message").focus();
@@ -484,8 +503,9 @@ function regenerate(chat,turn){
   const again={id:uid(),message:turn.message,provider:$("provider").value,model:$("model").value,options:modelSettings(),visuals:true,stream:selectedModel()?.capabilities?.streaming===true,pins:turn.pins,status:"preparing",replaces:turn.id};
   chat.turns.push(again);draw(chat);run(chat,again);
 }
-function editLast(chat,turn){
+async function editLast(chat,turn){
   if(turn.status==="done"&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
+  if(!await mayDrop(chat,turn))return;
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
   $("message").value=turn.message;autosize();draw(chat);$("message").focus();discard(chat,turn);
 }
