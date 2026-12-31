@@ -299,7 +299,7 @@ async function prepare(chat,turn,notice=null){
   const seq=begin(turn);
   visualStates.delete(turn);
   Object.assign(turn,{status:"preparing",notice,error:null,plan:null,request:null,
-    context:null,receipt:null,reply:"",usage:null,requestId:null,reportedModel:null,reportedUpstream:null,used:[],listed:[],webUsed:null,searching:null});draw(chat);
+    context:null,receipt:null,reply:"",usage:null,requestId:null,reportedModel:null,reportedUpstream:null,used:[],listed:[],webUsed:null,research:null});draw(chat);
   const {request,trimmed,clipped}=cloudRequest(chat,turn);
   try{
     const plan=await api("/api/context/compile",{method:"POST",body:JSON.stringify(request)});
@@ -334,7 +334,7 @@ function approveConversation(chat,turn){
 function revokeGrant(chat){chat.grant=null;updateComposer()}
 async function approve(chat,turn){
   if(turn.status!=="review")return;
-  const seq=begin(turn);turn.status="sending";turn.reply="";turn.searched=[];turn.controller=new AbortController();draw(chat);const started=performance.now();
+  const seq=begin(turn);turn.status="sending";turn.reply="";turn.research=null;turn.controller=new AbortController();draw(chat);const started=performance.now();
   const body={...turn.request,approve_cloud_disclosure:true,context_token:turn.plan.context_token,...saveIds(chat,turn)};
   try{
     if(turn.stream){
@@ -375,18 +375,17 @@ async function streamReply(chat,turn,seq,body,started){
         }else if(event.type==="delta"){
           if(!startedEvent||typeof event.text!=="string")throw new Error("Invalid streaming text.");
           if(turn.reply.length+event.text.length>128000)throw new Error("Reply exceeds the display limit.");
-          turn.reply+=event.text;turn.searching=null;
+          turn.reply+=event.text;
           // Throttled redraw with a trailing draw, so text that arrives just before a pause is never left unshown.
           clearTimeout(turn.drawTimer);
           if(performance.now()-lastDraw>100){draw(chat);lastDraw=performance.now()}
           else turn.drawTimer=setTimeout(()=>{if(current(chat,turn,seq)&&turn.status==="sending"){draw(chat);lastDraw=performance.now()}},110);
-        }else if(event.type==="tool"){
-          if(!startedEvent||!turn.web||event.tool!=="web_search")throw new Error("Unexpected tool event.");
-          if(typeof event.query==="string"&&!turn.searched.includes(event.query))turn.searched.push(event.query.slice(0,300));
-          turn.searching=typeof event.query==="string"?event.query.slice(0,300):turn.searching||"";draw(chat);lastDraw=performance.now();
+        }else if(event.type==="research"){
+          if(!startedEvent||!turn.web||!Array.isArray(event.tasks))throw new Error("Unexpected research event.");
+          turn.research=event.tasks;draw(chat);lastDraw=performance.now();
         }else if(event.type==="done"){
           if(!startedEvent||event.complete!==true||event.provider!==turn.provider||event.model!==turn.model)throw new Error("Incomplete streaming response.");
-          done=true;Object.assign(turn,{usage:event.usage,webUsed:event.web||null,searching:null,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved);
+          done=true;Object.assign(turn,{usage:event.usage,webUsed:event.web||null,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved);
         }else if(event.type==="error"){
           if(event.code==="refusal")turn.reply="";
           throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
@@ -496,6 +495,16 @@ function toggleWeb(){
 const pageKey=u=>{try{return new URL(u).href}catch{return null}};
 function pageLink(url,text){const a=el("a","web-link",text);a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.title=url;return a}
 const pageHost=u=>{try{return new URL(u).hostname.replace(/^www\./,"")}catch{return ""}};
+const TASK_STATE={waiting:"waiting",searching:"searching",done:"done",failed:"did not finish",held:"held back"};
+// The tasks sent to the searchers (ADR-0031): each searcher received the words shown here and nothing else.
+function researchView(tasks){
+  const box=el("ul","research-tasks");
+  for(const t of tasks){const li=el("li",t.state);li.append(el("span","research-title",t.title),el("small","",TASK_STATE[t.state]||t.state));
+    li.append(el("p","",t.state==="held"?`Not searched, because ${t.reason}.`:t.state==="searching"&&t.queries.length?t.queries.at(-1):t.task));box.append(li)}
+  return box;
+}
+const taskLines=turn=>(turn.research||[]).flatMap(t=>[t.state==="held"?`Held back, because ${t.reason}: ${t.task}`:`Task: ${t.task}`,...(t.queries||[])]);
+const isQuery=q=>!/^(Task: |Held back, because )/.test(q);
 function sourcesView(web){
   const box=el("div","web-sources");
   if(web.sources.length){
@@ -503,7 +512,7 @@ function sourcesView(web){
     const list=el("ol");for(const p of web.sources){const li=el("li");li.append(pageLink(p.url,p.title),el("small","",pageHost(p.url)));list.append(li)}
     box.append(list);
   }
-  if(web.queries.length){const d=el("details","items");d.append(el("summary","",`Searched the web (${web.queries.length})`));for(const q of web.queries)d.append(el("p","web-query",q));box.append(d)}
+  if(web.queries.length){const d=el("details","items");d.append(el("summary","",`Searched the web (${web.queries.filter(isQuery).length})`));for(const q of web.queries)d.append(el("p",isQuery(q)?"web-query":"web-query web-task",q));box.append(d)}
   return box;
 }
 // Remove one exchange (your message and its reply) and keep the rest of the conversation. It leaves future context
@@ -650,26 +659,29 @@ function turnView(chat,turn,isLast){
   if(turn.status==="sending"){
     if(local)return pendingLine("Searching your vault…","searching");
     const wrap=el("div","msg assistant streaming"),target=`${providerName(turn.provider)}${turn.model?" · "+turn.model:""}`;
-    const searching=turn.searching===null||turn.searching===undefined?null:activity("orbit",turn.searching?`Searching the web: ${turn.searching}`:"Searching the web…","searching-web");
-    if(!turn.reply)wrap.append(searching||pendingLine(`Waiting for ${target}…`,"waiting"));
+    const working=turn.research?.some(t=>["waiting","searching"].includes(t.state));
+    if(turn.research)wrap.append(researchView(turn.research));
+    if(working)wrap.append(activity("orbit",`Researching: ${turn.research.filter(t=>["done","failed"].includes(t.state)).length} of ${turn.research.filter(t=>t.state!=="held").length} searches finished`,"researching"));
+    else if(turn.research&&!turn.reply)wrap.append(activity("orbit","Writing the answer from what was found…","writing"));
+    else if(!turn.reply)wrap.append(pendingLine(`Waiting for ${target}…`,"waiting"));
     else{
       const open=openVisualAt(turn.reply);                  // an unfinished visual specification is not shown as raw JSON
       wrap.append(renderTurn(turn,undefined,open<0?turn.reply:turn.reply.slice(0,open)));
-      wrap.append(searching?searching:open>=0?activity("wave","Receiving a visual specification…","visual"):activity("orbit",`Streaming from ${target}`,"streaming"));
+      if(!working)wrap.append(open>=0?activity("wave","Receiving a visual specification…","visual"):activity("orbit",`Streaming from ${target}`,"streaming"));
     }
     wrap.append(button("Stop generation",()=>stopGeneration(chat,turn),"secondary"));return wrap;
   }
   if(turn.status==="interrupted"){
     const wrap=el("div","msg assistant interrupted");if(turn.reply)wrap.append(renderTurn(turn));
     wrap.append(el("p","notice",turn.error||"Incomplete reply. Excluded from future context."));
-    if(turn.searched?.length)wrap.append(sourcesView({sources:[],queries:turn.searched}));
+    if(turn.research?.length)wrap.append(sourcesView({sources:[],queries:taskLines(turn)}));
     wrap.append(button("Retry with fresh approval",()=>retry(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));return wrap;
   }
   if(turn.status==="review"||turn.status==="blocked")return reviewCard(chat,turn);
   if(turn.status==="done")return replyView(chat,turn,isLast);
   if(turn.status==="local")return localView(chat,turn,isLast);
   const wrap=el("div","msg assistant failed");wrap.append(el("p","",turn.error||"Something went wrong."));
-  if(turn.searched?.length)wrap.append(sourcesView({sources:[],queries:turn.searched}));
+  if(turn.research?.length)wrap.append(sourcesView({sources:[],queries:taskLines(turn)}));
   const actions=el("div","review-actions");actions.append(button("Try again",()=>retry(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));
   wrap.append(actions);return wrap;
 }
@@ -745,7 +757,7 @@ function reviewCard(chat,turn){
     if(quoted.length)parts.push(`passages from ${quoted.length} earlier exchange${s(quoted.length)} in your other conversations`);
     card.append(el("p","review-summary",`Leaves this device: ${listJoin(parts)}.`));
     const exposed=[plan.included.length&&"your memory",quoted.length&&"your other conversations",files.length&&"your files",conv.sent_messages&&"earlier messages here"].filter(Boolean);
-    if(turn.web)card.append(el("p","warn web-warning",`${provider} searches the web if this message needs it. The model writes the search queries itself and is told to keep your private details out of them, but VELA cannot check a query before it is sent${exposed.length?`, so one could include details from ${listJoin(exposed)}`:""}. The queries, and any pages it opens by address, are listed with the reply${turn.provider==="claude-subscription"?"; Claude's search helper may reword them":""}.`));
+    if(turn.web)card.append(el("p","warn web-warning",`The web is searched if this message needs it. ${provider} writes short search tasks, and each goes to a separate ${provider} searcher that sees only its task, not ${exposed.length?listJoin(exposed).replace(/ and ([^,]*)$/," or $1"):"your memory, files or conversations"}. Copied text and figures from private material are held back, but VELA cannot recognise a private detail put into other words, or a name. Every task and query is listed with the reply.`));
     if(partial.length)card.append(el("p","micro",`Only part of ${partial.length===1?`"${partial[0].name}"`:`${partial.length} files`} fits: the opening and the passages closest to your message are sent, and the model is told so.`));
     if(unseen.length)card.append(el("p","micro",pictures?`Some pages of ${listJoin(unseen.map(f=>`"${f.name}"`))} are sent as text only: their formulas and figures may be lost, and the model is told so.`:`${provider} receives the text of ${listJoin(unseen.map(f=>`"${f.name}"`))} but not the pages as pictures, so formulas and figures may be lost. Claude and ChatGPT can see them.`));
     if(writers.length)card.append(el("p","warn",`The earlier passages include replies written by ${listJoin(writers.map(providerName))}: approving sends them to ${provider}.`));
@@ -785,7 +797,7 @@ function reviewCard(chat,turn){
   else if(turn.recall===false)actions.append(button("Search earlier conversations",()=>{turn.recall=true;prepare(chat,turn)},"secondary"));
   if(turn.web)actions.append(button("Send without web search",()=>{turn.web=false;prepare(chat,turn)},"secondary"));
   card.append(actions);
-  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, the files you attach here, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent.${turn.web?" It includes web search when a message needs it, and a search query could include details from any of these.":" It does not include web search."} You are asked again if the model changes, web search is newly turned on, a plan is blocked or the page is reloaded. Sensitive items never leave this device. The provider's retention policy applies.`));
+  card.append(el("p","micro",`"Approve & send" sends exactly this payload, for this message only${turn.web?"; if it needs the web, the search tasks, and then this payload again with what was found":""}. "Approve for this conversation" also sends your later messages here to ${provider}${turn.model?" / "+turn.model:""} without this review, each with this conversation's earlier turns, the files you attach here, matching private memory and passages of your earlier conversations (which can include replies other models wrote); every reply lists what was sent.${turn.web?" It includes web search when a message needs it. Searchers see only the tasks written for them, but a task could still carry a private detail in other words, or a name.":" It does not include web search."} You are asked again if the model changes, web search is newly turned on, a plan is blocked or the page is reloaded. Sensitive items never leave this device. The provider's retention policy applies.`));
   return card;
 }
 // ADR-0015: passages of other saved conversations. Shown as discussion, never as memory or evidence.

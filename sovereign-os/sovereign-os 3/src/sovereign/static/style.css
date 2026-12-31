@@ -626,3 +626,11 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 .page-strip.small{flex-direction:row;gap:8px;overflow-x:auto;margin:8px 0 2px;padding-bottom:4px}
 .page-picture{display:block;width:100%;height:auto;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:#fff}
 .page-strip.small .page-picture{width:auto;height:120px;flex:none}
+/* Web research by separate searchers (ADR-0031): the tasks, as each one runs. */
+.research-tasks{list-style:none;margin:var(--space-3,12px) 0;padding:0;font-size:13px}
+.research-tasks li{padding:8px 0;border-top:1px solid var(--border-default)}
+.research-title{font-weight:600}
+.research-tasks small{margin-left:8px;color:var(--text-secondary)}
+.research-tasks p{margin:2px 0 0;color:var(--text-secondary);overflow-wrap:anywhere}
+.research-tasks .held small,.research-tasks .failed small{color:var(--state-disclosure)}
+.web-task{color:inherit;margin-top:10px}
