@@ -54,4 +54,11 @@ No stored data changes. Unset the variable and restart to leave the mode. Plans 
 - A cloud model renamed `sneaky:8b` was refused under `:local`.
 - A prompt over the limit, a stopped Ollama and every cloud route each failed with their own message.
 
-**Not yet done:** any run on the founder's Mac, with Apple GPU inference and a model of useful size.
+**Founder's Mac, 2026-12-31** (MacBook Pro, Apple M4, 16 GB, macOS 15.2, `qwen3.5:9b`, invented data, Ollama cloud features off):
+
+- First full network test: 304 samples, no connection beyond loopback and no file holding the prompt, but NOT PASSED because neither prompt was recorded as answered. The likely cause is that the model spent its whole token allowance on hidden reasoning; the test now turns reasoning off for its prompts.
+- Second full network test, after that change: the founder reported that it passed with no connection leaving the computer. The report file has not been attached here, so this rests on the founder's statement.
+
+The test samples `lsof`, so it can miss a very short connection. It is not a packet capture.
+
+**Not yet done:** confirmation that Sovereign itself answered on the Mac with Wi-Fi off, and any judgement of speed or answer quality there.
