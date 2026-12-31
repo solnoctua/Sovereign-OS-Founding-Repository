@@ -6,7 +6,7 @@
 - Date: 2026-12-31.
 - Decision owner: founder. Directives of 2026-12-30 (§3, an exceptional product) and 2026-12-31 ("continue with the
   major builds").
-- Amends: ADR-0010 (tool events in the stream), ADR-0014 (two tables), ADR-0016 (what a conversation approval covers),
+- Amends: ADR-0010 (tool events in the stream), ADR-0011 (KaTeX strict mode), ADR-0014 (three tables), ADR-0016 (what a conversation approval covers),
   ADR-0017 decision 2 and ADR-0018 decision 4 (both said "no tools").
 
 ## Context
@@ -46,7 +46,8 @@ internet, and imported content being data, never instructions.
    attached picture, also becomes a new JPEG of at most 1,568 pixels a side, because extraction garbles equations and
    loses figures and scans (the founder's first test showed it). The original is never sent and never kept, and a
    photo's metadata, such as its location, is dropped. Office, PDF (`pypdfium2`) and picture (`Pillow`) parsing runs in a separate process with an
-   empty environment, so no provider key is in reach, with a 60-second limit and size limits.
+   empty environment, so no provider key is in reach, with a 60-second limit and size limits. Pages are drawn in a
+   second such process with 30 seconds, so a page too slow to draw costs its picture and never the text.
 9. **In the request:** the text travels in its own labelled block (`[F1]`, `[F2]`...), marked as untrusted data. It is
    part of the exact preview and the token. It is not memory, not evidence and not authority.
    Page pictures follow the message, each announced by its label and page, on the four routes that accept them. The

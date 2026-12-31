@@ -315,7 +315,7 @@ def test_a_conversation_deleted_while_its_reply_was_written_is_not_brought_back(
     assert out["saved"] == {"stored": False, "reason": "forgotten"} and counts(client) == (0, 0)
 
 
-@pytest.mark.parametrize("table", ["conversation_turn_files", "conversation_turn_file_pages", "conversation_turn_web"])
+@pytest.mark.parametrize("table", ["conversation_turn_files", "conversation_turn_web"])
 def test_a_vault_missing_either_table_is_refused(client, table):
     path = client.app.state.vault.path
     with sqlite3.connect(path) as db:
@@ -390,3 +390,67 @@ def test_each_route_sends_pictures_after_the_text_they_belong_to(monkeypatch, pr
         {"role": "system", "content": "S"}, {"role": "user", "content": "Q", "images": [{"label": "F1", "page": 3, "data": "AAAA"}]}])
     content = body["prompt"] if provider == "claude-subscription" else (body.get("input") or body.get("messages"))[-1]["content"]
     assert [c.get("text") for c in content[:2]] == ["Q", "[F1] page 3:"] and "AAAA" in json.dumps(content[2])
+
+
+def test_a_vault_of_the_first_schema_7_draft_gains_the_pages_table(client, monkeypatch):
+    path = client.app.state.vault.path
+    with sqlite3.connect(path) as db:
+        before = db.execute("SELECT name, sql FROM sqlite_master ORDER BY name").fetchall()
+        db.execute("DROP TABLE conversation_turn_file_pages")
+    store.Vault(path)
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT name, sql FROM sqlite_master ORDER BY name").fetchall() == before
+
+
+def test_unusual_pictures_keep_their_content_and_say_what_is_missing():
+    from PIL import Image
+    def saved(image, kind, **options):
+        out = io.BytesIO()
+        image.save(out, kind, **options)
+        return attachments.extract("x", out.getvalue())
+    opened = lambda out, n=0: Image.open(io.BytesIO(attachments.picture(out["pages"][n]["data"])))   # noqa: E731
+    assert b"SECRET" not in attachments.picture(saved(Image.new("RGB", (9, 9)), "JPEG", comment=b"SECRET")["pages"][0]["data"])
+    deep = Image.new("I;16", (30, 10))
+    for x in range(30):
+        for y in range(10):
+            deep.putpixel((x, y), x * 2000)
+    shown = opened(saved(deep, "PNG"))
+    assert shown.getpixel((1, 5)) < 40 < 90 < shown.getpixel((15, 5)) < 170 < 220 < shown.getpixel((28, 5))
+    scan = Image.new("1", (4000, 4000), 1)
+    for x in range(4000):
+        scan.putpixel((x, 1001), 0)
+    assert min(opened(saved(scan, "PNG")).getextrema()) < 200                    # a one-pixel line survives
+    frames = [Image.new("L", (20, 20), n * 60) for n in range(3)]
+    tiff = saved(frames[0], "TIFF", save_all=True, append_images=frames[1:])
+    assert [p["page"] for p in tiff["pages"]] == [1, 2, 3] and tiff["note"] == ""
+    gif = saved(frames[0], "GIF", save_all=True, append_images=frames[1:])
+    assert len(gif["pages"]) == 1 and gif["note"].startswith("Only the first 1 of 3")
+    with pytest.raises(attachments.FileError, match="HEIC"):
+        attachments.extract("a.heic", b"\x00\x00\x00\x18ftypheic" + b"\x00" * 40)
+
+
+def test_a_page_too_slow_to_draw_keeps_the_text_and_the_pages_before_it(monkeypatch):
+    pytest.importorskip("pypdfium2")
+    real, data = attachments.subprocess.run, pdf("One", "Two", "Three")
+
+    def run(args, **kwargs):
+        done = real(args, **kwargs)
+        if args[-1] == "draw":
+            raise attachments.subprocess.TimeoutExpired(args, 1, output=done.stdout.split(b"\n")[0] + b'\n{"page": 2, "da')
+        return done
+    monkeypatch.setattr(attachments.subprocess, "run", run)
+    out = attachments.extract("a.pdf", data)
+    assert "Three" in out["text"] and len(out["pages"]) == 1 and "first 1 of 3 pages" in out["note"]
+
+
+def test_text_that_looks_like_a_picture_is_shown_as_sent(client):
+    lookalike = "/9j/" + "A" * 400
+    body, plan = compile_(client, question=lookalike)
+    assert lookalike in json.dumps(plan.json()["outbound"]["messages"]) and "<JPEG" not in plan.text
+
+
+def test_every_file_keeps_its_first_page_when_the_size_limit_is_short():
+    files = [attached(f"{n}.pdf", "[Page 1]\nx\n[Page 2]\ny", pages=[page(1), page(2)]) for n in range(3)]
+    size = len(page(1)["data"])
+    out = attachments.select(files, context.scorer("x"), context.quote_markers, "openai", attachments.FilePolicy(max_page_bytes=size * 4), True)
+    assert [[p["page"] for p in f["pages"]] for f in out["files"]] == [[1, 2], [1], [1]]

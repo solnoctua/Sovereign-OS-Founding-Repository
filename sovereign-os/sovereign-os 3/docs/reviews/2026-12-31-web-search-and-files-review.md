@@ -1,6 +1,6 @@
 # Review record: web search and attached files (ADR-0025)
 
-Three read-only reviews by separate Claude Opus agents that did not write the code, on 2026-12-31. They are not a human
+Four read-only reviews by separate Claude Opus agents that did not write the code, on 2026-12-31. They are not a human
 or founder review, and this summary was written by the builder. No reviewer contacted a live provider.
 
 | Review | Scope | Verdict | Outcome |
@@ -8,6 +8,7 @@ or founder review, and this summary was written by the builder. No reviewer cont
 | 1 | Python, commit `d6a9337` | Conditional, no P1 | 4 P2 and 6 P3 fixed, except a paused Claude API reply, documented as a limit |
 | 2 | Browser interface, commit `d6a9337` | Conditional, no P1 | 3 P2 and 4 P3 fixed, except that draft files stay in the composer across conversations, documented |
 | 3 | The fixes, commit `d9444ab` | Not ready: 2 P2, 3 P3 | All 5 fixed afterwards. Those last fixes have tests but no further independent review |
+| 4 | Page pictures, reply layout and refusal reasons, commit `f5410ed` | Not ready: 6 P2, 5 P3 | All 11 fixed afterwards, with tests but no further independent review |
 
 P2 findings, all fixed:
 
@@ -20,3 +21,8 @@ P2 findings, all fixed:
 - A file citation could open another file after an earlier exchange was removed.
 - (Review 3) Blank spreadsheet cells used up the limit, so rows were dropped without notice.
 - (Review 3) Retrying an older message could give two files one number and block the conversation.
+- (Review 4) A photo's comment stayed in the picture that is sent.
+- (Review 4) A vault opened by the earlier draft of this change no longer opened.
+- (Review 4) One slow page made a whole PDF unreadable.
+- (Review 4) Filled form fields were missing from PDF pages.
+- (Review 4) 16-bit pictures turned white, and only the first page of a scanned TIFF was read, without notice.

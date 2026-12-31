@@ -585,6 +585,11 @@ class Vault:
                     raise RuntimeError(f"Vault reports schema {version} but lacks its conversation tables; refusing rather than guessing.")
                 if version == 6:
                     self._migrate_to_7(db)                                                      # 6 -> 7
+                elif {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'conversation_turn_%'")} >= {
+                        "conversation_turn_files", "conversation_turn_web"} and not db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE name='conversation_turn_file_pages'").fetchone():
+                    # A test vault of the first draft of schema 7 (PR 39 before page pictures): the table is only missing.
+                    db.execute(next(s for s in _statements(SCHEMA7_ADDITIONS) if "conversation_turn_file_pages" in s))
                 elif db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN "
                                 "('conversation_turn_files', 'conversation_turn_file_pages', 'conversation_turn_web')").fetchone()[0] != 3:
                     raise RuntimeError("Vault reports schema 7 but lacks its attachment tables; refusing rather than guessing.")

@@ -289,20 +289,21 @@ class ContextBundle:
         return out
 
 
-_PICTURE = re.compile(r"(?:data:image/jpeg;base64,)?/9j/[A-Za-z0-9+/=]{200,}")
-
-
 def _without_pictures(value):
     """A preview for reading: each page picture is named by size and fingerprint instead of repeated as base64. The
-    interface shows the pictures themselves, and the token binds their full content."""
-    if isinstance(value, dict):
-        return {k: _without_pictures(v) for k, v in value.items()}
+    interface shows the pictures themselves, and the token binds their full content. Only the places that carry a
+    picture are touched, so text that looks like one is still shown as sent."""
     if isinstance(value, (list, tuple)):
         return [_without_pictures(v) for v in value]
-    if isinstance(value, str) and len(value) > 200 and value.startswith(("/9j/", "data:image/jpeg;base64,/9j/")) and _PICTURE.fullmatch(value):
-        data = value.rsplit(",", 1)[-1]
-        return f"<JPEG picture, {len(data) * 3 // 4:,} bytes, sha256 {hashlib.sha256(data.encode()).hexdigest()}>"
-    return value
+    if not isinstance(value, dict):
+        return value
+    slot = ("image_url" if value.get("type") == "input_image" else
+            "data" if value.get("type") == "base64" or {"label", "page", "data"} <= value.keys() else None)
+    out = {k: _without_pictures(v) for k, v in value.items()}
+    if slot:
+        data = value[slot].rsplit(",", 1)[-1]
+        out[slot] = f"<JPEG picture, {len(data) * 3 // 4:,} bytes, sha256 {hashlib.sha256(data.encode()).hexdigest()}>"
+    return out
 
 
 def bind_provider(bundle: ContextBundle, profile: dict | None, request: dict | None) -> ContextBundle:
