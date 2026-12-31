@@ -110,6 +110,11 @@ def test_a7_a_page_address_that_repeats_the_item_counts(fresh):
     turn(vault, "d", "t4", web={"queries": [], "sources": [{"title": "example.org", "url": "https://example.org/caf%C3%A9-ros%C3%A9"}]})
     vault.delete(note["id"])
     assert held(vault, "d") == []
+    note = vault.add("AB%43D")                                       # decoding must not hide the text as it was written
+    turn(vault, "e", "t5", used=[note["id"]])
+    turn(vault, "e", "t6", web={"queries": ["AB%43D"], "sources": []})
+    vault.delete(note["id"])
+    assert held(vault, "e") == []
 
 
 def test_a_removed_message_does_not_come_back_as_its_own_regeneration(fresh):

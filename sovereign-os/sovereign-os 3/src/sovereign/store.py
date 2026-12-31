@@ -1596,7 +1596,8 @@ class Vault:
                    JOIN conversations c ON c.id = t.conversation_id WHERE t.id=?""", (turn_id,)).fetchone()
             # What the person attached and what was searched for belong to the exchange as much as its words (ADR-0025).
             held = [f"{r[0]}\n{r[1]}" for r in db.execute("SELECT name, text FROM conversation_turn_files WHERE turn_id=?", (turn_id,))]
-            held += [_decoded(r[0]) for r in db.execute("SELECT title || ' ' || coalesce(url, '') FROM conversation_turn_web WHERE turn_id=?", (turn_id,))]
+            lines = [r[0] for r in db.execute("SELECT title || ' ' || coalesce(url, '') FROM conversation_turn_web WHERE turn_id=?", (turn_id,))]
+            held += [*lines, *(_decoded(line) for line in lines if '%' in line)]     # as written, and as an address reads
             candidates[turn_id, None] = "\n".join([message, reply, *held])
             if title:
                 candidates[None, conversation] = str(title)
