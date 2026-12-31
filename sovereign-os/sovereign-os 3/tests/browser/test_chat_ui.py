@@ -472,16 +472,118 @@ def test_the_forget_dialog_says_how_many_saved_exchanges_go(page, server):
     assert server["app"].state.vault.list_conversations()[0]["turns"] == 0
 
 
-def test_a_reply_that_was_not_saved_says_so_and_does_not_block_the_conversation(page, server, monkeypatch):
+def test_a_reply_the_vault_refused_is_dropped_from_the_tab_and_does_not_block_the_conversation(page, server, monkeypatch):
+    """GPT audit F-05: the vault refusing a late reply is an invalidation, not an ordinary failed save."""
     cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
     vault = server["app"].state.vault
     with monkeypatch.context() as m:
         m.setattr(vault, "record_turn", lambda *a, **k: {"stored": False, "reason": "history_changed"})
-        cloud_turn(page, "Second question", 2)
-        expect(page.locator(".msg.assistant").last).to_contain_text("This exchange was not saved")
-    cloud_turn(page, "Third question", 3)
+        say(page, "Second question")
+        approve(page)
+        expect(page.locator(".msg.cleared")).to_contain_text("changed somewhere else")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 2 from")
+    expect(page.locator("#messages")).to_contain_text("Reply 1 from")                 # what is saved stays
+    say(page, "Third question")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 3 from")
     assert [m["content"] for m in server["calls"][2]["messages"] if m["role"] == "user"][:-1] == ["How does Lantern store readings?"]
     assert vault.list_conversations()[0]["turns"] == 2
+
+
+def second_tab(page, server):
+    """Another tab of the same browser, opened on the conversation the first tab holds."""
+    other = page.context.new_page()
+    other.goto(one_time_link(server))
+    other.on("pageerror", lambda e: page.errors.append(str(e)))
+    other.locator(".chat-item").first.click()
+    expect(other.locator(".msg.assistant")).to_have_count(1)
+    return other
+
+
+def test_a_forget_in_one_tab_removes_the_text_from_another_tab_at_once(page, server):
+    """GPT audit F-02, display side: the other tab does not keep showing what was forgotten."""
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    other = second_tab(page, server)
+    expect(other.locator("#messages")).to_contain_text("SQLite on the device")
+    forget(page, "Lantern stores readings")
+    expect(other.locator("#messages")).not_to_contain_text("SQLite", timeout=5000)
+    expect(other.locator(".msg.cleared")).to_be_visible()
+    expect(other.locator("#chat-list")).not_to_contain_text("Lantern store readings")
+
+
+def test_a_tab_that_missed_a_forget_reloads_the_conversation_before_anything_is_sent(page, server):
+    """GPT audit F-02/F-04: a tab that was never told (another browser) cannot send the forgotten text as history."""
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    other = second_tab(page, server)
+    other.evaluate("vaultChannel.onmessage = null")
+    forget(page, "Lantern stores readings")
+    expect(other.locator("#messages")).to_contain_text("SQLite on the device")        # stale, and not told
+    say(other, "And what about Harbor?", "kimi")
+    card = other.locator(".msg.review")
+    expect(card).to_contain_text("now shows what is saved")
+    expect(other.locator("#messages")).not_to_contain_text("SQLite")
+    expect(other.locator("#message")).to_have_value("")                               # the unsent message is kept as a turn
+    card.get_by_role("button", name="Approve & send").click()
+    expect(other.locator(".msg.assistant").last).to_contain_text("Reply 2 from")
+    assert "SQLite" not in payload_text(server["calls"][1]) and "Reply 1" not in payload_text(server["calls"][1])
+
+
+def restore_now(page, server):
+    page.click("button[data-view=memory]")
+    page.set_input_files("#import-file", files=[{"name": "backup.json", "mimeType": "application/json",
+                                                 "buffer": json.dumps(server["app"].state.vault.export()).encode()}])
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#restore")
+    expect(page.locator("#capture-status")).to_contain_text("Restored")
+    page.click("button[data-view=chat]")
+
+
+def test_a_restore_leaves_no_title_of_a_conversation_the_vault_no_longer_holds(page, server):
+    """GPT audit F-01: conversations that are not open hold a title, and a restore must not leave an old one behind."""
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    page.reload()
+    expect(page.locator("#chat-list")).to_contain_text("Tell me about Harbor sync.")
+    vault = server["app"].state.vault
+    vault.delete_conversation(vault.list_conversations()[0]["id"])                    # gone, and this tab was not told
+    restore_now(page, server)
+    expect(page.locator("#chat-list")).not_to_contain_text("Harbor")
+    assert page.evaluate("state.chats.length") == 0
+
+
+def test_titles_stay_blank_when_the_list_cannot_be_read_after_a_restore(page, server):
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    page.reload()
+    expect(page.locator("#chat-list")).to_contain_text("Tell me about Harbor sync.")
+    page.route("**/api/conversations", lambda route: route.abort())
+    restore_now(page, server)
+    expect(page.locator("#chat-list")).not_to_contain_text("Harbor")
+    assert "Harbor" not in page.evaluate("JSON.stringify(state.chats)")
+    page.unroute("**/api/conversations")
+
+
+def test_a_late_answer_to_an_older_list_request_cannot_bring_a_title_back(page, server):
+    """GPT audit F-03: only the newest reading of the conversation list is used."""
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    page.reload()
+    expect(page.locator("#chat-list")).to_contain_text("Tell me about Harbor sync.")
+    held = []
+
+    def hold_the_first(route):
+        if not held:
+            held.append(route)                    # answered last, with what the list said before the second change
+        else:
+            route.continue_()
+    page.route("**/api/conversations", hold_the_first)
+    stale = server["app"].state.vault.list_conversations()
+    stale[0]["first_message"] = "STALE-TITLE about Harbor"
+    page.evaluate("refreshUnopened()")
+    page.wait_for_timeout(100)
+    page.evaluate("refreshUnopened()")
+    expect(page.locator("#chat-list")).to_contain_text("Tell me about Harbor sync.")
+    held[0].fulfill(json={"conversations": stale})
+    page.wait_for_timeout(300)
+    expect(page.locator("#chat-list")).not_to_contain_text("STALE-TITLE")
+    page.unroute("**/api/conversations")
 
 
 # --- F-3: earlier messages left out are counted in full ---------------------------------------------------------
@@ -1732,6 +1834,25 @@ def test_a_conversation_approval_sends_later_messages_without_a_review_until_it_
     say(page, "What syncs every 5 minutes?", "openai")
     expect(page.locator(".msg.review")).to_have_count(1)
     assert len(server["calls"]) == 2
+
+
+def test_a_conversation_approval_does_not_cover_memory_the_person_has_not_reviewed_there(page, server):
+    """GPT audit F-06: the review returns when something new would leave, and approving it covers it from then on."""
+    say(page, "How does Lantern store readings?", "openai")
+    page.locator(".msg.review").get_by_role("button", name="Approve for this conversation").click()
+    expect(page.locator(".msg.assistant")).to_have_count(1)
+    server["app"].state.vault.add("The Quasar relay transmits on channel 77.")
+    say(page, "Which channel does the Quasar relay transmit on?", "openai")
+    card = page.locator(".msg.review")
+    expect(card).to_contain_text("you have not reviewed in this conversation yet")
+    expect(card).to_contain_text("Quasar relay transmits on channel 77")
+    assert len(server["calls"]) == 1                                                  # nothing was sent
+    card.get_by_role("button", name="Approve & send").click()
+    expect(page.locator(".msg.assistant")).to_have_count(2)
+    say(page, "Say again which channel the Quasar relay transmits on.", "openai")     # reviewed here now: covered
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 3 from")
+    expect(page.locator(".msg.review")).to_have_count(0)
+    assert len(server["calls"]) == 3
 
 
 def test_an_approval_belongs_to_one_conversation_and_does_not_survive_a_reload(page, server):

@@ -91,7 +91,7 @@ function usageAccount(a){
   }
   const c=a.counted,five=c.five_hours,week=c.seven_days;
   box.append(el("small","usage-detail",`From Sovereign: ${five.answers} message${s(five.answers)} in 5 hours · ${week.answers} this week`+(week.answers?` · ${compact(week.input_tokens+week.output_tokens)} tokens`:"")));
-  if(a.manage_url){const link=el("a","",`View in ${USAGE_NAME[a.id]} ↗`);link.href=a.manage_url;link.target="_blank";link.rel="noopener noreferrer";box.append(link)}
+  if(a.manage_url){const link=el("a","",`View in ${USAGE_NAME[a.id]||providerName(a.id)} ↗`);link.href=a.manage_url;link.target="_blank";link.rel="noopener noreferrer";box.append(link)}
   return box;
 }
 // The Usage view: plan limits, then every model used, then the conversations they were used in. A conversation is
@@ -147,7 +147,10 @@ function saveTitle(chat){return sync(chat,"",{method:"PATCH",body:JSON.stringify
 const NOT_SAVED={forgotten:"something it was written from was forgotten or removed meanwhile",
   history_changed:"an earlier message it was written from was forgotten or removed meanwhile"};
 function afterSave(chat,saved,turn){
-  if(saved?.stored===false&&saved.reason!=="not_requested")turn.unsaved=NOT_SAVED[saved.reason]||"it could not be written to the vault";
+  // The vault refused the reply because something it was written from was forgotten or removed meanwhile, here or in
+  // another tab. The reply is dropped from this tab at once and the conversation is read again from what is saved.
+  if(saved?.stored===false&&NOT_SAVED[saved.reason]){discardReply(chat,turn);return}
+  if(saved?.stored===false&&saved.reason!=="not_requested")turn.unsaved="it could not be written to the vault";
   if(!saved?.stored)return;
   if(!$("usage-view").hidden)loadUsage();
   const first=!chat.saved;chat.saved=true;
@@ -163,17 +166,68 @@ async function loadConversations(){
   state.chats=data.conversations.map(c=>({id:c.id,turns:[],loaded:false,saved:true,customTitle:c.custom_title,
     archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)}));
 }
+function savedTurns(data){
+  const turns=data.turns.map(storedTurn);
+  if(data.cleared)turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",seq:0});
+  return turns;
+}
 async function openChat(chat){
   if(!chat.loaded&&!pendingTurn(chat)){
     try{
       const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
-      chat.turns=data.turns.map(storedTurn);chat.customTitle=data.custom_title;
-      if(data.cleared)chat.turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",seq:0});
+      chat.turns=savedTurns(data);chat.customTitle=data.custom_title;
       chat.loaded=true;
     }catch(e){$("composer-note").textContent=`This conversation could not be opened: ${e.message}`;return}
   }
   state.activeId=chat.id;showView("chat");drawChatList();drawChat();closeSidebar();
 }
+// The vault is the authority on what a conversation holds. When it changed somewhere this tab did not see (a Forget,
+// a restore or a removal in another tab), the tab drops its copy and shows what is saved. `keep` is the person's
+// message that is not sent yet: it was never saved, so it stays. `lost` counts replies dropped that were never saved.
+// The conversation approval ends, because what it covered may be gone. If the vault cannot be read, nothing is kept.
+async function reloadChat(chat,keep=null,lost=0){
+  const seq=chat.reloadSeq=(chat.reloadSeq||0)+1;
+  for(const t of chat.turns)if(t!==keep)retire(t);
+  chat.grant=null;chat.stale=false;
+  const notice=(count,reason)=>({id:uid(),status:"cleared",count,reason,seq:0});
+  // Nothing of the old copy stays on screen while the vault is asked.
+  chat.turns=[notice(Math.max(1,lost),"changed"),...(keep?[keep]:[])];chat.first="";chat.customTitle=null;draw(chat);
+  let turns;
+  try{
+    const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
+    if(chat.reloadSeq!==seq||!state.chats.includes(chat))return false;
+    turns=savedTurns(data);chat.customTitle=data.custom_title;chat.saved=true;chat.loaded=true;
+    if(lost){const last=turns[turns.length-1];if(last?.status==="cleared"){last.count+=lost;last.reason="changed"}else turns.push(notice(lost,"changed"))}
+  }catch(e){
+    if(chat.reloadSeq!==seq||!state.chats.includes(chat))return false;
+    if(e.status===404)chat.saved=false;
+    turns=[notice(Math.max(1,lost),e.status===404?"changed":"unknown")];
+  }
+  if(keep?.replaces&&!turns.some(t=>t.id===keep.replaces))keep.replaces=null;
+  chat.turns=keep?[...turns,keep]:turns;
+  draw(chat);return true;
+}
+function discardReply(chat,turn){
+  retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
+  reloadChat(chat,null,1);
+}
+// Tabs of this browser tell each other that the vault changed. The message carries no content: each tab reads the
+// vault again. A tab in another browser is not reached; there the vault refuses stale history and the tab reloads then.
+const CHANGED_ELSEWHERE="This conversation changed since this tab last read it, so it now shows what is saved. Review what this message would send.";
+const vaultChannel=typeof BroadcastChannel==="function"?new BroadcastChannel("sovereign-vault"):null;
+function tellOtherTabs(){try{vaultChannel?.postMessage({type:"vault-changed"})}catch{}}
+function vaultChangedElsewhere(){
+  SovereignModels.clearTransient();
+  for(const chat of state.chats){
+    if(!chat.loaded||!chat.saved)continue;
+    const pending=pendingTurn(chat);
+    if(pending?.status==="sending"){chat.stale=true;continue}     // its save is refused if it was affected; read again after
+    reloadChat(chat,pending).then(ok=>{if(ok&&pending&&chat.turns.includes(pending))prepare(chat,pending,CHANGED_ELSEWHERE)});
+  }
+  refreshUnopened();
+  if(!$("memory-view").hidden)refresh().catch(()=>{});
+}
+if(vaultChannel)vaultChannel.onmessage=e=>{if(e.data?.type==="vault-changed")vaultChangedElsewhere()};
 function archiveChat(chat,archived){
   chat.archived=archived;sync(chat,"",{method:"PATCH",body:JSON.stringify({archived})});
   if(archived&&state.activeId===chat.id)state.activeId=null;
@@ -264,7 +318,8 @@ const listsForgotten=turn=>(turn.listed||[]).some(k=>state.forgotten.has(k));
 const REASONS={forget:"the first of them used memory you have since forgotten",
   claim:"the first of them used a claim you have since deleted",
   restore:"a trusted restore can change your vault, and this tab cannot tell which messages depended on what it changed. Open the conversation again to see what is saved",
-  unknown:"a deletion or restore may have changed your vault, and this tab could not confirm whether it did. Open the conversation again to see what is saved"};
+  unknown:"a deletion or restore may have changed your vault, and this tab could not confirm whether it did. Open the conversation again to see what is saved",
+  changed:"your memory or this conversation changed somewhere else, and this tab now shows only what is saved"};
 // Conservative suffix invalidation (ADR-0008 §6): Sovereign cannot trace every way later text repeats earlier text,
 // so it clears the first affected turn and every turn after it: your messages, replies, previews and pending
 // requests. Earlier turns stay. One content-free notice takes their place.
@@ -298,6 +353,7 @@ function finish(chat,turn){
   if(turn.status==="done"&&turn.model){const provider=state.providers.find(p=>p.id===turn.provider);if(provider){provider.completedModels??={};provider.completedModels[turn.model]=new Date().toISOString()}}
   if(turn.replaces){const old=chat.turns.find(t=>t.id===turn.replaces);if(old)handDown(chat,old);chat.turns=chat.turns.filter(t=>t.id!==turn.replaces);turn.replaces=null}
   touch(chat);
+  if(chat.stale)reloadChat(chat);
 }
 function overLimit(text){return [...text].length>state.conversation.max_question_chars}
 function limitMessage(){
@@ -326,7 +382,7 @@ async function runLocal(chat,turn){
   try{
     const data=await api("/api/ask",{method:"POST",body:JSON.stringify({question:turn.message,provider:"local",source_ids:turn.pins,...saveIds(chat,turn)})});
     if(!current(chat,turn,seq))return;
-    Object.assign(turn,{context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"local"});remember(turn);afterSave(chat,data.saved,turn);finish(chat,turn);
+    Object.assign(turn,{context:data.context,receipt:data.receipt,ms:performance.now()-started,status:"local"});remember(turn);afterSave(chat,data.saved,turn);if(!current(chat,turn,seq))return;finish(chat,turn);
   }catch(e){if(!current(chat,turn,seq))return;turn.status="error";turn.error=`Could not search your vault: ${e.message}`}
   draw(chat);
 }
@@ -341,6 +397,14 @@ async function prepare(chat,turn,notice=null){
   try{
     const plan=await api("/api/context/compile",{method:"POST",body:JSON.stringify(request)});
     if(!current(chat,turn,seq))return;
+    // The vault does not hold the earlier exchanges this tab would send (ADR-0007 §20): the tab's copy is stale. Read the
+    // conversation again, once for this message, and compile from what is saved.
+    if(plan.disclosure.blocked?.code==="unsaved_history"&&!turn.reloaded){
+      turn.reloaded=true;
+      if(await reloadChat(chat,turn)&&chat.turns.includes(turn))return prepare(chat,turn,CHANGED_ELSEWHERE);
+      if(current(chat,turn,seq)){turn.status="error";turn.error="Could not prepare this message: the conversation changed while it was being read. Try again.";draw(chat)}
+      return;
+    }
     Object.assign(turn,{request,plan,trimmed,clipped,status:plan.disclosure.blocked?"blocked":"review"});remember(turn);
     // A plan that lists an item this tab treats as forgotten means the server still holds it: every compile that
     // was pending when a Forget was confirmed is started again, and its older result dropped by the fence, so only
@@ -352,24 +416,33 @@ async function prepare(chat,turn,notice=null){
   // The server still receives the exact token of the plan compiled just now; two automatic attempts at most.
   if(turn.status==="review"&&covered(chat,turn)&&(turn.autoTries=(turn.autoTries||0)+1)<=2){turn.auto=true;return approve(chat,turn)}
   turn.auto=false;
+  if(turn.status==="review"&&!turn.notice&&sameTarget(chat,turn)&&unseen(chat,turn))turn.notice=NEW_PRIVATE;
   draw(chat);
 }
 // A conversation approval (ADR-0016) lives only in this tab and names one provider and model. It covers the person's
-// messages, this conversation's earlier turns, private memory items and passages of earlier conversations. It never
-// covers a blocked plan, a provider that is not configured, or a reply another provider wrote inside this conversation.
+// messages and this conversation's earlier turns, and the private memory items and passages of earlier conversations
+// the person has already been shown in a review here. A plan that would send a memory item or an earlier exchange not
+// yet reviewed in this conversation brings the review back; approving it adds them. It never covers a blocked plan, a
+// provider that is not configured, or a reply another provider wrote inside this conversation.
+const NEW_PRIVATE="This message would send memory or an earlier conversation you have not reviewed in this conversation yet. Later messages that send only what you have reviewed here go without a review again.";
+const planKeys=plan=>[...(plan?.included||[]).map(itemKey),...(plan?.recall?.included||[]).map(r=>`turn:${r.turn_id}`)];
+const sameTarget=(chat,turn)=>!!chat.grant&&chat.grant.provider===turn.provider&&chat.grant.model===(turn.model||"");
+const unseen=(chat,turn)=>planKeys(turn.plan).some(k=>!chat.grant.seen.has(k));
 function covered(chat,turn){
-  const g=chat.grant,plan=turn.plan;
-  return !!g&&!!plan&&g.provider===turn.provider&&g.model===(turn.model||"")&&!plan.disclosure.blocked
+  const plan=turn.plan;
+  return !!plan&&sameTarget(chat,turn)&&!plan.disclosure.blocked&&!unseen(chat,turn)
     &&!(plan.conversation?.carryover||[]).length&&!!state.providers.find(p=>p.id===turn.provider)?.ready;
 }
 function approveConversation(chat,turn){
   if(turn.status!=="review")return;
-  chat.grant={provider:turn.provider,model:turn.model||""};
+  chat.grant={provider:turn.provider,model:turn.model||"",seen:new Set(sameTarget(chat,turn)?chat.grant.seen:[])};
   return approve(chat,turn);
 }
 function revokeGrant(chat){chat.grant=null;updateComposer()}
 async function approve(chat,turn){
   if(turn.status!=="review")return;
+  // A plan the person approved by hand in a conversation they approved has been reviewed: it joins what is covered.
+  if(!turn.auto&&sameTarget(chat,turn))for(const k of planKeys(turn.plan))chat.grant.seen.add(k);
   const seq=begin(turn);turn.status="sending";turn.reply="";turn.controller=new AbortController();draw(chat);const started=performance.now();
   const body={...turn.request,approve_cloud_disclosure:true,context_token:turn.plan.context_token,...saveIds(chat,turn)};
   try{
@@ -379,10 +452,13 @@ async function approve(chat,turn){
       const data=await api("/api/ask",{method:"POST",body:JSON.stringify(body),signal:turn.controller.signal});
       if(!current(chat,turn,seq))return;
       Object.assign(turn,{reply:data.answer,context:data.context,receipt:data.receipt,model:data.model||turn.model,usage:data.usage,options:data.configuration??turn.options,reportedModel:data.reported_model,reportedUpstream:data.reported_upstream,requestId:data.request_id,ms:performance.now()-started,status:"done",plan:null});afterSave(chat,data.saved,turn);
+      if(!current(chat,turn,seq))return;
       remember(turn);finish(chat,turn);
     }
   }catch(e){
     if(!current(chat,turn,seq))return;
+    // A refusal for stale history has no code of its own: compile again, once, and read the reason there.
+    if(e.status===403&&!turn.rechecked){turn.rechecked=true;return prepare(chat,turn)}
     if(e.status===409)return prepare(chat,turn,"Your memory, model configuration or conversation changed since the preview. Review the updated context before sending.");
     turn.status=turn.reply?"interrupted":"error";
     turn.error=e.status===503?`${providerName(turn.provider)} is not configured on this computer. Open Connections for setup.`:`The request was refused or interrupted: ${e.message}`;
@@ -466,17 +542,34 @@ function handDown(chat,turn){
   const join=(a,b)=>[...new Set([...(a||[]),...(b||[])])];
   next.refs=join(next.refs,turn.used);next.used=join(next.used,turn.used);next.listed=join(next.listed,turn.used);
 }
-// A saved conversation that is not open holds only its title and first message. Forget can clear either on the
-// server, so both are dropped here at once and read again; if that fails they stay blank rather than stale.
+// A saved conversation that is not open holds only its title and first message. Forget or a restore can clear either
+// in the vault, so both are dropped here at once and read again; if that fails they stay blank rather than stale.
+// Every reading of the list is numbered. Only the newest one is used: an answer that was asked for before a later
+// Forget or restore can no longer bring an old title back.
+let listSeq=0;
+function blankUnopened(){for(const c of state.chats)if(c.saved&&!c.loaded){c.first="";c.customTitle=null}}
+async function readList(add=false){
+  const seq=++listSeq;
+  const data=await api("/api/conversations");
+  if(seq!==listSeq)return;
+  const now=new Map(data.conversations.map(c=>[c.id,c]));
+  // A conversation the vault no longer holds leaves the list, unless it is open here with something still to show.
+  state.chats=state.chats.filter(c=>!(c.saved&&!c.loaded&&!now.has(c.id)));
+  if(state.activeId&&!state.chats.some(c=>c.id===state.activeId))state.activeId=null;
+  for(const [id,m] of now){
+    const saved={saved:true,customTitle:m.custom_title,archived:!!m.archived_at,cleared:m.cleared,first:m.first_message||"",updated:Date.parse(m.updated_at)};
+    const chat=state.chats.find(x=>x.id===id);
+    if(chat&&!chat.loaded)Object.assign(chat,saved);
+    else if(chat&&add)Object.assign(chat,{saved:true,customTitle:m.custom_title,archived:!!m.archived_at});
+    else if(!chat&&add)state.chats.push({id,turns:[],loaded:false,...saved});
+  }
+  state.chats.sort((a,b)=>(b.updated||0)-(a.updated||0));
+  drawChatList();drawChat();
+}
 function refreshUnopened(){
-  const closed=state.chats.filter(c=>c.saved&&!c.loaded);if(!closed.length)return;
-  for(const c of closed){c.first="";c.customTitle=null}
-  drawChatList();
-  api("/api/conversations").then(data=>{
-    const now=new Map(data.conversations.map(c=>[c.id,c]));
-    for(const c of closed){const m=now.get(c.id);if(m&&!c.loaded)Object.assign(c,{first:m.first_message||"",customTitle:m.custom_title,cleared:m.cleared})}
-    drawChatList();
-  }).catch(()=>{});
+  if(!state.chats.some(c=>c.saved&&!c.loaded)){listSeq++;return}
+  blankUnopened();drawChatList();
+  readList().catch(()=>{});
 }
 function removeExchange(chat,turn){
   if(pendingTurn(chat))return;
@@ -507,24 +600,19 @@ function purgeForgotten(keys,reason="forget"){
     for(const turn of chat.turns)scrub(turn);
   }
   invalidateReviews("Your memory changed since this preview. Review the updated context before sending.");
-  refreshUnopened();
+  refreshUnopened();tellOtherTabs();
 }
 function clearAllConversations(reason){
   SovereignModels.clearTransient();
-  for(const chat of state.chats)if(chat.turns.some(t=>t.status!=="cleared"))invalidateFrom(chat,0,reason);
-  drawChat();drawChatList();
+  for(const chat of state.chats){chat.grant=null;if(chat.turns.some(t=>t.status!=="cleared"))invalidateFrom(chat,0,reason)}
+  // Conversations that are not open hold a title and a first message, which the restore may have removed: they are
+  // blanked now, and stay blank if the list cannot be read again.
+  blankUnopened();listSeq++;
+  drawChat();drawChatList();tellOtherTabs();
 }
-// After a restore (ADR-0020): conversations it brought back join the list, and titles are the vault's.
-async function mergeSavedConversations(){
-  const data=await api("/api/conversations");
-  for(const c of data.conversations){
-    const saved={saved:true,customTitle:c.custom_title,archived:!!c.archived_at,cleared:c.cleared,first:c.first_message,updated:Date.parse(c.updated_at)};
-    const chat=state.chats.find(x=>x.id===c.id);
-    if(chat)Object.assign(chat,saved);else state.chats.push({id:c.id,turns:[],loaded:false,...saved});
-  }
-  state.chats.sort((a,b)=>(b.updated||0)-(a.updated||0));
-  drawChatList();drawChat();
-}
+// After a restore (ADR-0020): conversations it brought back join the list, those the vault no longer holds leave it,
+// and titles are the vault's.
+function mergeSavedConversations(){return readList(true)}
 const restoredChats=r=>` Restored ${r.conversations_restored} conversation${s(r.conversations_restored)} (${r.conversation_turns_restored} exchange${s(r.conversation_turns_restored)}).`
  +(r.conversations_skipped_existing?` Conversations already saved here and left as they are: ${r.conversations_skipped_existing}.`:"")
  +(r.conversation_turns_withheld?` Exchanges in the backup left out because they followed from something forgotten or not restored: ${r.conversation_turns_withheld}.`:"")
@@ -839,7 +927,7 @@ function updateComposer(){
   if(stopHadFocus&&!sending)$("message").focus();
   $("composer-note").textContent=sending?(pending.reply?"A reply is arriving. You can scroll and read freely; Stop or Esc ends it.":`Waiting for ${providerName(pending.provider)}. You can scroll and read freely; Stop or Esc cancels.`):pending?"Approve or cancel the message above first.":
     id==="local"?"Local: searches your vault. No model is called and nothing leaves this device.":
-    granted?`${providerName(id)}: messages in this conversation are sent without a review. Each reply lists what was sent.`:
+    granted?`${providerName(id)}: messages in this conversation are sent without a review, unless one would send memory or an earlier conversation you have not reviewed here. Each reply lists what was sent.`:
     p?.ready?`${providerName(id)}: before each message is sent you review exactly what leaves this device.`:
     `${providerName(id)} is not configured: set its API key and model, then restart VELA. You can still preview what would be sent.`;
   const over=updateLimit(),note=$("composer-note");note.classList.toggle("bad",over&&!pending);note.dataset.limit=over&&!pending?"1":"";
