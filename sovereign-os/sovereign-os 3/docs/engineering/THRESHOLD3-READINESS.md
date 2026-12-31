@@ -267,7 +267,7 @@ Sources: https://code.claude.com/docs/en/data-usage.md, https://developers.opena
 
 **Founder decisions needed:**
 
-0. Whether private data may use the ChatGPT Plus route while OpenAI's terms for it are unstated. Recommendation: Claude first, with model improvement off; ChatGPT for non-sensitive questions until OpenAI says.
+0. Whether private data may use the ChatGPT Plus route while OpenAI's terms for it are unstated. Recommendation: Claude first, with model improvement off; ChatGPT for non-sensitive questions until OpenAI says. **Answered 2026-12-31:** the owner turned the training setting off and will avoid ChatGPT here, so private data stays off that route. Importing the owner's history from ChatGPT or Claude waits until the gate has passed.
 
 1. Whether Kimi may receive any private data before Moonshot confirms retention and region in writing. Recommendation: no.
 2. Whether to request ZDR from OpenAI or Anthropic, and whether to pin Anthropic to `inference_geo: "us"`. That needs a reviewed adapter change, because it alters the request profile.
@@ -314,10 +314,11 @@ No local runtime is installed today (A16). Before any local model receives priva
 | R17 | Port take-over and stalls | After Sovereign stops, another local program could take its port and show a reloaded tab its own page. Many half-open connections can stall the server (ADR-0019) | The page checks that it still talks to the original server before sending text | A stray local program can interrupt, and could imitate the page after a reload |
 | R18 | Claude's managed settings | Settings installed by a device profile or an organisation could redirect Claude's own program, and Sovereign does not detect all of them (ADR-0017) | Use only on a personally managed Mac | Not detectable from Sovereign |
 | R19 | Hostile backup files | Reading a hostile file of the maximum size could use about 9 GiB of memory (estimate) | Restore and import only files Sovereign made | Availability only |
+| R20 | What Forget keeps | Exchanges that rest on a forgotten item but do not repeat it stay (ADR-0015 decision 6). A rewording, translation or hint can remain | The dialog counts them and offers to delete them too | A trace in other words can stay and be sent later |
 
 Acceptance wording for the founder to sign (date, commit):
 
-> "I accept R1–R19 for Threshold 3 use as described in THRESHOLD3-READINESS.md at commit ___."
+> "I accept R1–R20 for Threshold 3 use as described in THRESHOLD3-READINESS.md at commit ___."
 
 ## 8. Founder checklist
 

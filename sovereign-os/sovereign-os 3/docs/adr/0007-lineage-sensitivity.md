@@ -780,12 +780,15 @@ disclosure was chosen. These additions need the same review and ratification as 
   later text rests on. What was cloud-eligible stays so, except where a local exchange that used a sensitive item was
   behind it (ADR-0014, *Repairs* 1). When the names do not fit the storage bound (about 300), the exchange takes the
   references of everything behind them instead, so Forget and the disclosure rule still reach it.
-- **Forget removes everything that rests on the item:** the exchanges that used it, those that quote one of these, and
-  everything after any of them in the same conversation, repeated until nothing more is found. Here local exchanges count
-  as a place in the conversation too (the suffix rule of ADR-0008 §6.2). Deleting a claim, and the tombstones a trusted
-  restore applies, do the same. The preview runs the same code in the same transaction as the deletion, the impact token
-  binds the exact set, and a claim now has a preview and token too.
-- **Kept but restricted** therefore no longer results from a Forget. It remains where a link cannot be followed.
+- **Forget removes what is necessary** (founder's direction, 2026-12-31): the exchanges that used the item, and those that
+  rest on one of these, by a quotation or by coming later in the same conversation, **when their own text repeats the
+  item**. The others stay, unless the person asks for everything (`everything=true`). A rewording that shares no telling
+  word is kept. ADR-0015 decision 6 has the rule and its limits. Deleting a claim does the same, and the tombstones a
+  trusted restore applies use the default. The preview runs the same code in the same transaction as the deletion, and
+  the impact token binds what goes, what stays and the choice.
+- **An exchange that stays keeps its restriction.** If it was limited to this device before, it stays limited for good,
+  although the reference that explained it is gone.
+- **Kept but restricted** also remains where a link cannot be followed.
   - **Forget still reaches it** when it is restored without the exchange it quotes, because the backup says what that one
     rested on.
   - **Forget reaches it only through the references it holds itself** when a version before this deleted what it quoted or

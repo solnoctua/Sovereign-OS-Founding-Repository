@@ -98,7 +98,7 @@ def test_forget_still_reaches_restored_conversations(fresh):
     a, _, _ = full(vault)
     target = fresh()
     target.restore_trusted(vault.export())
-    target.delete(a["id"])
+    target.delete(a["id"], everything=True)
     assert turns_of(target, "c1") == turns_of(target, "c2") == []   # directly, and through the quoted exchange
     assert target.get_conversation("c1")["custom_title"] is None
 
@@ -159,7 +159,7 @@ def test_an_item_forgotten_in_the_target_does_not_return_through_an_older_backup
     vault = fresh()
     used, _ = suffix_scenario(vault)
     backup = vault.export()
-    vault.delete(used["id"])
+    vault.delete(used["id"], everything=True)
     assert left(vault) == AFTER_FORGET
     before = rows(vault)
     assert vault.restore_trusted(backup)["conversations_skipped_existing"] == 4      # still here: left as they are
@@ -203,7 +203,7 @@ def test_forget_reaches_a_restored_quotation_with_or_without_a_copied_reference(
     target = fresh()
     target.restore_trusted(backup)
     assert digest(target.export()) == digest(backup)
-    target.delete(used["id"])
+    target.delete(used["id"], everything=True)
     assert turns_of(target, "c2") == ["b1"]
 
 
@@ -215,8 +215,8 @@ def test_a_newer_backups_deletions_reach_conversations_already_here(fresh):
     turn(target, "local", "l1")
     vault.delete(used["id"])
     result = target.restore_trusted(vault.export())
-    assert result["conversation_turns_cleared"] == 4 and result["conversations_skipped_existing"] == 4
-    assert left(target) == AFTER_FORGET and turns_of(target, "local") == ["l1"]
+    assert result["conversation_turns_cleared"] == 2 and result["conversations_skipped_existing"] == 4
+    assert left(target) == left(vault) and turns_of(target, "local") == ["l1"]        # the same Forget on both sides
 
 
 def test_a_turn_whose_item_was_not_restored_is_withheld_and_the_vault_still_exports(fresh):
@@ -330,9 +330,9 @@ def test_a_restored_quotation_of_an_exchange_removed_here_stays_within_forgets_r
     assert (result["conversations_skipped_existing"], result["conversation_turns_restored"]) == (2, 2)
     assert {t["id"]: t["restricted"] for t in vault.recall_turns("c1", 9)} == {"b1": True, "b2": True, "q1": False}
     for item in (used, quoted):
-        assert {"b1", "b2"} <= set(vault.forget_preview(item["id"])["exchange_ids"])
+        assert {"b1", "b2"} <= set(vault.forget_preview(item["id"], everything=True)["exchange_ids"])
     fresh().restore_trusted(vault.export())
-    vault.delete(quoted["id"])
+    vault.delete(quoted["id"], everything=True)
     assert turns_of(vault, "c2") == []
 
 

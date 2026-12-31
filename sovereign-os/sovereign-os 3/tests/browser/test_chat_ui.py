@@ -315,21 +315,23 @@ def test_a_reply_in_flight_when_its_chain_is_forgotten_never_appears(page, serve
     page.wait_for_timeout(300)
     expect(page.locator("#messages")).not_to_contain_text("Reply 2 from")     # the late reply stays discarded
     expect(page.locator("#messages")).not_to_contain_text(STORAGE)
-    expect(page.locator(".msg.cleared")).to_contain_text("2 messages")
+    expect(page.locator(".msg.cleared")).to_contain_text("1 message was cleared")    # what was saved; the late one never was
     cloud_turn(page, "Start again.", 3)
     assert [m["role"] for m in calls[2]["messages"]] == ["system", "user"]   # nothing cleared re-enters history
 
 
-def test_a_pending_preview_in_the_chain_is_cleared_and_cannot_be_approved(page, server):
+def test_a_message_not_sent_yet_stays_and_is_prepared_again_without_what_was_forgotten(page, server):
     calls = server["calls"]
     cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
     say(page, "Interesting, what follows from that?")
     expect(page.locator(".msg.review")).to_be_visible()
     forget(page, "Lantern stores readings in SQLite")
-    expect(page.locator(".msg.review")).to_have_count(0)
-    expect(page.locator(".msg.cleared")).to_contain_text("2 messages")
-    expect(page.locator("#send")).to_be_enabled()
-    assert len(calls) == 1
+    expect(page.locator(".msg.cleared")).to_contain_text("1 message was cleared")
+    expect(page.locator(".msg.review")).to_contain_text("Your memory changed since this preview")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from kimi.")
+    assert [m["role"] for m in calls[1]["messages"]] == ["system", "user"]   # no history: the exchange it followed is gone
+    assert STORAGE not in payload_text(calls[1]) and "Reply 1" not in payload_text(calls[1])
 
 
 def test_a_preview_completing_after_forget_is_discarded(page, server):
@@ -342,7 +344,8 @@ def test_a_preview_completing_after_forget_is_discarded(page, server):
     with page.expect_response("**/api/context/compile"):
         gate.release()
     page.wait_for_timeout(300)
-    expect(page.locator(".msg.review")).to_have_count(0)
+    expect(page.locator(".msg.review")).to_have_count(1)                      # compiled again, from what is left
+    assert "Reply 1 from" not in held_state(page)
     expect(page.locator("#messages")).not_to_contain_text(STORAGE)
     expect(page.locator(".msg.cleared")).to_have_count(1)
 
@@ -439,7 +442,7 @@ def test_deleting_a_claim_clears_the_turns_that_used_it(page, server):
     page.locator(".claim", has_text="Lantern battery lasts about two weeks").get_by_role("button", name="Delete").click()
     expect(page.locator(".claim", has_text="Lantern battery lasts about two weeks")).to_have_count(0)
     page.click("button[data-view=chat]")
-    expect(page.locator(".msg.cleared")).to_contain_text("a claim you have since deleted")
+    expect(page.locator(".msg.cleared")).to_contain_text("a claim you have since forgotten or deleted")
     expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
 
 
@@ -1976,26 +1979,145 @@ def test_forget_clears_the_cached_title_and_first_message_of_a_conversation_that
     assert page.errors == []
 
 
-def test_forget_and_claim_deletion_clear_what_quotes_a_later_exchange_in_the_tab_too(page, server):
+@pytest.mark.parametrize("also", [False, True])
+def test_forget_and_claim_deletion_keep_related_exchanges_unless_the_person_says_otherwise(page, server, also):
     vault, turn = server["app"].state.vault, dict(kind="cloud", provider="kimi", model="m", reported_model=None, usage=None)
     for n, (kind, used) in enumerate((("source", server["storage"]["id"]), ("claim", server["claim"]["id"]))):
         item = [{"id": used, "type": kind, "role": "evidence", "label": "E1", "pinned": False}]
-        vault.record_turn(f"a{n}", f"a{n}1", message="Where are readings?", reply="In SQLite.", items=item, **turn)
+        vault.record_turn(f"a{n}", f"a{n}1", message=f"Opening {n}?", reply=f"USED-{n}", items=item, **turn)
         vault.record_turn(f"a{n}", f"a{n}2", message=f"QUOTED-{n}", reply="As before.", items=[], **turn)
         vault.record_turn(f"b{n}", f"b{n}1", message=f"Compare {n}.", reply=f"Quoting reply {n}.", items=[],
                           recalled=[{"turn_id": f"a{n}2", "label": "C1"}], **turn)
     page.reload()
     for n in (0, 1):
-        page.locator(".chat-open", has_text=f"Compare {n}.").click()
-        expect(page.locator("#messages")).to_contain_text(f"Quoting reply {n}.")
+        for name in (f"Compare {n}.", f"Opening {n}?"):
+            page.locator(".chat-open", has_text=name).click()
+        expect(page.locator("#messages")).to_contain_text(f"USED-{n}")
         page.click("button[data-view=memory]")
         seen = []
-        page.once("dialog", lambda dialog: (seen.append(dialog.message), dialog.accept()))
+
+        def answer(dialog):
+            seen.append(dialog.message)
+            dialog.accept() if len(seen) == 1 or also else dialog.dismiss()
+        page.on("dialog", answer)
         row, name = (page.locator(".record", has_text=STORAGE), "Forget") if n == 0 else (page.locator(".claim", has_text="about two weeks"), "Delete")
         row.get_by_role("button", name=name, exact=True).click()
         expect(row).to_have_count(0)
-        assert "3 saved exchange(s) in 2 conversation(s)" in seen[0]
+        page.remove_listener("dialog", answer)
+        assert "1 saved exchange(s) in 1 conversation(s)" in seen[0] and "2 other exchange(s)" in seen[0] and len(seen) == 2
         page.click("button[data-view=chat]")
-        expect(page.locator(".msg.cleared")).to_have_count(1)
-        assert f"QUOTED-{n}" not in held_state(page) and f"Quoting reply {n}" not in held_state(page)
-        assert vault.get_conversation(f"b{n}")["turns"] == []
+        expect(page.locator(".msg.cleared")).to_contain_text("2 messages were" if also else "1 message was")
+        expect(page.locator("#messages .msg.user")).to_have_count(0 if also else 1)
+        held = held_state(page)
+        assert f"USED-{n}" not in held and (f"QUOTED-{n}" in held) is not also and (f"Quoting reply {n}" in held) is not also
+        assert [t["id"] for t in vault.get_conversation(f"b{n}")["turns"]] == ([] if also else [f"b{n}1"])
+    assert page.errors == []
+
+def test_after_a_forget_no_title_failed_reading_or_later_change_goes_unnoticed(page, server):
+    """Related exchanges stay. A card's title that quotes the forgotten message goes, a regeneration of a forgotten message
+    goes with it, a failed reading can be repeated, and what is added while the person decides is refused, never deleted."""
+    vault, turn = server["app"].state.vault, dict(kind="cloud", provider="kimi", model="m", reported_model=None, usage=None)
+    source = server["storage"]["id"]
+    used = [{"id": source, "type": "source", "role": "evidence", "label": "E1", "pinned": False}]
+    vault.record_turn("a", "a0", message="Rivers first", reply="Bridges.", items=[], **turn)
+    vault.record_turn("s", "s1", message="SECRETWORD readings?", reply="Yes.", items=used, **turn)
+    vault.record_turn("s", "s2", message="Garden", reply="Beans.", items=[], **turn)
+    vault.record_turn("b", "b1", message="Compare them", reply="As in [C1].", items=[], recalled=[{"turn_id": "s2", "label": "C1"}], **turn)
+    vault.record_turn("a", "a1", message="Opening", reply="Yes.", items=used, **turn)
+    vault.record_turn("a", "a2", message="Is it SQLite?", reply="Right, SQLite.", items=[], **turn)
+    page.reload()
+    page.locator(".chat-open", has_text="Compare them").click()
+    expect(page.locator("#messages")).to_contain_text("As in")
+    assert "SECRETWORD" in held_state(page)
+    page.locator(".chat-open", has_text="Rivers first").click()
+    page.locator(".msg.assistant").last.get_by_role("button", name="Regenerate").click()
+    expect(page.locator(".msg.review")).to_be_visible()
+    page.click("button[data-view=memory]")
+    row, seen = page.locator(".record", has_text=STORAGE), []
+
+    def forget(answers, during=None):
+        seen.clear()
+
+        def answer(dialog):
+            seen.append(dialog.message)
+            if during and len(seen) == 2:
+                during()
+            dialog.accept() if answers[len(seen) - 1] else dialog.dismiss()
+        page.on("dialog", answer)
+        row.get_by_role("button", name="Forget", exact=True).click()
+        page.wait_for_timeout(600)
+        page.remove_listener("dialog", answer)
+    forget([True, True], lambda: vault.record_turn("z", "z1", message="New one", reply="Kept text.", items=used, **turn))
+    expect(page.get_by_text("changed since the preview; review it again")).to_be_visible()
+    assert len(seen) == 2 and [t["id"] for t in vault.get_conversation("z")["turns"]] == ["z1"] and vault.get(source)
+    page.route("**/api/conversations/a", lambda route: route.abort())
+    forget([True, False])
+    expect(row).to_have_count(0)
+    assert "SECRETWORD" not in held_state(page) and "SQLite?" not in held_state(page)
+    page.unroute("**/api/conversations/a")
+    page.errors.clear()                                                       # the aborted reading
+    page.click("button[data-view=chat]")
+    page.locator(".chat-open").filter(has_text="Compare them").click()
+    page.evaluate("openChat(state.chats.find(c=>c.id==='a'))")
+    expect(page.locator("#messages")).to_contain_text("Bridges.")
+    expect(page.locator("#messages")).not_to_contain_text("SQLite")
+    assert page.errors == []
+
+
+def test_a_late_answer_from_before_a_forget_never_brings_anything_back(page, server):
+    """Two Forgets while a conversation is read again, a typed title read before the second, and a reply on its way."""
+    vault, turn = server["app"].state.vault, dict(kind="cloud", provider="kimi", model="m", reported_model=None, usage=None)
+    harbor = next(r["id"] for r in vault.export()["records"] if "Harbor" in r["content"])
+
+    def used(item):
+        return [{"id": item, "type": "source", "role": "evidence", "label": "E1", "pinned": False}]
+    vault.record_turn("a", "a1", message="First", reply="USED-ONE", items=used(server["storage"]["id"]), **turn)
+    vault.record_turn("a", "a2", message="Second", reply="USED-TWO", items=used(harbor), **turn)
+    vault.record_turn("a", "a3", message="Third", reply="Kept.", items=[], **turn)
+    vault.record_turn("t", "t1", message="Roof", reply="Tiles.", items=used(harbor), **turn)
+    vault.set_conversation("t", title="HARBOR title")
+    vault.record_turn("s", "s1", message="SECRETWORD lantern readings?", reply="Yes.", items=used(server["storage"]["id"]), **turn)
+    vault.record_turn("s", "s2", message="Garden tomatoes compost", reply="Tomatoes like compost in May.", items=[], **turn)
+    page.reload()
+    for name in ("HARBOR title", "First"):
+        page.locator(".chat-open", has_text=name).click()
+        expect(page.locator("#messages")).to_contain_text("Tiles." if name == "HARBOR title" else "Kept.")
+    page.click("#new-chat")
+    say(page, "garden tomatoes compost schedule?", "kimi")
+    expect(page.locator(".msg.review")).to_be_visible()
+    assert "SECRETWORD" in held_state(page)
+    gate = server["provider_gate"]
+    gate.arm()
+    approve(page)
+    assert gate.entered.wait(10)
+    held = []
+
+    def hold(route):
+        if route.request.method == "GET" and len(held) < 2:
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+    page.route(re.compile(r"/api/conversations/[at]$"), hold)
+    page.click("button[data-view=memory]")
+    for text in (STORAGE, "Harbor syncs"):
+        asked = []
+
+        def answer(dialog):
+            asked.append(dialog)
+            dialog.accept() if len(asked) == 1 else dialog.dismiss()
+        page.on("dialog", answer)
+        row = page.locator(".record", has_text=text)
+        row.get_by_role("button", name="Forget", exact=True).click()
+        expect(row).to_have_count(0)
+        page.wait_for_timeout(300)
+        page.remove_listener("dialog", answer)
+    assert len(held) == 2
+    for route, response in held:
+        route.fulfill(response=response)
+    gate.release()
+    page.click("button[data-view=chat]")
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1")
+    page.wait_for_timeout(600)
+    held_now = held_state(page) + page.content()
+    assert not [word for word in ("USED-ONE", "USED-TWO", "HARBOR title", "SECRETWORD") if word in held_now]
+    assert "Kept." in held_now and page.errors == []

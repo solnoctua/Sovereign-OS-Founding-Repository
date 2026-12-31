@@ -104,5 +104,6 @@ This section supersedes the statements above where they say that these items are
 - **Reviewed:** by separate sessions that did not write the code, using the same model family as the builders. [Findings](reviews/2026-12-31-access-findings.json) and [findings](reviews/2026-12-31-lineage-backup-findings.json). A review by a different model has not been done.
 - **Not verified:** anything on the owner's Mac, an encrypted image made by the changed script, and a restore on a fresh account.
 - **Backups and exports hold full transcripts.** Forget does not reach backups already made.
+- **Forget keeps related exchanges that do not repeat the item** ([ADR-0015](adr/0015-conversation-recall.md) decision 6). The comparison is by words, so a rewording or a translation can remain, and can be sent to a cloud model later. The person is told, and can delete those too.
 - **Still required for Threshold 3:** the owner's actions and acceptances in [THRESHOLD3-READINESS](engineering/THRESHOLD3-READINESS.md) section 8. The owner alone approves the threshold.
 - **New ways for data to leave or be stored** (web search, files, stored vectors, local models) are separate changes. Each needs the checks listed there repeated before it is used with private data.

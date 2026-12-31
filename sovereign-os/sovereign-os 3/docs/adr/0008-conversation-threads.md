@@ -203,6 +203,10 @@ Every guarantee below is about local state only. The UI says so in each clearing
 
 #### 6.2 Conservative suffix invalidation (F-1)
 
+*Update 2026-12-31 (proposed, ADR-0015 decision 6): for saved conversations the tab still clears the whole suffix at once,
+then shows again the exchanges the vault kept, because they do not repeat the forgotten item. The text below describes
+the original rule, which still applies to what was never saved.*
+
 Sovereign cannot trace every way later text repeats earlier text. A reply can quote, paraphrase or build on an earlier reply without retrieving anything. So when an item a turn *used* becomes unusable, the tab clears that turn **and every later turn in the same conversation**. That includes:
 
 - the person's messages;

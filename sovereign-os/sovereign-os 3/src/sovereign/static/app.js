@@ -168,13 +168,22 @@ async function loadConversations(){
 }
 function savedTurns(data){
   const turns=data.turns.map(storedTurn);
-  if(data.cleared)turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",seq:0});
+  if(data.cleared)turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",vault:true,seq:0});
   return turns;
+}
+// A conversation as the vault holds it now. An answer asked for before a Forget, a deletion or a restore can hold what is
+// gone since, so it is thrown away and asked for again.
+let vaultChanges=0;
+async function readConversation(id){
+  for(;;){
+    const before=vaultChanges,data=await api(`/api/conversations/${encodeURIComponent(id)}`);
+    if(before===vaultChanges)return data;
+  }
 }
 async function openChat(chat){
   if(!chat.loaded&&!pendingTurn(chat)){
     try{
-      const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
+      const data=await readConversation(chat.id);
       chat.turns=savedTurns(data);chat.customTitle=data.custom_title;
       chat.loaded=true;
     }catch(e){$("composer-note").textContent=`This conversation could not be opened: ${e.message}`;return}
@@ -185,25 +194,26 @@ async function openChat(chat){
 // a restore or a removal in another tab), the tab drops its copy and shows what is saved. `keep` is the person's
 // message that is not sent yet: it was never saved, so it stays. `lost` counts replies dropped that were never saved.
 // The conversation approval ends, because what it covered may be gone. If the vault cannot be read, nothing is kept.
-async function reloadChat(chat,keep=null,lost=0){
+async function reloadChat(chat,keep=null,lost=0,reason="changed"){
   const seq=chat.reloadSeq=(chat.reloadSeq||0)+1;
   for(const t of chat.turns)if(t!==keep)retire(t);
   chat.grant=null;chat.stale=false;
   const notice=(count,reason)=>({id:uid(),status:"cleared",count,reason,seq:0});
   // Nothing of the old copy stays on screen while the vault is asked.
-  chat.turns=[notice(Math.max(1,lost),"changed"),...(keep?[keep]:[])];chat.first="";chat.customTitle=null;draw(chat);
+  chat.turns=[notice(Math.max(1,lost),reason),...(keep?[keep]:[])];chat.first="";chat.customTitle=null;draw(chat);
   let turns;
   try{
-    const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
+    const data=await readConversation(chat.id);
     if(chat.reloadSeq!==seq||!state.chats.includes(chat))return false;
     turns=savedTurns(data);chat.customTitle=data.custom_title;chat.saved=true;chat.loaded=true;
     if(lost){const last=turns[turns.length-1];if(last?.status==="cleared"){last.count+=lost;last.reason="changed"}else turns.push(notice(lost,"changed"))}
   }catch(e){
     if(chat.reloadSeq!==seq||!state.chats.includes(chat))return false;
-    if(e.status===404)chat.saved=false;
+    if(e.status===404)chat.saved=false;else chat.loaded=false;          // opening it again reads the vault
     turns=[notice(Math.max(1,lost),e.status===404?"changed":"unknown")];
   }
-  if(keep?.replaces&&!turns.some(t=>t.id===keep.replaces))keep.replaces=null;
+  // A regeneration repeats a saved message. Where that message is no longer shown, its copy goes too.
+  if(keep?.replaces&&!turns.some(t=>t.id===keep.replaces)){retire(keep);keep=null}
   chat.turns=keep?[...turns,keep]:turns;
   draw(chat);return true;
 }
@@ -217,6 +227,7 @@ const CHANGED_ELSEWHERE="This conversation changed since this tab last read it, 
 const vaultChannel=typeof BroadcastChannel==="function"?new BroadcastChannel("sovereign-vault"):null;
 function tellOtherTabs(){try{vaultChannel?.postMessage({type:"vault-changed"})}catch{}}
 function vaultChangedElsewhere(){
+  vaultChanges++;
   SovereignModels.clearTransient();
   for(const chat of state.chats){
     if(!chat.loaded||!chat.saved)continue;
@@ -353,7 +364,8 @@ function finish(chat,turn){
   if(turn.status==="done"&&turn.model){const provider=state.providers.find(p=>p.id===turn.provider);if(provider){provider.completedModels??={};provider.completedModels[turn.model]=new Date().toISOString()}}
   if(turn.replaces){const old=chat.turns.find(t=>t.id===turn.replaces);if(old)handDown(chat,old);chat.turns=chat.turns.filter(t=>t.id!==turn.replaces);turn.replaces=null}
   touch(chat);
-  if(chat.stale)reloadChat(chat);
+  if(chat.stale&&chat.saved&&!turn.unsaved)reloadChat(chat);
+  else if(chat.stale){chat.stale=false;for(const r of [...(turn.context?.recall?.included||[]),...(turn.context?.recall?.excluded||[])])r.title=null}
 }
 function overLimit(text){return [...text].length>state.conversation.max_question_chars}
 function limitMessage(){
@@ -589,20 +601,50 @@ function deleteChat(chat){
   drawChatList();drawChat();
 }
 // A Forget or claim deletion through this tab (keys like "record:<id>") reaches every conversation it holds: the
-// suffix from the earliest turn that used a forgotten item is cleared, a turn that only listed one keeps its message
-// and reply but no longer shows the item, and every remaining pending review is compiled again.
+// suffix from the earliest turn that used a forgotten item is cleared, then what the vault kept of it is read back; a
+// turn that only listed an item keeps its message and reply but no longer shows the item, and every remaining pending
+// review is compiled again. A conversation the vault does not hold loses the whole suffix.
+const UNREADABLE="Your memory changed, and the saved messages of this conversation could not be read again. This message would be sent without them.";
+const MEMORY_CHANGED="Your memory changed since this preview. Review the updated context before sending.";
+// A title can repeat a forgotten message although the conversation it is on is not affected: a typed title, or the first
+// message of another conversation on the card of a quotation. They are dropped at once and read again from the vault.
+function readTitles(chat){
+  const cards=()=>chat.turns.flatMap(t=>[t.context,t.plan]).flatMap(c=>[...(c?.recall?.included||[]),...(c?.recall?.excluded||[])]);
+  if(!chat.customTitle&&!cards().length)return;
+  const seq=chat.titleSeq=(chat.titleSeq||0)+1;
+  chat.customTitle=null;for(const r of cards())r.title=null;
+  readConversation(chat.id).then(data=>{
+    if(chat.titleSeq!==seq||!state.chats.includes(chat))return;
+    const titles=new Map(data.turns.flatMap(t=>t.recalled||[]).map(r=>[r.turn_id,r.title]));
+    chat.customTitle??=data.custom_title;           // unless the person typed another meanwhile
+    for(const r of cards())r.title=titles.get(r.turn_id)||r.title;
+    draw(chat);
+  }).catch(()=>{});
+}
 function purgeForgotten(keys,reason="forget"){
-  SovereignModels.clearTransient();
+  vaultChanges++;SovereignModels.clearTransient();
   for(const k of keys)state.forgotten.add(k);
+  const reading=new Set();                       // prepared again once its conversation is read
   for(const chat of state.chats){
     const index=chat.turns.findIndex(t=>t.status!=="cleared"&&usesForgotten(t));
-    if(index>=0)invalidateFrom(chat,index,reason);
+    if(index>=0){
+      // Everything from the first affected message leaves the screen now. The vault decided which of the later ones stay
+      // (ADR-0015, decision 6), so they are read back from it; a message not sent yet stays and is prepared again.
+      const pending=pendingTurn(chat),keep=pending&&pending.status!=="sending"&&!usesForgotten(pending)?pending:null;
+      const saved=chat.saved&&reason!=="unknown";
+      invalidateFrom(chat,index,reason);
+      if(saved)reloadChat(chat,keep,0,reason).then(ok=>{if(ok&&keep&&chat.turns.includes(keep))prepare(chat,keep,chat.loaded?MEMORY_CHANGED:UNREADABLE)});
+      if(saved&&keep)reading.add(keep);
+    }else if(chat.saved&&chat.loaded)readTitles(chat);
     for(const turn of chat.turns)scrub(turn);
+    // The context of a reply on its way was compiled before: a card in it can still carry a title that is gone.
+    if(pendingTurn(chat)?.status==="sending")chat.stale=true;
   }
-  invalidateReviews("Your memory changed since this preview. Review the updated context before sending.");
+  invalidateReviews(MEMORY_CHANGED,reading);
   refreshUnopened();tellOtherTabs();
 }
 function clearAllConversations(reason){
+  vaultChanges++;
   SovereignModels.clearTransient();
   for(const chat of state.chats){chat.grant=null;if(chat.turns.some(t=>t.status!=="cleared"))invalidateFrom(chat,0,reason)}
   // Conversations that are not open hold a title and a first message, which the restore may have removed: they are
@@ -617,9 +659,9 @@ const restoredChats=r=>` Restored ${r.conversations_restored} conversation${s(r.
  +(r.conversations_skipped_existing?` Conversations already saved here and left as they are: ${r.conversations_skipped_existing}.`:"")
  +(r.conversation_turns_withheld?` Exchanges in the backup left out because they followed from something forgotten or not restored: ${r.conversation_turns_withheld}.`:"")
  +(r.conversation_turns_cleared?` Exchanges saved here and removed because they followed from something the backup says was forgotten: ${r.conversation_turns_cleared}.`:"");
-function invalidateReviews(notice){
+function invalidateReviews(notice,except=new Set()){
   for(const chat of state.chats)for(const turn of chat.turns)
-    if(turn.provider!=="local"&&["review","blocked","preparing"].includes(turn.status))prepare(chat,turn,notice);
+    if(!except.has(turn)&&turn.provider!=="local"&&["review","blocked","preparing"].includes(turn.status))prepare(chat,turn,notice);
   drawChat();drawChatList();
 }
 
@@ -719,10 +761,16 @@ function turnView(chat,turn,isLast){
   const actions=el("div","review-actions");actions.append(button("Try again",()=>run(chat,turn),"secondary"),button("Remove",()=>cancel(chat,turn),"secondary"));
   wrap.append(actions);return wrap;
 }
+// `vault`: the vault said what it removed, one by one; otherwise this tab cleared everything from the first affected message on.
+const VAULT_CLEARED="used or repeated memory or a claim you have since forgotten or deleted";
 function clearedNotice(turn){
-  const box=el("div","msg cleared");box.setAttribute("role","status");
-  box.append(el("p","",`${turn.count} message${s(turn.count)} from here on ${turn.count===1?"was":"were"} cleared from this conversation, with ${turn.count===1?"its reply and preview":"their replies and previews"}, because ${REASONS[turn.reason]||REASONS.forget}.`),
-    el("p","micro","Earlier messages are kept. VELA cannot trace every way later text repeats earlier text, so it clears everything after the first message that used it, and none of it is sent again. Copies already sent to a provider are outside VELA's control."));
+  const one=turn.count===1,box=el("div","msg cleared");box.setAttribute("role","status");
+  const told=turn.vault&&VAULT_CLEARED;
+  box.append(el("p","",told?`${turn.count} message${s(turn.count)} ${one?"was":"were"} cleared from this conversation, with ${one?"its reply":"their replies"}, because ${one?"it":"they"} ${told}.`
+      :`${turn.count} message${s(turn.count)} from here on ${one?"was":"were"} cleared from this conversation, with ${one?"its reply and preview":"their replies and previews"}, because ${REASONS[turn.reason]||REASONS.forget}.`),
+    el("p","micro",told?"The other messages are kept. VELA finds repetition by comparing words, so a rewording can remain; you can remove any message yourself. Copies already sent to a provider are outside VELA's control."
+      :turn.reason==="unknown"?"Nothing else was removed by this tab. Copies already sent to a provider are outside VELA's control."
+      :"Earlier messages are kept. VELA cannot trace every way later text repeats earlier text, so this tab clears everything after the first message that used it, and none of it is sent again. Copies already sent to a provider are outside VELA's control."));
   return box;
 }
 // --- Motion (WP-03). Orbit marks ordinary intelligence activity, Wave analytical or visual work. Each indicator states
@@ -1007,13 +1055,27 @@ function validForgetResult(plan,result){
   };
   return result?.removed===true&&sameIds(result.record_ids,plan.records)&&sameIds(result.claim_ids,plan.claims)&&
     result.records_forgotten===plan.records.length&&result.claims_forgotten===plan.claims.length&&
-    ["exchanges_forgotten","conversations_affected"].every(k=>Number.isInteger(plan[k])&&result[k]===plan[k]);
+    ["exchanges_forgotten","conversations_affected","exchanges_kept"].every(k=>Number.isInteger(plan[k])&&result[k]===plan[k]);
 }
 // What Forget or deleting a claim does to saved conversations, in the server's own numbers.
 function conversationImpact(plan){
-  if(!plan.exchanges_forgotten)return "No saved conversation used it.";
-  return `${plan.exchanges_forgotten} saved exchange(s) in ${plan.conversations_affected} conversation(s) will be deleted: every exchange that used it, every one that quotes such an exchange, directly or not, and everything after either in the same conversation.`;
+  if(!plan.exchanges_forgotten&&!plan.exchanges_kept)return "No saved conversation used it.";
+  return `${plan.exchanges_forgotten} saved exchange(s) in ${plan.conversations_affected} conversation(s) will be deleted: those that used it, and later ones that repeat it.`
+    +(plan.exchanges_kept?` ${plan.exchanges_kept} other exchange(s) came after or quoted one that used it and do not seem to repeat it. They stay, unless you choose otherwise in the next step.`:"");
 }
+// The plan the person confirms. Related exchanges that do not seem to repeat what is forgotten stay by default; the
+// comparison is by words and can miss a rewording, so the person can have them deleted too. Both plans are read before
+// anything is asked, and each has its own token: what changes while the person decides is refused, never added.
+async function forgetPlan(url,question){
+  const plan=await api(`${url}/forget-preview`);
+  if(!plan.exchanges_kept)return confirm(question(plan))?plan:null;
+  const all=await api(`${url}/forget-preview?everything=true`),same=k=>JSON.stringify(all[k])===JSON.stringify(plan[k]);
+  if(!same("records")||!same("claims")||all.exchanges_forgotten!==plan.exchanges_forgotten+plan.exchanges_kept)
+    throw new Error("Your memory changed while this was being prepared. Nothing was deleted; try again.");
+  if(!confirm(question(plan)))return null;
+  return confirm(`Also delete the ${plan.exchanges_kept} related exchange(s) that do not seem to repeat it?\n\nVELA compares words, so it can miss a rewording or a translation.\n\nOK deletes them too. Cancel keeps them and deletes only the rest.`)?{...all,everything:true}:plan;
+}
+const forgetUrl=(url,plan)=>`${url}?expected_impact=${plan.impact_token}${plan.everything?"&everything=true":""}`;
 const exchangeKeys=plan=>plan.exchange_ids.map(i=>"exchange:"+i);
 async function refresh(){
   const q=$("search").value.trim();
@@ -1070,9 +1132,10 @@ function drawClaims(){
     for(const action of CLAIM_ACTIONS[c.status]){const btn=el("button","",action[0].toUpperCase()+action.slice(1));btn.addEventListener("click",()=>claimAction(c,action));actions.append(btn)}
     if(c.integrity==="unconfirmed"&&CLAIM_ACTIONS[c.status].length){const btn=el("button","","Revalidate");btn.addEventListener("click",()=>openRevalidation(c));actions.append(btn)}
     const del=el("button","","Delete");del.addEventListener("click",async()=>{try{
-      const plan=await api(`/api/claims/${encodeURIComponent(c.id)}/forget-preview`),planned=["claim:"+c.id,...exchangeKeys(plan)];
-      if(!confirm(`Delete this claim and its history? Its evidence is not affected.\n\n${conversationImpact(plan)}`))return;
-      await vaultChange(`/api/claims/${encodeURIComponent(c.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"));purgeForgotten(planned,"claim");await refreshClaims()}catch(e){alert(e.unknown?`The deletion's outcome is unknown (${e.message}): conversations in this tab that used this claim were cleared.`:e.message)}});
+      const url=`/api/claims/${encodeURIComponent(c.id)}`;
+      const plan=await forgetPlan(url,plan=>`Delete this claim and its history? Its evidence is not affected.\n\n${conversationImpact(plan)}`);if(!plan)return;
+      const planned=["claim:"+c.id,...exchangeKeys(plan)];
+      await vaultChange(forgetUrl(url,plan),{method:"DELETE"},()=>purgeForgotten(planned,"unknown"));purgeForgotten(planned,"claim");await refreshClaims()}catch(e){alert(e.unknown?`The deletion's outcome is unknown (${e.message}): conversations in this tab that used this claim were cleared.`:e.message)}});
     const why=el("button","","Provenance");why.addEventListener("click",()=>openProvenance("claim",c.id));
     actions.append(why,del);foot.append(el("span","",displayDate(c.created_at)),actions);wrapper.append(foot);container.append(wrapper)
   }
@@ -1113,15 +1176,16 @@ function drawRecords(){
     const remove=el("button","","Forget");remove.addEventListener("click",async()=>{
       try{
         // The server computes exactly what Forget will remove (same plan it executes); never estimate it here.
-        const plan=await api(`/api/memories/${encodeURIComponent(record.id)}/forget-preview`);
+        const url=`/api/memories/${encodeURIComponent(record.id)}`;
+        const plan=await forgetPlan(url,plan=>{
         const older=plan.records_forgotten-1;
         const shown=plan.claims.slice(0,5).map(c=>`  • [${c.status}] ${c.text}`).join("\n");
         const rest=plan.claims_forgotten>5?`\n  …and ${plan.claims_forgotten-5} more`:"";
-        if(!confirm(`Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\n${conversationImpact(plan)}\n\nThey are removed from the active vault and will not return on import or restore. Backups and copies already sent to a provider may retain them. Later revisions of what you forget, and claims that replaced the claims it removes, stay restricted to this device.`))return;
+        return `Forget this record${older?` and its ${older} earlier revision(s)`:""}, and ${plan.claims_forgotten} claim(s) derived from them?${plan.claims_forgotten?"\n\n"+shown+rest:""}\n\n${conversationImpact(plan)}\n\nThey are removed from the active vault and will not return on import or restore. Backups and copies already sent to a provider may retain them. Later revisions of what you forget, and claims that replaced the claims it removes, stay restricted to this device.`});if(!plan)return;
         const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id),...exchangeKeys(plan)];
-        const r=await vaultChange(`/api/memories/${encodeURIComponent(record.id)}?expected_impact=${plan.impact_token}`,{method:"DELETE"},()=>purgeForgotten(planned,"unknown"),result=>validForgetResult(plan,result));
+        const r=await vaultChange(forgetUrl(url,plan),{method:"DELETE"},()=>purgeForgotten(planned,"unknown"),result=>validForgetResult(plan,result));
         state.selected.delete(record.id);purgeForgotten(planned);
-        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s), and ${r.exchanges_forgotten} saved exchange(s) from ${r.conversations_affected} conversation(s); conversations in this tab no longer show them. Backups and provider copies are not covered.`;
+        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s), and ${r.exchanges_forgotten} saved exchange(s) from ${r.conversations_affected} conversation(s); conversations in this tab no longer show them.${r.exchanges_kept?` ${r.exchanges_kept} related exchange(s) were kept.`:""} Backups and provider copies are not covered.`;
         try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}).`,true);return}
         setStatus(done);
       }catch(e){setStatus(e.unknown?`The Forget's outcome is unknown (${e.message}): conversations in this tab that used these items were cleared.`:e.message,true)}
