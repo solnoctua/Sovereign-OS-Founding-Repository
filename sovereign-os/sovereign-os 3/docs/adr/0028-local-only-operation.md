@@ -58,7 +58,8 @@ No stored data changes. Unset the variable and restart to leave the mode. Plans 
 
 - First full network test: 304 samples, no connection beyond loopback and no file holding the prompt, but NOT PASSED because neither prompt was recorded as answered. The likely cause is that the model spent its whole token allowance on hidden reasoning; the test now turns reasoning off for its prompts.
 - Second full network test, after that change: the founder reported that it passed with no connection leaving the computer. The report file has not been attached here, so this rests on the founder's statement.
+- Sovereign with Wi-Fi off: the founder reported that it answered, and that speed and quality are good for now. This shows it works offline; it does not by itself show that nothing tries to connect when Wi-Fi is on.
 
 The test samples `lsof`, so it can miss a very short connection. It is not a packet capture.
 
-**Not yet done:** confirmation that Sovereign itself answered on the Mac with Wi-Fi off, and any judgement of speed or answer quality there.
+**Not yet done:** a connection trace of Sovereign's own process on the Mac, and any measured speed or quality comparison.
