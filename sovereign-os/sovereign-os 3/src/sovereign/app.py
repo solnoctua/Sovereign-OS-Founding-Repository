@@ -114,9 +114,8 @@ def _bounded_files(files: list[AttachedFile]) -> list[AttachedFile]:
     if all(f.number is None for f in files):
         for n, f in enumerate(files, 1):
             f.number = n
-    numbers = [f.number or 0 for f in files]
-    if numbers != sorted(set(numbers)) or 0 in numbers:
-        raise ValueError("File numbers must rise from one file to the next.")
+    if len({f.number for f in files} - {None}) != len(files):
+        raise ValueError("Every attached file needs its own number.")
     return files
 
 

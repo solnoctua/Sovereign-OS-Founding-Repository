@@ -109,7 +109,7 @@ async function openChat(chat){
   if(!chat.loaded){
     try{
       const data=await api(`/api/conversations/${encodeURIComponent(chat.id)}`);
-      chat.turns=data.turns.map(storedTurn);chat.customTitle=data.custom_title;
+      chat.turns=data.turns.map(storedTurn);for(const t of chat.turns)numberFiles(chat,t);chat.customTitle=data.custom_title;
       if(data.cleared)chat.turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",seq:0});
       chat.loaded=true;
     }catch(e){$("composer-note").textContent=`This conversation could not be opened: ${e.message}`;return}
@@ -194,8 +194,12 @@ function filesFor(chat,turn){
 }
 function numberFiles(chat,turn){
   if(!turn.files?.length)return;
-  let n=filesFor(chat,turn).filter(f=>f.earlier).reduce((top,f)=>Math.max(top,f.number||0),0);
-  turn.files=turn.files.map(f=>({...f,number:++n}));
+  // Never a number another message's file holds or a remaining reply still cites, even if its file is gone.
+  const others=chat.turns.filter(t=>t!==turn&&t.id!==turn.replaces),used=new Set(others.flatMap(t=>(t.files||[]).map(f=>f.number||0)));
+  const cited=others.flatMap(t=>[...(t.reply||"").matchAll(/\[F(\d{1,3})\]/g)].map(m=>Number(m[1])));
+  let n=Math.max(chat.fileTop||0,...used,...cited);
+  turn.files=turn.files.map(f=>f.number&&!used.has(f.number)?f:{...f,number:++n});
+  chat.fileTop=Math.max(n,...turn.files.map(f=>f.number));
 }
 const wireFiles=files=>files.map(({name,kind,text,note,earlier,number})=>({name,kind,text,note:note||"",earlier:!!earlier,...(number?{number}:{})}));
 const searchable=id=>!!state.providers.find(p=>p.id===id)?.web_search;
@@ -407,7 +411,7 @@ function regenerate(chat,turn){
   chat.turns.push(again);draw(chat);run(chat,again);
 }
 function editLast(chat,turn){
-  if(turn.status==="done"&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
+  if(["done","local"].includes(turn.status)&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
   if(["done","local"].includes(turn.status))sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"});   // or a reload brings it back
   $("message").value=turn.message;restoreFiles(turn);autosize();draw(chat);$("message").focus();

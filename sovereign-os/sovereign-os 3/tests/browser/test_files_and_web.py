@@ -203,6 +203,11 @@ def test_edit_remove_and_cancel_keep_each_message_with_its_own_files(page, serve
     page.get_by_role("button", name="Remove this message and its reply").first.click()     # [F1] was one.txt; it must not become two.txt
     expect(page.locator(".msg.assistant")).to_have_count(1)
     expect(page.locator(".msg.assistant .cite.unknown")).to_have_text("[F1]")
+    send_with("three.txt", "Third")                                              # a new number, never one an old reply cites
+    expect(page.locator(".msg.review")).to_contain_text("▢ file [F3]")
+    page.locator(".msg.review").get_by_role("button", name="Cancel").click()
+    page.fill("#message", "")
+    page.get_by_role("button", name="Remove three.txt").click()
     attach(page, ("draft.txt", b"draft"))
     expect(page.locator("#draft-files .file-chip")).to_have_count(1)
     page.get_by_role("button", name="Edit", exact=True).click()

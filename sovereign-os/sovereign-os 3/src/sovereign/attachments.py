@@ -314,6 +314,7 @@ def _office(data: bytes) -> tuple[str, str, str]:
             shared = ["".join(t.text or "" for t in item.iter() if local(t) == "t") for item in xml("xl/sharedStrings.xml")]
         targets = {r.get("Id"): r.get("Target", "") for r in xml("xl/_rels/workbook.xml.rels")}
         sheets, size = [], 0
+        note = cells_only = "Cell values only: dates can appear as Excel day numbers; charts are not read."
         for sheet in (s for s in xml("xl/workbook.xml").iter() if local(s) == "sheet"):
             rel = next((v for k, v in sheet.attrib.items() if k.endswith("}id")), None)
             target = targets.get(rel, "")
@@ -323,14 +324,13 @@ def _office(data: bytes) -> tuple[str, str, str]:
             rows = [f"[Sheet: {sheet.get('name', '')}]"]
 
             def read(row):
-                nonlocal size
-                cells = []
+                nonlocal size, note
+                cells, at, held = [], 0, 0
                 for cell in row:
                     ref, column = re.match(r"[A-Z]{1,3}", cell.get("r", "")), 0
                     for letter in ref.group(0) if ref else "":
                         column = column * 26 + ord(letter) - 64
-                    while len(cells) < min(column - 1, 16_383):
-                        cells.append("")
+                    at = min(column or at + 1, 16_384)
                     value = next((v.text or "" for v in cell if local(v) == "v"), "")
                     kind = cell.get("t")
                     if kind == "s":
@@ -339,13 +339,17 @@ def _office(data: bytes) -> tuple[str, str, str]:
                         value = "".join(t.text or "" for t in cell.iter() if local(t) == "t")
                     elif kind == "b":
                         value = "TRUE" if value == "1" else "FALSE"
+                    if not value:                           # a blank cell takes room only when a value follows it
+                        continue
+                    cells += [""] * (at - 1 - len(cells))
                     cells.append(value.replace("\n", " ").replace("\t", " "))
-                    size += len(value)                      # per cell: many cells can repeat one long shared text
-                    if size > 2 * MAX_FILE_CHARS:
+                    held += len(value)                      # per cell: many cells can repeat one long shared text
+                    if size + held > 2 * MAX_FILE_CHARS:
                         break
-                rows.append("\t".join(cells).rstrip("\t"))
-                size += len(cells)
+                rows.append("\t".join(cells))
+                size += len(rows[-1]) + 1
                 if size > 2 * MAX_FILE_CHARS:
+                    note = "Only the first part of this workbook was read. " + cells_only
                     raise Enough
 
             try:
@@ -353,7 +357,7 @@ def _office(data: bytes) -> tuple[str, str, str]:
             except Enough:
                 pass
             sheets.append("\n".join(rows))
-        return "xlsx", "\n\n".join(sheets), "Cell values only: dates can appear as Excel day numbers; charts are not read."
+        return "xlsx", "\n\n".join(sheets), note
     slides = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)), key=number)
     if slides:
         out = []

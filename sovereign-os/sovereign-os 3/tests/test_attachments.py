@@ -261,7 +261,7 @@ def test_a_file_keeps_its_number_after_an_earlier_one_is_removed(client, monkeyp
     out = ask(client, monkeypatch, files=[attached("b.txt", "B", number=2), attached("c.txt", "C", number=5)])
     assert [f["label"] for f in out["disclosed"]["files"]] == ["F2", "F5"]
     assert [f["number"] for f in client.get("/api/conversations/c1").json()["turns"][0]["files"]] == [2, 5]
-    for numbers in ((2, 2), (3, 1), (2, None)):
+    for numbers in ((2, 2), (2, None)):
         assert compile_(client, files=[attached("x", "y", number=n) for n in numbers])[1].status_code == 422
 
 
@@ -271,6 +271,17 @@ def test_a_row_repeating_one_long_text_stops_at_the_limit_without_building_it():
     parts["xl/worksheets/sheet1.xml"] = "<worksheet><sheetData><row>" + '<c t="s"><v>0</v></c>' * 16_000 + "</row></sheetData></worksheet>"
     out = attachments.extract("bomb.xlsx", archive(parts))
     assert out["chars"] == attachments.MAX_FILE_CHARS and out["note"].startswith("Only the first")
+
+
+def test_blank_spreadsheet_cells_cost_nothing_and_a_cut_workbook_says_so(monkeypatch):
+    parts = {n: zipfile.ZipFile(io.BytesIO(XLSX)).read(n) for n in zipfile.ZipFile(io.BytesIO(XLSX)).namelist()}
+    parts["xl/worksheets/sheet1.xml"] = "<worksheet><sheetData>" + '<row><c r="A1"><v>7</v></c><c r="XFD1" s="1"/></row>' * 1_000 + "</sheetData></worksheet>"
+    out = attachments.extract("styled.xlsx", archive(parts))
+    assert out["text"].count("7") == 1_000 and "Only the first" not in out["note"]
+    monkeypatch.setattr(attachments, "MAX_FILE_CHARS", 100)
+    assert "Only the first part" in attachments._office(archive(parts))[2]
+    parts["xl/worksheets/sheet1.xml"] = "<worksheet><sheetData>" + "<row/>" * 5_000 + "</sheetData></worksheet>"
+    assert len(attachments._office(archive(parts))[1]) < 300                     # empty rows count too
 
 
 def test_too_much_markup_and_declarations_in_any_encoding_are_refused(monkeypatch):
