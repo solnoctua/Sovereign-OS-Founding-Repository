@@ -206,6 +206,9 @@ def available() -> list[dict]:
         has_key = (os.getenv(config["api_key"]) == "1") if provider in FLAG_ENABLED else bool(os.getenv(config["api_key"]))
         if provider == "claude-subscription" and has_key and not subscription.available():
             error = "The Claude Agent SDK is not installed (pip install 'sovereign-os[subscriptions]')."
+        if provider == "claude-subscription" and has_key and not error and subscription.rerouted():
+            error = ("This shell redirects Claude away from your subscription (" + ", ".join(subscription.rerouted()[:4])
+                     + "). Unset it and restart to use this route.")
         if provider == "chatgpt-subscription" and has_key and not error and not chatgpt.identity():
             error = "Not signed in with ChatGPT. Run: python -m sovereign.chatgpt login"
         ready = bool(has_key and models and not error)

@@ -24,6 +24,8 @@ def enabled(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api-key-that-must-never-be-used")
     for name in ("CLAUDE_SUBSCRIPTION_MODEL", "CLAUDE_SUBSCRIPTION_MODELS"):
         monkeypatch.delenv(name, raising=False)
+    for name in subscription.rerouted():                # a developer's own shell must not decide these tests
+        monkeypatch.delenv(name)
 
 
 def scripted(monkeypatch, messages, seen):
@@ -263,3 +265,27 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
     searches = [json.dumps(b) for b in requests if any(t.get("name") == "web_search" for t in b.get("tools", []))]
     assert len(searches) == min(asked, 8)                             # the runtime itself stops at the limit
     assert not any("SYSTEM-FROM-COMPILER" in s or "MESSAGE:" in s for s in searches)
+
+
+@pytest.mark.parametrize("name", ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_BASE_URL",
+                                  "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_CUSTOM_HEADERS"])
+def test_an_inherited_setting_that_redirects_the_runtime_refuses_the_route_before_anything_starts(monkeypatch, enabled, name):
+    seen = {}
+    scripted(monkeypatch, [init(), text("Hello."), result()], seen)
+    profile = providers.resolve_profile("claude-subscription", None, True, {}, False)
+    monkeypatch.setenv(name, "https://elsewhere.invalid")
+    route = next(p for p in providers.available() if p["id"] == "claude-subscription")
+    assert not route["ready"] and name in route["error"] and "elsewhere" not in route["error"]
+
+    async def collect():
+        return [e async for e in providers.generate("claude-subscription", MESSAGES, profile=profile, stream=True)]
+    with pytest.raises(providers.ProviderError) as refused:
+        asyncio.run(collect())
+    assert refused.value.code in {"configuration", "configuration_changed"} and seen == {}      # the runtime never started
+
+
+def test_routing_settings_are_also_blanked_for_the_runtime(monkeypatch, enabled):
+    seen = {}
+    scripted(monkeypatch, [init(), text("Hello."), result()], seen)
+    run()
+    assert all(seen["options"].env[name] == "" for name in subscription.ROUTING)

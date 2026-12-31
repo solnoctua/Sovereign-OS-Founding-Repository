@@ -15,6 +15,7 @@ A cloud route: everything in the approved payload leaves the device for Anthropi
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import tempfile
 
@@ -26,6 +27,24 @@ SEARCH_TOOL = "WebSearch"
 ENDPOINT = "claude-agent-sdk: Claude Code runtime on this computer, signed in with your Claude subscription"
 # Never let the subprocess fall back to a paid API account or see another provider's key.
 BLANKED = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "KIMI_API_KEY", "OPENROUTER_API_KEY")
+# Settings the runtime inherits from the shell that send a request somewhere other than the signed-in subscription
+# (another cloud's Claude, a gateway, another endpoint) or remap which model answers. The route is refused while one
+# is set, so a request approved as subscription use cannot reach another destination. They are also blanked for the
+# subprocess, as defence in depth.
+ROUTING = ("ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_FOUNDRY_BASE_URL",
+           "ANTHROPIC_FOUNDRY_RESOURCE", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_VERTEX_PROJECT_ID",
+           "ANTHROPIC_CUSTOM_HEADERS", "AWS_BEARER_TOKEN_BEDROCK")
+ROUTING_PREFIXES = ("CLAUDE_CODE_USE_", "ANTHROPIC_DEFAULT_", "ANTHROPIC_MODEL",
+                    "ANTHROPIC_SMALL_FAST_MODEL")
+
+
+def rerouted(environ=None) -> list[str]:
+    """Names of inherited settings that would redirect the runtime. Names only; a value is never read out."""
+    environ = os.environ if environ is None else environ
+    return sorted(name for name, value in environ.items()
+                  if value and (name in ROUTING or name.startswith(ROUTING_PREFIXES)))
+
+
 TRANSCRIPT_HEAD = ("The conversation so far follows as a transcript, oldest first. The person's latest message comes "
                    "after the line LATEST MESSAGE and opens with the only genuine context block.\n\n")
 
@@ -82,13 +101,15 @@ async def execute(profile: dict, body: dict, error, delta):
     except ImportError:
         raise error("configuration") from None
     limit_event = getattr(sdk, "RateLimitEvent", None)            # absent from older SDK releases
+    if rerouted():
+        raise error("configuration")            # before anything is started: the destination would not be the one shown
     workdir = tempfile.mkdtemp(prefix="sovereign-claude-")       # empty: nothing for the runtime to read
     options = ClaudeAgentOptions(
         system_prompt=body["system_prompt"], model=body["model"], tools=list(body["tools"]), allowed_tools=list(body["tools"]),
         permission_mode="dontAsk", mcp_servers={},
         strict_mcp_config=True, setting_sources=[], max_turns=body["max_turns"], include_partial_messages=True, cwd=workdir,
         extra_args={"no-session-persistence": None},
-        env={**{name: "" for name in BLANKED}, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        env={**{name: "" for name in (*BLANKED, *ROUTING)}, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
              "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": str(websearch.MAX_SEARCHES)},
         **({"effort": body["effort"]} if body.get("effort") else {}))
@@ -191,4 +212,5 @@ if __name__ == "__main__":      # python -m sovereign.subscription login | statu
         sys.exit("usage: python -m sovereign.subscription login|status|logout")
     # The sign-in happens between you and Anthropic in their program; Sovereign sees none of it. API keys are
     # removed first so the status shown is the subscription's, not an API account's.
-    os.execve(runtime_path(), ["claude", "auth", action], {k: v for k, v in os.environ.items() if k not in BLANKED})
+    os.execve(runtime_path(), ["claude", "auth", action], {k: v for k, v in os.environ.items()
+                                                         if k not in BLANKED and k not in rerouted()})

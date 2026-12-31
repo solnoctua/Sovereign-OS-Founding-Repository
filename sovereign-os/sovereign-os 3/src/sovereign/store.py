@@ -1216,8 +1216,11 @@ class Vault:
         return {**out, "role": item.get("role"), "label": item.get("label"),
                 "relevance": {"score": None, "matched_terms": [], "pinned": bool(item.get("pinned")), "via": None}}
 
-    _TITLE = """coalesce(c.custom_title, (SELECT substr(f.message, 1, 80) FROM conversation_turns f
-                WHERE f.conversation_id = c.id ORDER BY f.seq LIMIT 1))"""
+    # How a quoted conversation is named on a recall card: by its first message, never by its manual title. A manual
+    # title can repeat a later exchange, and Forget clears it with that exchange; the first message is part of the
+    # history every quoted exchange already depends on, so a copy held in a tab is cleared by the same Forget.
+    _TITLE = """(SELECT substr(f.message, 1, 80) FROM conversation_turns f
+                WHERE f.conversation_id = c.id ORDER BY f.seq LIMIT 1)"""
 
     @staticmethod
     def _turn_refs(db, turn_id: str) -> list[str]:
