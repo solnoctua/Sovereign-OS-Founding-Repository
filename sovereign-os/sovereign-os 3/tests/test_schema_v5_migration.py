@@ -157,7 +157,7 @@ def test_genuine_v4_vault_migrates_preserving_every_row_rule_and_export(tmp_path
 
     # The export is the v4 export in format 3: identical, with each claim's `evidence_set` null (made before schema 5).
     export_v5 = v.export()
-    assert export_v4["schema"] == "sovereign.v0.records.2" and export_v5["schema"] == "sovereign.v0.records.4"
+    assert export_v4["schema"] == "sovereign.v0.records.2" and export_v5["schema"] == "sovereign.v0.records.5"
     assert all(c.pop("evidence_set") is None for c in export_v5["claims"])
     assert strip(export_v5) == strip(export_v4)
     # D-A: history preserved, authority withdrawn until a human revalidates.

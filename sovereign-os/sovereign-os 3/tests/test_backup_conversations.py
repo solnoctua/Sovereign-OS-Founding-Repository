@@ -4,12 +4,15 @@ Invariants under test: a restored vault holds every row the source held; every e
 before; nothing forgotten, here or in the backup, returns through a conversation; malformed conversation data is refused
 with nothing written; conversations already in the target are never lost silently. Synthetic data only.
 """
+import base64
 import copy
 import hashlib
+import io
 import json
 import sqlite3
 
 from fastapi.testclient import TestClient
+from PIL import Image
 import pytest
 
 from sovereign import store
@@ -79,7 +82,7 @@ def test_everything_comes_back_and_the_second_backup_is_identical(fresh):
     vault = fresh()
     full(vault)
     backup = json.loads(json.dumps(vault.export()))
-    assert backup["schema"] == store.EXPORT_SCHEMA == "sovereign.v0.records.4"
+    assert backup["schema"] == store.EXPORT_SCHEMA == "sovereign.v0.records.5"
     target = fresh()
     result = target.restore_trusted(backup)
     assert (result["conversations_restored"], result["conversation_turns_restored"]) == (3, 4)
@@ -554,8 +557,59 @@ def test_every_vault_table_is_backed_up_or_named_as_derived(fresh):
     that can be rebuilt from backed-up rows may be listed as derived, with the reason in its ADR."""
     backed_up = {"records", "tombstones", "claims", "claim_sources", "claim_events", "claim_tombstones",
                  "claim_evidence_sets", "conversations", "conversation_turns", "conversation_turn_refs",
-                 "conversation_turn_files", "conversation_turn_file_pages", "conversation_turn_web"}
-    derived = {"conversation_turn_vectors"}        # ADR-0022: made again from the exchange it belongs to
+                 "conversation_turn_files", "conversation_turn_web"}
+    derived = {"conversation_turn_vectors",        # ADR-0022: made again from the exchange it belongs to
+               "conversation_turn_file_pages"}     # left out for size, and the restored file says so (ADR-0020, decision 10)
     with fresh().connection() as db:
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
     assert tables == backed_up | derived
+
+
+def test_files_and_web_lines_come_back_and_pictures_are_named_as_missing(fresh):
+    source, target = fresh(), fresh()
+    out = io.BytesIO()
+    Image.new("RGB", (20, 20), "red").save(out, "JPEG")
+    picture = base64.b64encode(out.getvalue()).decode()
+    source.record_turn("c1", "t1", kind="cloud", message="m", reply="r", provider="openai", model=None, reported_model=None, usage=None, items=[],
+                       files=[{"name": "a.pdf", "kind": "pdf", "text": "FILE-TEXT", "note": "n" * 500, "number": 3, "pages": [{"page": 1, "data": picture}]},
+                              {"name": "b.txt", "kind": "text", "text": "x", "note": "", "number": 4}],
+                       web={"queries": ["Task: lanterns", "lantern price"], "sources": [{"title": "T", "url": "https://example.com/a"}]})
+    backup = json.loads(json.dumps(source.export()))
+    assert picture not in json.dumps(backup)
+    target.restore_trusted(backup)
+    before, after = (v.get_conversation("c1")["turns"][0] for v in (source, target))
+    assert after["web"] == before["web"] and after["files"][1] == before["files"][1]
+    assert after["files"][0] == {**before["files"][0], "pages": [], "note": (store.PICTURES_LEFT_OUT + "n" * 500)[:499] + "\u2026"}
+    assert digest(target.export()) == digest(source.export())
+    old = {**backup, "schema": "sovereign.v0.records.4", "conversations": [
+        {**c, "turns": [{k: v for k, v in t.items() if k not in ("files", "web")} for t in c["turns"]]} for c in backup["conversations"]]}
+    third = fresh()
+    assert third.restore_trusted(old)["conversation_turns_restored"] == 1 and third.get_conversation("c1")["turns"][0]["files"] == []
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: t.pop("web"), lambda t: t.update(files={}), lambda t: t["files"][0].update(text=""), lambda t: t["files"][0].update(kind="exe"),
+    lambda t: t["files"][0].update(position=0), lambda t: t["files"][0].update(position=10_000), lambda t: t["files"].append(t["files"][0]), lambda t: t["files"][0].update(more=1),
+    lambda t: t["web"][0].update(url="https://example.com"), lambda t: t["web"][1].update(url="javascript:alert(1)//http://x"),
+    lambda t: t["web"][1].update(url="https://bank.example@evil.example/"), lambda t: t["web"][1].update(kind="page"), lambda t: t["web"][0].update(title="x" * 501)])
+def test_a_malformed_file_or_web_line_refuses_the_whole_restore(fresh, change):
+    source, target = fresh(), fresh()
+    source.record_turn("c1", "t1", kind="cloud", message="m", reply="r", provider="openai", model=None, reported_model=None, usage=None, items=[],
+                       files=[{"name": "b.txt", "kind": "text", "text": "x", "note": ""}],
+                       web={"queries": ["q"], "sources": [{"title": "T", "url": "https://example.com/a"}]})
+    backup = json.loads(json.dumps(source.export()))
+    change(backup["conversations"][0]["turns"][0])
+    with pytest.raises(ValueError):
+        target.restore_trusted(backup)
+    assert target.list_conversations() == []
+
+
+def test_forget_reaches_a_later_exchange_whose_search_repeats_the_item(fresh):
+    vault = fresh()
+    item = vault.add("The heron lantern belongs to Quillfeather")
+    turn(vault, "c1", "t1", records=[item["id"]])
+    for name, query in (("t2", "Task: Quillfeather lanterns"), ("t3", "Task: weather")):
+        vault.record_turn("c1", name, kind="cloud", message="And now?", reply="Fine.", provider="openai", model=None, reported_model=None, usage=None,
+                          items=[], web={"queries": [query], "sources": []})
+    vault.delete(item["id"])
+    assert [t["id"] for t in vault.get_conversation("c1")["turns"]] == ["t3"]

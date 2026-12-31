@@ -124,7 +124,7 @@ def drill(env, url, *args):
 
 
 COUNTS = {"records": 1, "tombstones": 1, "claims": 1, "claim_tombstones": 0, "conversations": 2, "conversation_turns": 2,
-          "conversation_turn_refs": 1}
+          "conversation_turn_refs": 1, "conversation_turn_files": 0}
 
 
 def test_backup_verify_restore_with_conversations(tmp_path, env, instance, authorized):
@@ -176,8 +176,9 @@ def test_a_backup_without_conversations_says_so_and_a_failed_one_leaves_nothing(
     assert checked.returncode == 0 and "does not contain saved conversations" in checked.stderr
 
 
-def test_images_made_before_format_4_still_verify(tmp_path, env):
-    export = store.Vault(str(tmp_path / "v.db")).export(conversations=False)
+@pytest.mark.parametrize("conversations, told", [(False, "NOT included"), (True, "are included")])
+def test_images_made_without_a_content_digest_still_verify_and_say_what_they_hold(tmp_path, env, conversations, told):
+    export = store.Vault(str(tmp_path / "v.db")).export(conversations=conversations)
     (tmp_path / "e.json").write_text(json.dumps(export))
     image = tmp_path / "b.sparseimage"
     assert script(env, "backup", "--image", image, "--from-file", tmp_path / "e.json").returncode == 0
@@ -188,6 +189,7 @@ def test_images_made_before_format_4_still_verify(tmp_path, env):
     # Rewrite the manifest as the earlier script wrote it: without content_sha256.
     subprocess.run(["hdiutil", "attach", "-mountpoint", str(mount), str(image), "-quiet"], env=env, input=PASSPHRASE.encode(), check=True)
     manifest = json.loads((mount / "manifest.json").read_text())
+    assert told in manifest["note"]
     del manifest["content_sha256"]
     (mount / "manifest.json").write_text(json.dumps(manifest))
     subprocess.run(["hdiutil", "detach", str(mount)], env=env, check=True)
@@ -212,13 +214,13 @@ def test_the_drill_fails_when_something_does_not_come_back(tmp_path, env, instan
     seed(vault)
     whole = type(vault).export
 
-    def tampered(self, conversations=True, pictures=True):    # a backup whose own claim is that one item was forgotten: a restore drops more
+    def tampered(self, conversations=True):    # a backup whose own claim is that one item was forgotten: a restore drops more
         backup = whole(self, conversations)
         return {**backup, "tombstones": backup["tombstones"] + [{"id": backup["records"][0]["id"], "deleted_at": "x"}]}
     monkeypatch.setattr(type(vault), "export", tampered)
     result = drill(env, url, *authorized)
     assert result.returncode == 1 and "FAIL: the counts differ." in result.stdout
-    monkeypatch.setattr(type(vault), "export", lambda self, conversations=True, pictures=True: whole(self, False))
+    monkeypatch.setattr(type(vault), "export", lambda self, conversations=True: whole(self, False))
     assert "without conversations" in drill(env, url, *authorized).stdout
     assert "FAIL" in drill(env, "http://127.0.0.1:9").stdout            # nothing is listening
     assert "FAIL" in drill(env, url, *authorized, "--python", "/bin/false").stdout
@@ -230,7 +232,7 @@ def test_an_interrupted_drill_cleans_up(tmp_path, env, instance, authorized, mon
     seed(vault)
     whole, asked = type(vault).export, threading.Event()
 
-    def slow(self, conversations=True, pictures=True):
+    def slow(self, conversations=True):
         asked.set()
         time.sleep(2)
         return whole(self, conversations)

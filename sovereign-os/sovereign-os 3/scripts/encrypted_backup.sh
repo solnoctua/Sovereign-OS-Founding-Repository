@@ -1,5 +1,5 @@
 #!/bin/bash
-# Encrypted backup of a Sovereign/VELA vault export (backup format 4, or 3) into an AES-256 encrypted disk image.
+# Encrypted backup of a Sovereign/VELA vault export (backup format 5, or 3) into an AES-256 encrypted disk image.
 # macOS only. Uses stock tools: hdiutil, curl, shasum and python3. It never reads or writes the SQLite vault file.
 #
 #   scripts/encrypted_backup.sh backup  --image /path/NAME.sparseimage [--url http://127.0.0.1:8765] [--header-file FILE]
@@ -20,7 +20,7 @@
 # "Authorization: Bearer ..." line). curl reads it with -H @FILE, so the token never appears in argv.
 #
 # What a backup contains: the canonical export only, as of one snapshot: records, tombstones, claims, claim
-# tombstones and, in format 4, saved conversations (ADR-0020, PROPOSED). Format 3 has no conversations: an older
+# tombstones and, from format 4 on, saved conversations (ADR-0020, PROPOSED). Format 3 has no conversations: an older
 # instance writes it, and so does --without-conversations (for a vault over the export size limit). A trusted restore
 # keeps the conversations already in the target, except what the backup's tombstones reach. The script never copies
 # the SQLite file: a stale raw copy could bring back forgotten items.
@@ -129,9 +129,9 @@ try:
 except ValueError:
     sys.exit("not JSON")   # the parser's own error can carry the text
 lists = ["records", "tombstones", "claims", "claim_tombstones"]
-if not isinstance(data, dict) or data.get("schema") not in ("sovereign.v0.records.3", "sovereign.v0.records.4"):
-    sys.exit("not a backup format 3 or 4 export")
-if data["schema"] == "sovereign.v0.records.4":
+if not isinstance(data, dict) or data.get("schema") not in ("sovereign.v0.records.3", "sovereign.v0.records.4", "sovereign.v0.records.5"):
+    sys.exit("not a backup format 3, 4 or 5 export")
+if data["schema"] in ("sovereign.v0.records.4", "sovereign.v0.records.5"):
     lists.append("conversations")
 if any(not isinstance(data.get(k), list) for k in lists):
     sys.exit("export lists missing")
@@ -141,6 +141,8 @@ if "conversations" in counts:
         turns = [t for c in data["conversations"] for t in c["turns"]]
         counts["conversation_turns"] = len(turns)
         counts["conversation_turn_refs"] = sum(len(t["refs"]) for t in turns)
+        if data["schema"] == "sovereign.v0.records.5":
+            counts["conversation_turn_files"] = sum(len(t["files"]) for t in turns)
     except (KeyError, TypeError):
         sys.exit("malformed conversations")
 content = json.dumps({k: v for k, v in data.items() if k != "exported_at"}, sort_keys=True).encode()
@@ -151,7 +153,7 @@ PY
 
 # Checks the export in the mounted image against the manifest written with it, and prints counts. Sets SUMMARY.
 check_manifest() {
-  SUMMARY="$(summarise "$MNT/sovereign-export.json")" || die "the export inside the image is not a valid format 3 or 4 backup."
+  SUMMARY="$(summarise "$MNT/sovereign-export.json")" || die "the export inside the image is not a valid format 3, 4 or 5 backup."
   python3 -I - "$SUMMARY" "$MNT/manifest.json" <<'PY' || exit 1
 import json, sys
 now = json.loads(sys.argv[1])
@@ -193,8 +195,8 @@ backup)
     cp "$FROM_FILE" "$MNT/sovereign-export.json"
     SOURCE="file"
   fi
-  SUMMARY="$(summarise "$MNT/sovereign-export.json")" || die "the export is not a valid format 3 or 4 backup."
-  python3 -I -c 'import json,sys; s=json.loads(sys.argv[1]); s["source"]=sys.argv[2]; s["note"]="Saved conversations are "+("included (ADR-0020)." if s["schema"].endswith(".4") else "NOT included (backup format 3)."); print(json.dumps(s, indent=2, sort_keys=True))' \
+  SUMMARY="$(summarise "$MNT/sovereign-export.json")" || die "the export is not a valid format 3, 4 or 5 backup."
+  python3 -I -c 'import json,sys; s=json.loads(sys.argv[1]); s["source"]=sys.argv[2]; s["note"]="Saved conversations are "+("included (ADR-0020)." if "conversations" in s["counts"] else "NOT included (backup format 3)."); print(json.dumps(s, indent=2, sort_keys=True))' \
     "$SUMMARY" "$SOURCE" >"$MNT/manifest.json"
   sync
   hdiutil detach "$MNT" -quiet; ATTACHED=0

@@ -154,6 +154,10 @@ def test_a_conversation_with_files_and_web_search_end_to_end(page, server):
 
     reply = page.locator(".msg.assistant").last
     expect(reply.locator(".web-sources")).to_contain_text("Lantern prices, a synthetic survey")
+    sources = reply.locator(".web-sources > details")
+    expect(sources).to_have_count(1)
+    expect(sources.locator("> summary")).to_have_text("1 source \u00b7 1 search")
+    expect(sources.locator("a")).to_be_hidden()                                 # every link is in one closed line
     links = reply.locator("a")
     assert {a.get_attribute("href") for a in links.all()} == {PAGE}              # a link no search returned stays inert
     assert all(a.get_attribute("rel") == "noopener noreferrer" and a.get_attribute("target") == "_blank" for a in links.all())

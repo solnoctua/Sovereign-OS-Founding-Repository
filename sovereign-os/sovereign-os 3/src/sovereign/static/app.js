@@ -174,8 +174,7 @@ async function loadConversations(){
 }
 function savedTurns(chat,data){
   const turns=data.turns.map(storedTurn);
-  // Numbered among themselves: what the tab holds besides stays where it is until the caller decides.
-  const held={turns,fileTop:chat.fileTop};for(const t of turns)numberFiles(held,t);chat.fileTop=held.fileTop;
+  const all={turns,fileTop:chat.fileTop};for(const t of turns)numberFiles(all,t);chat.fileTop=all.fileTop;
   if(data.cleared)turns.push({id:uid(),status:"cleared",count:data.cleared,reason:"forget",vault:true,seq:0});
   return turns;
 }
@@ -824,12 +823,6 @@ function toggleWeb(){
 const pageKey=u=>{try{return new URL(u).href}catch{return null}};
 function pageLink(url,text){const a=el("a","web-link",text);a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.title=url;return a}
 const pageHost=u=>{try{return new URL(u).hostname.replace(/^www\./,"")}catch{return ""}};
-const SOURCES_SHOWN=4;
-function sourceCards(pages,from=1){
-  const list=el("ol","source-cards");list.start=from;
-  for(const p of pages){const li=el("li"),card=pageLink(p.url,"");card.className="source-card";card.append(el("span","source-title",p.title),el("small","",pageHost(p.url)));li.append(card);list.append(li)}
-  return list;
-}
 const TASK_STATE={waiting:"waiting",searching:"searching",done:"done",failed:"did not finish",held:"held back"};
 // The tasks sent to the searchers (ADR-0031): each searcher received the words shown here and nothing else.
 function researchView(tasks){
@@ -846,21 +839,24 @@ function heldLine(q){
   if(task){const b=button("Search this anyway",()=>{const box=$("message");box.value=[box.value.trim(),`Search the web for this: ${task}`].filter(Boolean).join("\n\n");autosize();box.focus()});b.classList.add("held-allow");b.title="Puts the task in your message, so that you can change it before you send it.";line.append(" ",b)}
   return line;
 }
+const isFare=p=>p.title.startsWith("Live fares ")&&p.url.startsWith("https://www.google.com/travel/flights?q=");     // web.fares
+// One closed line under the reply holds every link and every search. Only a task that was held back stays in sight,
+// because the person may want to act on it.
 function sourcesView(web){
-  const box=el("div","web-sources");
+  const box=el("div","web-sources"),held=q=>!isQuery(q)&&q.startsWith("Held back"),live=web.sources.filter(isFare),n=web.sources.length-live.length;
+  // Opened pages are listed with the searches but are not searches; those too many to list still count.
+  const searches=web.queries.reduce((sum,q)=>sum+(isQuery(q)?!q.startsWith("Opened "):Number(q.match(/^Not listed: (\d+)/)?.[1]||0)),0);
+  const count=searches?`${searches} search${searches===1?"":"es"}`:"";
+  const rest=web.queries.filter(q=>!held(q)),d=el("details","items"),lines=el("div","web-queries");
+  for(const q of rest)lines.append(el("p",isQuery(q)?"web-query":"web-query web-task",q));
   if(web.sources.length){
-    box.append(el("div","source-label",web.cited===false?"PAGES FOUND (none cited in the reply)":"WEB SOURCES"));
-    box.append(sourceCards(web.sources.slice(0,SOURCES_SHOWN)));const rest=web.sources.slice(SOURCES_SHOWN);
-    if(rest.length){const more=el("details","items");more.append(el("summary","",`${rest.length} more source${s(rest.length)}`),sourceCards(rest,SOURCES_SHOWN+1));box.append(more)}
-  }
-  if(web.queries.length){
-    const held=q=>q.startsWith("Held back")&&!isQuery(q),any=web.queries.some(held),d=el("details","items"),list=el("div","web-queries");d.open=any;
-    d.append(el("summary","",web.queries.some(isQuery)?`Searched the web (${web.queries.filter(isQuery).length})`:"Research tasks"));
-    // A long list scrolls in its own box; what was held back stands above it, where it cannot be scrolled out of sight.
-    for(const q of web.queries)(held(q)?d:list).append(isQuery(q)?el("p","web-query",q):heldLine(q));
-    if(list.childElementCount)d.append(list);
-    box.append(d);
-  }
+    d.append(el("summary","",[n&&(web.cited===false?`${n} page${s(n)} found, none cited`:`${n} source${s(n)}`),live.length&&`${live.length} live fare link${s(live.length)}`,count].filter(Boolean).join(" \u00b7 ")));
+    const list=el("ol");for(const p of web.sources){const li=el("li");li.append(pageLink(p.url,p.title),el("small","",pageHost(p.url)));list.append(li)}
+    d.append(list);
+    if(rest.length){const more=el("details","items");more.append(el("summary","","What was searched"),lines);d.append(more)}
+  }else if(rest.length)d.append(el("summary","",count?`Searched the web \u00b7 ${count}`:"Research tasks"),lines);
+  if(d.childElementCount)box.append(d);
+  for(const q of web.queries.filter(held))box.append(heldLine(q));
   return box;
 }
 // Remove one exchange (your message and its reply) and keep the rest of the conversation. It leaves future context
@@ -1778,7 +1774,7 @@ async function init(){
  $("reval-cancel").addEventListener("click",()=>$("reval-dialog").close());
  $("reval-confirm").addEventListener("click",confirmRevalidation);
  $("reval-reconstruct").addEventListener("click",()=>{const c=state.reval;$("reval-dialog").close();claimAction(c,"correct")});
- $("export").addEventListener("click",()=>SovereignAccess.download("/api/export","sovereign-export.json").then(r=>{const n=Number(r.headers.get("X-Sovereign-Pictures-Left-Out"));if(n)setStatus(`Exported. The backup would have been too large with the pictures of ${n} file page${s(n)}, so those were left out. The text of every file is in it.`)}).catch(e=>setStatus(`Nothing was exported: ${e.message}`,true)));
+ $("export").addEventListener("click",()=>SovereignAccess.download("/api/export","sovereign-export.json").catch(e=>setStatus(`Nothing was exported: ${e.message}`,true)));
  const loadFile=async(trusted)=>{const file=$("import-file").files[0];if(!file){alert("Choose an export file first.");return}
   let payload,r;
   try{payload=JSON.parse(await file.text())}catch(e){setStatus(e.message,true);return}

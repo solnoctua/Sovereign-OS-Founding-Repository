@@ -45,7 +45,7 @@ the requirement, the check, the result and the remediation. Re-run the checks af
 
 ### What is backed up
 
-The canonical backup is the format 4 export (`sovereign.v0.records.4`, ADR-0020), from `GET /api/export` on the running instance. There is no separate command-line exporter. The export is one snapshot of records, tombstones, claims, claim tombstones and saved conversations. Sovereign refuses to produce an export that a restore would reject (ADR-0006).
+The canonical backup is the format 5 export (`sovereign.v0.records.5`, ADR-0020), from `GET /api/export` on the running instance. There is no separate command-line exporter. The export is one snapshot of records, tombstones, claims, claim tombstones and saved conversations. Sovereign refuses to produce an export that a restore would reject (ADR-0006).
 
 - **Saved conversations are in the backup**, and a trusted restore keeps those already in the target. This replaces the 2026-11-29 decision and needs the founder's approval (ADR-0020).
 - Once files, pictures or other new data are stored in the vault, the backup must include them. `test_every_vault_table_is_backed_up_or_named_as_derived` fails until it does.

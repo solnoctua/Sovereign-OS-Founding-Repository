@@ -56,7 +56,7 @@ known_gaps = []                            # only GAP_PROBES integrity checks; n
 "attachments.MAX_PAGES" = 40                  # pages of one PDF kept as pictures
 "context.POLICY.max_question_chars" = 16000    # ADR-0004 Amendment A1
 "context.POLICY.retrieval_question_chars" = 2000   # first and last 1,000 of a longer message (A1)
-"store.EXPORT_SCHEMA" = "sovereign.v0.records.4"   # backup format 4: format 3 plus saved conversations (ADR-0020, PROPOSED)
+"store.EXPORT_SCHEMA" = "sovereign.v0.records.5"   # backup format 5: format 3 plus saved conversations, their files as text and their web lines (ADR-0020, ADR-0025, PROPOSED)
 "store.MEMORY_EXPORT_SCHEMA" = "sovereign.v0.records.3"   # format 3, on request: no conversations; evidence-set commitments (ADR-0006, D-A)
 "provenance.MAX_HOPS" = 2                     # SB-2a (ADR-0005 §8.1; PR #21, the replacement for #11)
 "provenance.MAX_NODES" = 60
@@ -81,7 +81,7 @@ code = ["src/sovereign/store.py"]
 version_or_commit = "schema user_version: code_facts.schema_user_version (5 from PR #20, the replacement for #10)"
 license = "project"
 boundary = "Enforced against any SQLite connection using ordinary DML; not against a process with the vault file or schema. Canonical tables are WITHOUT ROWID; an embedded NUL is refused in the columns ADR-0006 decision 6 lists (not in legacy records, record tombstones or claim tombstones' deleted_at)."
-exit_test = "export -> restore into a fresh vault round-trips (format 4; tests/test_backup_conversations.py, tests/test_memory_claims.py, tests/adversarial). A vault the validity scan refuses stays unchanged at its version: a refused schema-4 vault does not open in schema-5 software and opens in v4 only with its defect; a refused schema-5 vault opens but cannot be exported; text that is not valid UTF-8 also blocks listing and forgetting the affected record (Issue #15). No recovery tool exists yet (ADR-0006 decision 7)"
+exit_test = "export -> restore into a fresh vault round-trips (format 5; tests/test_backup_conversations.py, tests/test_memory_claims.py, tests/adversarial). A vault the validity scan refuses stays unchanged at its version: a refused schema-4 vault does not open in schema-5 software and opens in v4 only with its defect; a refused schema-5 vault opens but cannot be exported; text that is not valid UTF-8 also blocks listing and forgetting the affected record (Issue #15). No recovery tool exists yet (ADR-0006 decision 7)"
 documentation = "docs/adr/0003-memory-claim-authority.md; ARCHITECTURE.md #14"
 
 [[system]]
@@ -129,7 +129,7 @@ canonical_write = false
 personal_data = "content (the person's messages and model replies; never memory or authority)"
 credentials = "none"
 egress = "none"
-persistent_state = "same vault file: tables conversations, conversation_turns, conversation_turn_refs (schema 6; in backup format 4; a trusted restore keeps those already here except what its tombstones reach, ADR-0020 PROPOSED), conversation_turn_files, conversation_turn_file_pages, conversation_turn_web (schema 7; in backup format 4)"
+persistent_state = "same vault file: tables conversations, conversation_turns, conversation_turn_refs (schema 6), conversation_turn_files, conversation_turn_file_pages, conversation_turn_web (schema 7); in backup format 5, except page pictures; a trusted restore keeps those already here except what its tombstones reach (ADR-0020, ADR-0025, PROPOSED)"
 upstream = "native: src/sovereign/store.py, src/sovereign/app.py"
 code = ["src/sovereign/store.py"]
 version_or_commit = "schema 6 (ADR-0014, PROPOSED; local branch, not merged)"

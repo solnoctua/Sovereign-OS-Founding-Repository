@@ -162,7 +162,7 @@ class AttachedFile(BaseModel):
     kind: Literal[attachments.KINDS]
     text: Text = Field(min_length=1, max_length=attachments.MAX_FILE_CHARS)
     note: Text = Field(default="", max_length=attachments.MAX_NOTE)
-    number: int | None = Field(default=None, ge=1, le=9999)      # its [F<number>] for the life of the conversation
+    number: int | None = Field(default=None, ge=1, le=store.MAX_POSITION)      # its [F<number>] for the life of the conversation
     pages: list[PagePicture] = Field(default=[], max_length=attachments.MAX_PAGES)
     earlier: bool = False           # attached to an earlier message of this conversation
 
@@ -608,12 +608,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         from fastapi.responses import Response
         try:
             # UTF-8, not \u escapes: those triple the size of non-Latin text against the shared limit.
-            def written(pictures: bool) -> bytes:
-                return json.dumps(vault.export(conversations, pictures), indent=2, ensure_ascii=False).encode("utf-8")
-            body, left_out = written(True), 0
-            if len(body) > store.MAX_BACKUP_BYTES and conversations and (left_out := vault.page_pictures()):
-                # Conversations and the text of every file matter more than pictures of pages: try once without those.
-                body = written(False)
+            body = json.dumps(vault.export(conversations), indent=2, ensure_ascii=False).encode("utf-8")
         except store.VaultStateInvalid as exc:
             # Never hand out a backup that a restore would reject or silently shorten (ADR-0006).
             raise HTTPException(status_code=409, detail=str(exc))
@@ -624,8 +619,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                                    "or encrypted_backup.sh backup --without-conversations."
                                    if conversations else ""))
         return Response(body, media_type="application/json",
-            headers={"Content-Disposition": "attachment; filename=sovereign-export.json", "Cache-Control": "no-store",
-                     **({"X-Sovereign-Pictures-Left-Out": str(left_out)} if left_out else {})})
+            headers={"Content-Disposition": "attachment; filename=sovereign-export.json", "Cache-Control": "no-store"})
 
     @app.post("/api/import")
     def import_data(payload: dict):

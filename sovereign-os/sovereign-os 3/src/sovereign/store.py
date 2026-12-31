@@ -29,6 +29,7 @@ from uuid import UUID, uuid4, uuid5
 from . import attachments
 from . import claims as rules
 from . import context
+from . import web as websearch
 
 # PRAGMA user_version. 0 = records-only vaults (ADR-0002). 1, 2, 3 = unreleased drafts (c847f9d, 708e9de, 36c9bbc).
 # 4 = ADR-0003 schema. 5 = the same tables, triggers and rules with the canonical tables below rebuilt
@@ -43,12 +44,14 @@ SCHEMA_VERSION = 8
 # rowid the only uniqueness constraint left is each table's primary key, which the BEFORE triggers guard.
 # claim_events keeps INTEGER PRIMARY KEY AUTOINCREMENT: its rowid *is* `seq`, guarded by claim_events_no_replace.
 ROWID_FREE_TABLES = ("records", "tombstones", "claims", "claim_sources", "claim_tombstones")
-EXPORT_SCHEMAS = ("sovereign.v0.records.1", "sovereign.v0.records.2", "sovereign.v0.records.3", "sovereign.v0.records.4")
+EXPORT_SCHEMAS = ("sovereign.v0.records.1", "sovereign.v0.records.2", "sovereign.v0.records.3", "sovereign.v0.records.4",
+                  "sovereign.v0.records.5")
 # Version 3 of the backup format adds each claim's evidence-set commitment (`evidence_set`, null when the claim has
 # none). Backups in versions 1 and 2 predate commitments, so every claim they carry restores as `unconfirmed`.
 # Version 4 = version 3 plus saved conversations (ADR-0020, PROPOSED). Version 3 is still written on request, for a
-# backup without conversations.
-MEMORY_EXPORT_SCHEMA, EXPORT_SCHEMA = EXPORT_SCHEMAS[2:]
+# backup without conversations. Version 5 = version 4 plus each exchange's attached files, as text, and its web searches
+# and pages (ADR-0025, PROPOSED). Pictures of file pages stay out: a few hundred would fill MAX_BACKUP_BYTES.
+MEMORY_EXPORT_SCHEMA, EXPORT_SCHEMA = EXPORT_SCHEMAS[2], EXPORT_SCHEMAS[4]
 # One explicit size policy shared by export, import and restore: anything export produces is restorable. 384 MiB is
 # about a year of heavy daily use, and a browser can still hold the file as one string (ADR-0020).
 MAX_BACKUP_BYTES = 384 * 1024 * 1024
@@ -719,10 +722,11 @@ CORRECTION_RESTRICTED = ("This record is restricted to this device, directly or 
 # --- Conversations in a backup (ADR-0020, PROPOSED) ------------------------------------------------------------
 
 CONVERSATION_COLUMNS = ("id", "custom_title", "cleared", "created_at", "updated_at", "archived_at")
-FILE_KEYS, WEB_COLUMNS = {"position", "name", "kind", "text", "note", "pages"}, ("position", "kind", "title", "url")
-PICTURES_LEFT_OUT = "The pictures of its pages were left out of a backup that would have been too large."
 TURN_COLUMNS = ("id", "seq", "kind", "message", "reply", "provider", "model", "reported_model", "usage", "items", "created_at")
 _CONVERSATION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")   # what the API accepts: any other id could not be opened or deleted
+FILE_COLUMNS, WEB_COLUMNS = ("position", "name", "kind", "text", "note"), ("position", "kind", "title", "url")
+MAX_POSITION = 9999                     # the largest [F<number>] a request may carry
+PICTURES_LEFT_OUT = "Page pictures are not in backups. "
 _ITEM_KEYS = {"id", "type", "role", "label", "pinned"}
 
 
@@ -748,50 +752,15 @@ def _stored_json(text: str):
         raise ValueError("Invalid conversation in backup.") from None
 
 
-def _valid_files(files) -> bool:
-    """A backed-up turn's attached files, by the rules of the tables they return to (ADR-0025)."""
-    count = lambda v, low: type(v) is int and low <= v < 2**53   # noqa: E731
-    if not isinstance(files, list) or not files:
-        return False
-    last = 0
-    for f in files:
-        if (not isinstance(f, dict) or set(f) != FILE_KEYS or not count(f["position"], last + 1)
-                or not _storable(f["name"], 1, attachments.MAX_NAME) or f["kind"] not in attachments.KINDS
-                or not _storable(f["text"], 1, attachments.MAX_FILE_CHARS) or not _storable(f["note"], 0, attachments.MAX_NOTE)
-                or not isinstance(f["pages"], list)):
-            return False
-        last, page = f["position"], 0
-        for p in f["pages"]:
-            if (not isinstance(p, dict) or set(p) != {"page", "data"} or not count(p["page"], page + 1)
-                    or not isinstance(p["data"], str) or attachments.picture(p["data"]) is None):
-                return False
-            page = p["page"]
-    return True
-
-
-def _valid_web(entries) -> bool:
-    count = lambda v, low: type(v) is int and low <= v < 2**53   # noqa: E731
-    if not isinstance(entries, list) or not entries:
-        return False
-    last = 0
-    for w in entries:
-        if (not isinstance(w, dict) or set(w) != set(WEB_COLUMNS) or not count(w["position"], last + 1)
-                or w["kind"] not in ("query", "source") or not _storable(w["title"], 0, 500)
-                or not (w["url"] is None if w["kind"] == "query" else _storable(w["url"], 8, 2000)
-                        and w["url"].lower().startswith(("https://", "http://")))):
-            return False
-        last = w["position"]
-    return True
-
-
 def _parse_conversations(payload: dict) -> list[dict]:
-    """Validate a format 4 backup's conversations as strictly as storage and the interface need; `[]` for formats 1-3.
+    """Validate a format 4 or 5 backup's conversations as strictly as storage and the interface need; `[]` for formats 1-3.
 
     Call after `Vault._parse` accepted the payload. Unlike an unknown key in a record, one here is refused: only
     Sovereign writes this section. A reference must name an item the backup holds, or one it says was forgotten.
     """
-    if payload["schema"] != EXPORT_SCHEMA:
+    if payload["schema"] not in EXPORT_SCHEMAS[3:]:
         return []
+    extra = {"files", "web"} if payload["schema"] == EXPORT_SCHEMA else set()
     refused = ValueError("Invalid conversation in backup.")   # never quotes the text
     conversations = payload.get("conversations")
     if not isinstance(conversations, list):
@@ -813,8 +782,7 @@ def _parse_conversations(payload: dict) -> list[dict]:
         seen_conversations.add(conv["id"])
         turns, last = [], 0
         for turn in conv["turns"]:
-            if (not isinstance(turn, dict) or set(turn) - {"files", "web"} != {*TURN_COLUMNS, "refs"}
-                    or "files" in turn and not _valid_files(turn["files"]) or "web" in turn and not _valid_web(turn["web"])
+            if (not isinstance(turn, dict) or set(turn) != {*TURN_COLUMNS, "refs", *extra}
                     or not isinstance(turn["id"], str) or not _CONVERSATION_ID.fullmatch(turn["id"])
                     or turn["id"] in seen_turns or not counter(turn["seq"], last + 1)
                     or turn["kind"] not in ("cloud", "local")
@@ -844,7 +812,19 @@ def _parse_conversations(payload: dict) -> list[dict]:
                 # A `recall` entry may name an exchange its owner deleted since (ADR-0015, decision 7).
                 if item["type"] != "recall" and ("claim" if item["type"] == "claim" else "record", item["id"]) not in refs:
                     raise refused   # Forget could not reach this turn through an item it says it used
-            turns.append({**turn, "refs": set(refs)})
+            files, web = turn.get("files", []), turn.get("web", [])
+            if not isinstance(files, list) or not isinstance(web, list):
+                raise refused
+            for rows, columns in ((files, FILE_COLUMNS), (web, WEB_COLUMNS)):
+                if (any(not isinstance(r, dict) or set(r) != set(columns) or not counter(r["position"], 1) or r["position"] > MAX_POSITION for r in rows)
+                        or len({r["position"] for r in rows}) != len(rows)):
+                    raise refused
+            if (any(not _storable(f["name"], 1, attachments.MAX_NAME) or f["kind"] not in attachments.KINDS or not _storable(f["note"], 0, attachments.MAX_NOTE)
+                    or not _storable(f["text"], 1, attachments.MAX_FILE_CHARS) for f in files)
+                    or any(not _storable(w["title"], 0, 500) or w["kind"] not in ("query", "source")
+                           or (w["url"] is not None if w["kind"] == "query" else websearch.address(w["url"]) is None) for w in web)):
+                raise refused          # an address becomes a link in the interface, so it is checked as when it was found
+            turns.append({**turn, "refs": set(refs), "files": files, "web": web})
         parsed.append({**conv, "turns": turns})
     return parsed
 
@@ -1077,13 +1057,9 @@ def _merge_conversations(db: sqlite3.Connection, conversations: list[dict], else
             db.execute(insert_turn, (conv["id"], *(turn[k] for k in TURN_COLUMNS)))
             db.executemany("INSERT INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
                            [(turn["id"], *ref) for ref in sorted(turn["refs"])])
-            for f in turn.get("files", ()):
-                db.execute("INSERT INTO conversation_turn_files(turn_id, position, name, kind, text, note) VALUES (?,?,?,?,?,?)",
-                           (turn["id"], *(f[k] for k in ("position", "name", "kind", "text", "note"))))
-                db.executemany("INSERT INTO conversation_turn_file_pages(turn_id, position, page, image) VALUES (?,?,?,?)",
-                               [(turn["id"], f["position"], p["page"], attachments.picture(p["data"])) for p in f["pages"]])
-            db.executemany(f"INSERT INTO conversation_turn_web(turn_id, {', '.join(WEB_COLUMNS)}) VALUES (?,?,?,?,?)",
-                           [(turn["id"], *(w[k] for k in WEB_COLUMNS)) for w in turn.get("web", ())])
+            for table, columns, rows in (("files", FILE_COLUMNS, turn["files"]), ("web", WEB_COLUMNS, turn["web"])):
+                db.executemany(f"INSERT INTO conversation_turn_{table}(turn_id, {', '.join(columns)}) VALUES (?{',?' * len(columns)})",
+                               [(turn["id"], *(row[k] for k in columns)) for row in rows])
         restored += turns[:kept]
         counts["conversations_restored"] += 1
         counts["conversation_turns_restored"] += kept
@@ -1848,6 +1824,9 @@ class Vault:
         - every exchange of it that did travel as history (`rests_on`, from `history_state`), which also covers one
           removed alone. A saved exchange's text never changes.
 
+        `files` are the files attached with this message (never those of earlier turns, which keep their own) and `web`
+        the searches and pages the reply used (ADR-0025). Both are deleted with the exchange.
+
         It keeps references to its own items only. What it rests on otherwise (the exchanges before it and those it quotes)
         is followed through `_Lineage`, for disclosure and for Forget alike.
 
@@ -2134,7 +2113,7 @@ class Vault:
                              | {"usage": json.loads(t["usage"]) if t["usage"] else None, "included": items,
                                 "recalled": recalled, "refs": self._turn_refs(db, t["id"]), "files": [{**dict(f), "pages": self._pages(db, t["id"], f["number"])} for f in db.execute(
                                     "SELECT name, kind, text, note, position AS number FROM conversation_turn_files WHERE turn_id=? ORDER BY position",
-                                    (t["id"],))], "web": self._turn_web(db, t["id"])})
+                                    (t["id"],))], "web": self._turn_web(db, t["id"], t["reply"])})
         return {**dict(conv), "turns": turns}
 
     @staticmethod
@@ -2143,10 +2122,11 @@ class Vault:
             "SELECT page, image FROM conversation_turn_file_pages WHERE turn_id=? AND position=? ORDER BY page", (turn_id, position))]
 
     @staticmethod
-    def _turn_web(db, turn_id: str) -> dict | None:
+    def _turn_web(db, turn_id: str, reply: str) -> dict | None:
         rows = db.execute("SELECT kind, title, url FROM conversation_turn_web WHERE turn_id=? ORDER BY position", (turn_id,)).fetchall()
-        return {"queries": [r["title"] for r in rows if r["kind"] == "query"],
-                "sources": [{"title": r["title"], "url": r["url"]} for r in rows if r["kind"] == "source"]} if rows else None
+        sources = [{"title": r["title"], "url": r["url"]} for r in rows if r["kind"] == "source"]
+        return {"queries": [r["title"] for r in rows if r["kind"] == "query"], "sources": sources,
+                "cited": websearch.cited(reply, sources)} if rows else None
 
     def set_conversation(self, conversation_id: str, *, title: str | None = ..., archived: bool | None = None) -> bool:
         with self.connection(write=True) as db:
@@ -2262,24 +2242,18 @@ class Vault:
 
     # --- Portability ----------------------------------------------------------
 
-    def page_pictures(self) -> int:
-        with self.connection() as db:
-            return db.execute("SELECT count(*) FROM conversation_turn_file_pages").fetchone()[0]
-
-    def export(self, conversations: bool = True, pictures: bool = True) -> dict:
+    def export(self, conversations: bool = True) -> dict:
         """A single-snapshot export (one read transaction), restorable by this software version.
 
-        With `conversations=False`, a format 3 backup: everything except saved conversations (ADR-0020). With
-        `pictures=False`, attached files keep their text but not the pictures of their pages.
+        With `conversations=False`, a format 3 backup: everything except saved conversations (ADR-0020).
 
         Refused with VaultStateInvalid when the snapshot holds a state that a trusted restore would reject
         or silently drop, so an export that succeeds is always a complete, restorable backup (ADR-0003, ADR-0006).
         """
         with self.connection() as db:
-            return self._checked_payload(db, "Export", conversations, pictures)
+            return self._checked_payload(db, "Export", conversations)
 
-    def _checked_payload(self, db: sqlite3.Connection, action: str, conversations: bool = False,
-                         pictures: bool = True) -> dict:
+    def _checked_payload(self, db: sqlite3.Connection, action: str, conversations: bool = False) -> dict:
         """This snapshot's export payload, or VaultStateInvalid if no backup could restore it exactly (ADR-0006).
 
         SQLite's own checks run first, so a CHECK violation or a mistyped value is found before any row is
@@ -2292,7 +2266,7 @@ class Vault:
             try:
                 payload = self._export_payload(db)
                 if conversations:
-                    payload |= {"schema": EXPORT_SCHEMA, "conversations": self._export_conversations(db, pictures)}
+                    payload |= {"schema": EXPORT_SCHEMA, "conversations": self._export_conversations(db)}
             except (sqlite3.Error, TypeError, ValueError, KeyError):
                 findings = {"unreadable_rows": self._undecodable_text(db) or 1}
             else:
@@ -2340,25 +2314,19 @@ class Vault:
                 "claims": claims, "claim_tombstones": [dict(t) for t in claim_tombs]}
 
     @staticmethod
-    def _export_conversations(db: sqlite3.Connection, pictures: bool = True) -> list[dict]:
+    def _export_conversations(db: sqlite3.Connection) -> list[dict]:
         """Every saved conversation with its turns in order, every column as stored (`items` and `usage` stay the JSON
-        text the server wrote), and each turn's vault references as [kind, id] pairs. A turn that attached files or used
-        web pages carries them too (ADR-0025). Without `pictures`, the files' text stays and their page pictures do not,
-        and each such file's note says so."""
-        extras: dict[str, dict] = {}
-        pages: dict[tuple, list] = {}
-        if pictures:
-            for turn_id, position, page, image in db.execute("SELECT * FROM conversation_turn_file_pages ORDER BY turn_id, position, page"):
-                pages.setdefault((turn_id, position), []).append({"page": page, "data": base64.b64encode(image).decode("ascii")})
-        else:
-            pages = {tuple(r): None for r in db.execute("SELECT DISTINCT turn_id, position FROM conversation_turn_file_pages")}
-        for f in db.execute("SELECT turn_id, position, name, kind, text, note FROM conversation_turn_files ORDER BY turn_id, position"):
-            held = pages.get((f["turn_id"], f["position"]), [])
-            note = f["note"] if held is not None else f"{f['note'][:attachments.MAX_NOTE - len(PICTURES_LEFT_OUT) - 1]} {PICTURES_LEFT_OUT}".strip()
-            extras.setdefault(f["turn_id"], {}).setdefault("files", []).append(
-                {**{k: f[k] for k in ("position", "name", "kind", "text")}, "note": note, "pages": held or []})
-        for w in db.execute("SELECT turn_id, position, kind, title, url FROM conversation_turn_web ORDER BY turn_id, position"):
-            extras.setdefault(w["turn_id"], {}).setdefault("web", []).append({k: w[k] for k in WEB_COLUMNS})
+        text the server wrote), each turn's vault references as [kind, id] pairs, its files as text and its web lines."""
+        pictured = {tuple(r) for r in db.execute("SELECT DISTINCT turn_id, position FROM conversation_turn_file_pages")}
+        files: dict[str, list] = {}
+        web: dict[str, list] = {}
+        for table, columns, found in (("files", FILE_COLUMNS, files), ("web", WEB_COLUMNS, web)):
+            for row in db.execute(f"SELECT turn_id, {', '.join(columns)} FROM conversation_turn_{table} ORDER BY turn_id, position"):
+                item = {k: row[k] for k in columns}
+                if table == "files" and (row["turn_id"], row["position"]) in pictured:
+                    note = PICTURES_LEFT_OUT + item["note"]
+                    item["note"] = note if len(note) <= attachments.MAX_NOTE else note[:attachments.MAX_NOTE - 1] + "\u2026"
+                found.setdefault(row["turn_id"], []).append(item)
         refs: dict[str, list] = {}
         for turn_id, kind, item in db.execute("SELECT turn_id, item_kind, item_id FROM conversation_turn_refs "
                                               "ORDER BY turn_id, item_kind, item_id"):
@@ -2367,7 +2335,8 @@ class Vault:
         for row in db.execute(f"SELECT conversation_id, {', '.join(TURN_COLUMNS)} FROM conversation_turns "
                               "ORDER BY conversation_id, seq"):
             turns.setdefault(row["conversation_id"], []).append(
-                {**{k: row[k] for k in TURN_COLUMNS}, "refs": refs.get(row["id"], []), **extras.get(row["id"], {})})
+                {**{k: row[k] for k in TURN_COLUMNS}, "refs": refs.get(row["id"], []),
+                 "files": files.get(row["id"], []), "web": web.get(row["id"], [])})
         return [{**{k: row[k] for k in CONVERSATION_COLUMNS}, "turns": turns.get(row["id"], [])}
                 for row in db.execute("SELECT * FROM conversations ORDER BY created_at, id")]
 
@@ -2651,7 +2620,7 @@ class Vault:
         restored, nor is what follows it (`_bound_elsewhere`, `_contradicted`); it is counted as skipped. Integrity of the backup file itself (signing) is not verified in V0.
 
         Saved conversations already here are kept, except the turns the backup's deletions reach (the Forget
-        triggers); a format 4 backup then adds its own (`_merge_conversations`, ADR-0020, PROPOSED).
+        triggers); a format 4 or 5 backup then adds its own (`_merge_conversations`, ADR-0020, PROPOSED).
         """
         records, tombs, claims, claim_tombs = self._parse(payload, trusted=True)
         conversations = _parse_conversations(payload)

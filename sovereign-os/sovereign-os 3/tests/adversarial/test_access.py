@@ -267,8 +267,8 @@ def test_every_write_is_bounded_over_a_real_connection(live):
     auth = {**bearer(SECRET), "Content-Type": "application/json"}
     too_large = str(access.MAX_WRITE_BYTES + 1)
     for method, path in (("POST", "/api/memories"), ("PUT", "/api/preferences"), ("PATCH", "/api/conversations/x"),
-                         ("POST", "/api/ask"), ("DELETE", "/api/claims/x")):
-        assert raw(live, method, path, {**auth, "Content-Length": too_large})[0] == 413, (method, path)
+                         ("POST", "/api/ask"), ("POST", "/api/context/compile"), ("POST", "/api/files/read"), ("DELETE", "/api/claims/x")):
+        assert raw(live, method, path, {**auth, "Content-Length": str(access.FILE_PATHS.get(path, access.MAX_WRITE_BYTES) + 1)})[0] == 413, (method, path)
         chunked = raw(live, method, path, {**auth, "Transfer-Encoding": "chunked"}, b"2\r\n{}\r\n0\r\n\r\n")
         assert chunked[0] == 411, (method, path)
         if method != "DELETE":                          # a DELETE without a body has no length to state

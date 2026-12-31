@@ -28,6 +28,9 @@ SESSION_PATH = "/api/session"           # the only exempt route, and only for PO
 PROOF_PATH = "/api/session/proof"
 NONCE_HEADER, PROOF_HEADER = "x-sovereign-nonce", "x-sovereign-proof"
 
+# A picked file (ADR-0025) arrives as base64, and a message can carry the pictures of up to 200 file pages of 1.5 MB.
+MAX_FILE_BYTES, MAX_MESSAGE_BYTES = 36 * 1024 * 1024, 448 * 1024 * 1024
+FILE_PATHS = {"/api/files/read": MAX_FILE_BYTES, **dict.fromkeys(("/api/context/compile", "/api/ask"), MAX_MESSAGE_BYTES)}
 MAX_WRITE_BYTES = 8 * 1024 * 1024       # room for the largest conversation the compiler accepts (64 x 16,000 characters)
 MAX_SESSION_BYTES = 4096
 LOCKED = "Locked. Open Sovereign again from the terminal: python -m sovereign open"
@@ -218,7 +221,7 @@ def refusal(access: Access, scope, path: str, headers, backup_bytes: int) -> tup
     if length and not re.fullmatch(r"[0-9]{1,15}", length):
         return 400, "Invalid Content-Length"
     backup = path in ("/api/import", "/api/restore")
-    limit = MAX_SESSION_BYTES if opening else backup_bytes if backup else MAX_WRITE_BYTES
+    limit = MAX_SESSION_BYTES if opening else backup_bytes if backup else FILE_PATHS.get(path, MAX_WRITE_BYTES)
     if int(length or 0) > limit:
         return 413, "Backup exceeds the V0 single-file size limit" if backup else "Request is too large"
     return None

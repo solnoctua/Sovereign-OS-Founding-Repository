@@ -216,7 +216,7 @@ def test_files_and_sources_are_saved_with_their_turn_only_and_go_with_it(client,
     assert second["saved"]["stored"], second
     turns = client.get("/api/conversations/c1").json()["turns"]
     assert [[f["name"] for f in t["files"]] for t in turns] == [["plan.txt"], ["b.txt"]]       # an earlier file is not copied
-    assert turns[0]["web"] == {k: WEB[k] for k in ("queries", "sources")} and turns[1]["web"] is None
+    assert turns[0]["web"] == {**WEB, "cited": False} and turns[1]["web"] is None
     assert counts(client) == (2, 2)
     client.delete("/api/conversations/c1/turns/t1")
     assert counts(client) == (1, 0)
@@ -230,62 +230,6 @@ def test_forget_removes_the_files_and_sources_of_every_turn_it_clears(client, mo
     assert out["disclosed"]["items"] and counts(client) == (1, 2)
     client.delete(f"/api/memories/{record['id']}")
     assert counts(client) == (0, 0)
-
-
-PAGE = {"page": 2, "data": base64.b64encode(b"\xff\xd8\xff" + b"PICTURE").decode()}
-
-
-def test_a_backup_carries_files_their_pages_and_web_pages_and_restores_them(client, monkeypatch, tmp_path):
-    vault = client.app.state.vault
-    ask(client, monkeypatch, files=[attached("plan.txt", "FILE-TEXT", note="n", number=3)])
-    vault.record_turn("c2", "t2", kind="cloud", message="m", reply="r", provider="openai", model=None, reported_model=None, usage=None,
-                      items=[], files=[{**attached("scan.pdf", "Page", number=2), "note": "", "pages": [PAGE]}],
-                      web={"queries": ["what is it"], "sources": [{"title": "T", "url": "https://example.org/a"}]})
-    backup = client.get("/api/export").json()
-    other = TestClient(create_app(str(tmp_path / "other.db")), base_url="http://127.0.0.1")
-    body = {"confirm_trusted_restore": True, "backup": backup}
-    assert other.post("/api/restore", json=body).json()["conversations_restored"] == 2
-    again = other.get("/api/export").json()
-    assert again["conversations"] == backup["conversations"]
-    for conversation in ("c1", "c2"):
-        assert other.get(f"/api/conversations/{conversation}").json() == client.get(f"/api/conversations/{conversation}").json()
-    # Without the pictures the text stays, and the file says what is missing.
-    plain = vault.export(pictures=False)
-    held = [t["files"][0] for c in plain["conversations"] for t in c["turns"]]
-    assert [f["pages"] for f in held] == [[], []] and {f["note"] for f in held} == {"n", store.PICTURES_LEFT_OUT}
-
-
-@pytest.mark.parametrize("change", [
-    lambda f, w: f.update(name=""), lambda f, w: f.update(kind="exe"), lambda f, w: f.update(text=""), lambda f, w: f.update(position=0),
-    lambda f, w: f.update(position=True), lambda f, w: f.update(extra=1), lambda f, w: f.pop("note"), lambda f, w: f.update(note="x" * 501),
-    lambda f, w: f["pages"][0].update(data="aGk="), lambda f, w: f["pages"].append(dict(f["pages"][0])), lambda f, w: f.update(pages=None),
-    lambda f, w: w.update(url="javascript:alert(1)"), lambda f, w: w.update(kind="query"), lambda f, w: w.update(title=None),
-    lambda f, w: w.update(position=0), lambda f, w: w.update(extra=1)])
-def test_a_backup_with_a_malformed_file_or_page_restores_nothing(client, change, tmp_path):
-    vault = client.app.state.vault
-    vault.record_turn("c", "t", kind="cloud", message="m", reply="r", provider="openai", model=None, reported_model=None, usage=None,
-                      items=[], files=[{**attached("scan.pdf", "Page"), "note": "", "pages": [PAGE]}],
-                      web={"queries": [], "sources": [{"title": "T", "url": "https://example.org/a"}]})
-    backup = vault.export()
-    turn = backup["conversations"][0]["turns"][0]
-    change(turn["files"][0], turn["web"][0])
-    other = store.Vault(str(tmp_path / "other.db"))
-    with pytest.raises(ValueError):
-        other.restore_trusted(backup)
-    assert other.list_conversations() == []
-
-
-def test_a_backup_too_large_with_page_pictures_is_made_without_them_and_says_so(client, monkeypatch):
-    vault = client.app.state.vault
-    big = {"page": 1, "data": base64.b64encode(b"\xff\xd8\xff" + b"x" * 60_000).decode()}
-    vault.record_turn("c", "t", kind="cloud", message="m", reply="r", provider="openai", model=None, reported_model=None, usage=None,
-                      items=[], files=[{**attached("scan.pdf", "Page"), "note": "", "pages": [big]}])
-    assert "X-Sovereign-Pictures-Left-Out" not in client.get("/api/export").headers
-    monkeypatch.setattr(store, "MAX_BACKUP_BYTES", 20_000)
-    out = client.get("/api/export")
-    assert out.status_code == 200 and out.headers["X-Sovereign-Pictures-Left-Out"] == "1" and "Page" in out.text
-    monkeypatch.setattr(store, "MAX_BACKUP_BYTES", 100)
-    assert client.get("/api/export").status_code == 413
 
 
 def test_forget_reaches_a_later_exchange_whose_file_or_search_repeats_what_is_forgotten(client):
