@@ -26,11 +26,24 @@
    }
   }const setup=element('details');setup.append(element('summary','','Connection setup'),element('p','model-note','Backend environment: OPENAI_API_KEY, ANTHROPIC_API_KEY, KIMI_API_KEY (Moonshot), OPENROUTER_API_KEY. Optional *_MODEL and *_MODELS for explicit IDs. Enable local Ollama with SOVEREIGN_OLLAMA_ENABLED=1 at 127.0.0.1:11434. Credentials are never entered or stored in this browser. Catalog refresh is explicit. Unknown models can be selected but text generation compatibility is unverified.'));list.append(setup);}
   async function open(){dialog.showModal();try{await refreshStatus();}catch(e){status.textContent=e.message;}}
+  // What leaves, in view: the exact request below is closed until it is opened.
+  function sends(plan){
+   const n=(count,one,many=one+'s')=>`${count} ${count===1?one:many}`,recalled=plan.recall?.included||[],parts=['your question'];
+   if(plan.conversation?.sent_messages)parts.push(n(plan.conversation.sent_messages,'earlier message')+' of this conversation');
+   parts.push(plan.included?.length?n(plan.included.length,'item')+' from your memory':'no item from your memory');
+   if(recalled.length)parts.push(`passages from ${n(recalled.length,'earlier exchange')} in your other conversations`);
+   if(plan.files?.files?.length)parts.push(n(plan.files.files.length,'attached file'));
+   const box=element('div');box.append(element('p','review-summary',`Sends ${parts.join(', ')}.`));
+   for(const i of plan.included||[])box.append(element('p','model-note',`Memory: ${i.content}`));
+   for(const r of recalled)box.append(element('p','model-note',`Earlier conversation: ${r.message}`));
+   for(const c of plan.conversation?.carryover||[])box.append(element('p','warn',`Includes ${n(c.replies,'earlier reply','earlier replies')} written by ${c.from}.`));
+   return box;
+  }
   async function preview(request,container){
    if(suspended){container.textContent="A vault change is in progress. Wait before previewing.";return;}
    const token={};container._generation=token;transients.add(container);container.replaceChildren(element('p','','Preparing exact disclosure preview…'));
    try{if(!request.question?.trim())throw Error('Enter a question first.');const plan=await api('/api/context/compile',request);if(container._generation!==token)return;
-    const review=element('section','live-review'),details=element('details');details.append(element('summary','','Exact outbound request'),element('pre','',JSON.stringify(plan.outbound,null,2)));review.append(element('h3','',`${request.provider} / ${request.model}`),element('p','model-note','Review this exact request, including context, history, configuration and visualization instructions. Approval applies only to this target and request.'),details);
+    const review=element('section','live-review'),details=element('details');details.append(element('summary','','Exact outbound request'),element('pre','',JSON.stringify(plan.outbound,null,2)));review.append(element('h3','',`${request.provider} / ${request.model}`),element('p','model-note','Review this exact request, including context, history, configuration and visualization instructions. Approval applies only to this target and request.'),sends(plan),details);
     if(plan.disclosure?.blocked){review.append(element('p','error',plan.disclosure.blocked.detail));container.replaceChildren(review);return;}
     const out=element('div'),go=button('Approve & send to '+request.provider,async()=>{go.disabled=true;const controller=new AbortController();controllers.add(controller);const stop=button('Stop',()=>controller.abort());review.append(stop);let text='',start=false,done=null,buffer='',bytes=0;out.replaceChildren(element('p','','Generating…'));
      try{const response=await SovereignAccess.fetch('/api/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...request,stream:true,context_token:plan.context_token,approve_cloud_disclosure:true}),signal:controller.signal});if(!response.ok){const data=await response.json();throw Error(typeof data.detail==='string'?data.detail:`Request failed (${response.status})`);}if(!response.headers.get('content-type')?.includes('application/x-ndjson'))throw Error('Unexpected stream type');const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});

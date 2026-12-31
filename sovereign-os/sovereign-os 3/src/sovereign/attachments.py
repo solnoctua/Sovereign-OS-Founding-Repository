@@ -68,6 +68,8 @@ def clean(text: str) -> str:
 
 
 def clean_name(name: str) -> str:
+    # Direction marks go too: one can make "invgnp.txt" read as another kind of file.
+    name = re.sub("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", name)
     name = _CONTROL.sub("", name.replace("\\", "/").rsplit("/", 1)[-1].replace("\n", " ").replace("\t", " "))
     return name.encode("utf-8", "replace").decode("utf-8").strip()[:MAX_NAME] or "file"
 

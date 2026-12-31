@@ -83,25 +83,27 @@ _WORD = re.compile(r"[^\W_]+")
 _UNSPACED = r"\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff"     # Thai, Lao, Burmese, Khmer, Japanese, Chinese
 _GROUPED = re.compile(r"(?<![\d.,])\d{1,3}(?P<s>[.,'\u2019 ])(?:\d{2,3}(?P=s)){0,6}\d{3}(?!\d)")     # 1,200 or 1.200 or 1,25,000
 _GROUPED_TIGHT = re.compile(_GROUPED.pattern.replace("\\u2019 ]", "\\u2019]"))                       # the same, but "3 950" is two numbers
-_MONEY = (r"(?:[$\u5143\u5186]|(?:(?:us|canadian|australian|swiss|british)\s)?(?:eur|usd|gbp|chf|inr|jpy|cny|cad|aud|nzd|sek|nok|dkk|pln|czk|huf|ron|mxn|brl|"
+_MONEY = (r"(?:[$\u5143\u5186]|(?:(?:us|canadian|australian|swiss|british)\s)?(?:us\$|eur|usd|gbp|chf|inr|jpy|cny|cad|aud|nzd|sek|nok|dkk|pln|czk|huf|ron|mxn|brl|"
           r"ars|clp|cop|pen|aed|sar|ils|sgd|hkd|krw|thb|zar|rub|uah|euros?|dollars?|pounds?|francs?|rupees?|yen|yuan|kron[aeo]r?|kr|zlotych|zloty|z[l\u0142]|liras?|"
           r"pesos?|reais|real|rubles?|won|dirhams?|riyals?|shekels?|baht|rand)(?![^\W\d_]))")       # _plain writes every currency sign as $
-_NUMBER = re.compile(rf"(?P<before>{_MONEY}[:\s]{{0,2}})?(?P<number>\d+)(?:[.,]\d{{1,2}}(?!\d))?(?P<after>(?=(?:\s?(?:-|\u2013|to|a|y|and)\s?\d+(?:[.,]\d{{1,2}})?)?\s?{_MONEY}))?")
+_NUMBER = re.compile(rf"(?P<before>{_MONEY}[:\s]{{0,2}})?(?P<number>\d+)(?:[.,]\d{{1,2}}(?!\d))?(?P<after>(?=(?:,-)?(?:\s?(?:-|\u2013|to|a|y|and)\s?\d+(?:[.,]\d{{1,2}})?)?(?:/[^\W\d_]+)?\s?\(?{_MONEY}))?")
 _CHAIN = re.compile(r"\d+(?:[^\w,:;]{1,3}\d+)*")
+_LOOSE_CHAIN = re.compile(r"\d+(?:[\W_]{1,3}\d+)*")     # in a task: a private number stays one when it is regrouped with these too
 _DATE = re.compile(r"(?:(?:19|20)\d\d \d\d? \d\d?|\d\d? \d\d? (?:19|20)\d\d|\d\d? \d\d? \d\d)")
 _YEAR = re.compile(r"(?:19|20)\d\d")
 _ADDRESS = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _WEB_LINE = re.compile(r"\]\(https?://[^)\s]*\)?")
 _LABEL = re.compile(r"\b[MECF]\d{1,3}\b")
-_STREET_LAST = re.compile(r"street|st|road|rd|avenue|ave|lane|drive|square|court|terrace|way|close|crescent|gardens|\w{3,}(?:strasse|str|gasse|weg|platz|straat|laan)")
+_STREET_LAST = re.compile(r"street|st|road|rd|avenue|ave|lane|drive|square|court|terrace|way|close|crescent|gardens|strasse|str|gasse|weg|platz|straat|laan|\w{3,}(?:strasse|str|gasse|weg|platz|straat|laan)")
 _COMPOUND = re.compile(r"\w{3,}(?:strasse|str|gasse|weg|platz|straat|laan)")
-_STREET_FIRST = re.compile(r"calle|avenida|avda|plaza|paseo|carrer|ronda|camino|rue|boulevard|via|viale|piazza|rua")
+_STREET_FIRST = re.compile(r"calle|avenue|allee|avenida|avda|plaza|paseo|carrer|ronda|camino|rue|boulevard|via|viale|piazza|rua")
 _UNITS = frozenset("wheel tb gb hour hours minute minutes min km mile miles metre metres meter meters day days week weeks by".split())
 _COMMON = frozenset(
     "a an and are as at be been best but by can could do does for from get good had has have he her his how i if in is it its many me more most much my "
     "no not of on one or our she should so some than that the their them then there these they this to up us was way we were what when where which "
     "who why will with would you your all any about into also "
     "de la el los las un una unos unas y o que en es son por para con del al se su sus lo le les mi tu como cual donde cuando mejor mas muy no si".split())
+QUERIES_SHOWN = 60      # per task: every change sends the whole list to the page again
 RUN, REPLY_RUN, LONG = 5, 8, 7      # words; words or characters of a script without spaces; digits
 
 
@@ -116,6 +118,10 @@ def _plain(text: str, grouped=_GROUPED) -> str:
                    if unicodedata.category(c)[0] != "M").casefold()
     text = re.sub(r"\bc/\s?", "calle ", text)
     text = re.sub(r"(?<![\d.,])(\d{1,6})(?:[.,](\d{1,6}))?\s?(?:million|millones|millon|mio)\b", lambda m: m[1] + (m[2] or "").ljust(6, "0"), text)
+    def expanded(zeros):
+        return lambda m: m[1] + (m[2] or "").ljust(zeros, "0")
+    text = re.sub(r"(?<![\d.,])(\d{1,6})[.,](\d{1,3})\s?k(?![^\W_])", expanded(3), text)          # 48.2k
+    text = re.sub(r"(?<=\$)\s?(\d{1,6})(?:[.,](\d{1,6}))?\s?mn?(?![^\W_])", expanded(6), text)     # $1.2m
     text = re.sub(r"(?<=\d)(?<!\b401)\s?k(?![^\W_])", "000", text)        # not the pension plan
     return grouped.sub(lambda m: re.sub(r"\D", "", m[0]), text)
 
@@ -136,12 +142,13 @@ def _runs(words: list[str]) -> dict[int, set[tuple[str, ...]]]:
 def _streets(words: list[str]) -> set[tuple[str, ...]]:
     """A house number with its street, the number written last: 14 Elm Road and Elm Road 14, Calle Mayor 14, Hauptstrasse 5."""
     out = set()
+    words = [w for w, after in zip(words, [*words[1:], ""]) if not (w in ("no", "nr", "num", "numero", "number") and after[:1].isdigit())]
     for i, number in enumerate(words):
         if re.fullmatch(r"\d{1,4}[a-z]?", number):
             for size in (1, 2, 3):
                 for name in (words[i + 1:i + 1 + size], words[max(i - size, 0):i]):
                     if len(name) == size and (
-                            _STREET_LAST.fullmatch(name[-1]) and (size > 1 or _COMPOUND.fullmatch(name[0])) and not any(w in _COMMON or w in _UNITS or w.isdigit() for w in name[:-1])
+                            _STREET_LAST.fullmatch(name[-1]) and (size > 1 or _COMPOUND.fullmatch(name[0])) and not any(w in _COMMON - {"the"} or w in _UNITS or w.isdigit() for w in name[:-1])
                             or size > 1 and _STREET_FIRST.fullmatch(name[0]) and name[-1] not in _COMMON and not name[-1].isdigit()):
                         out.add((*name, number))
     return out
@@ -170,6 +177,11 @@ class _Figures:
                 self.long[digits[i:i + LONG]] = shown
             if len(digits) == LONG - 1 and (date_like or len(groups) == 1):
                 self.long[digits] = shown
+        self.loose = {}
+        for m in _LOOSE_CHAIN.finditer(plain):
+            digits = re.sub(r"\D", "", m[0])
+            for i in range(len(digits) - LONG + 1):
+                self.loose[digits[i:i + LONG]] = m[0]
 
     def telling(self) -> dict[str, bool]:
         """Those that say something about a person: any amount of money from three digits, else four digits that are not round."""
@@ -249,7 +261,7 @@ class Guard:
         for number, money in figures.exact.items():
             if number in self.figures and (len(number) > 3 or money):
                 return f"it repeats the figure {number} from your private material"
-        for piece, written in figures.long.items():
+        for piece, written in {**figures.loose, **figures.long}.items():
             if piece in self.long:
                 return f"it repeats the number {written} from your private material"
         if self.pictures:
@@ -413,7 +425,7 @@ async def _search(call, tasks: list[dict], profile: dict, spend, trail, error, f
                             text.append(event["text"])
                         elif event["type"] == "tool":
                             query = event.get("query")
-                            if query and query not in task["queries"]:
+                            if query and query not in task["queries"] and len(task["queries"]) < QUERIES_SHOWN:
                                 task["queries"].append(websearch.line(query, 490))
                                 changed.put_nowait(None)
                         else:

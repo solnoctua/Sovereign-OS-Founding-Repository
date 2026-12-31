@@ -263,7 +263,12 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     if local.active():      # before the vault opens or a route exists
         local.activate({name: config["api_key"] for name, config in providers.PROVIDERS.items()},
                        providers.RUNTIME_CREDENTIALS)
-    app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None)
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        providers.remove_leftovers()
+        yield
+        await running.close()       # SIGTERM ends the process right after this: no program or private file may stay behind
+    app = FastAPI(title="Sovereign OS — Prototype", docs_url=None, redoc_url=None, lifespan=lifespan)
     guard = app.state.access = access.Access(secret, phones=phones, local_only=local.active())
     running = app.state.replies = replies.Replies()
     vault = Vault(db_path or str(private_files.prepare_vault()))
@@ -678,7 +683,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         except attachments.FileError as exc:
             raise HTTPException(422, str(exc)) from None
 
-    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage, revision, web=None) -> dict:
+    def save_turn(question: AskIn, bundle, *, kind, reply, provider, model, reported_model, usage, revision, web=None,
+                  wanted=lambda: True) -> dict:
         """Record a completed turn from the bundle the server compiled (ADR-0014). Never raises into the reply."""
         if not (question.conversation_id and question.turn_id):
             return {"stored": False, "reason": "not_requested"}
@@ -690,7 +696,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                                      reported_model=reported_model if isinstance(reported_model, str) else None,
                                      usage=usage if isinstance(usage, dict) else None, items=items,
                                      replaces=question.replaces,
-                                     revision=revision,
+                                     revision=revision, wanted=wanted,
                                      recalled=(bundle.recall or {}).get("included") if kind == "cloud" else None,
                                      rests_on=bundle.rests_on,
                                      files=[f.model_dump() for f in question.files if not f.earlier],
@@ -739,6 +745,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     @app.delete("/api/conversations/{conversation_id}/turns/{turn_id}")
     def delete_turn(conversation_id: ConversationId, turn_id: ConversationId):
         anyio.from_thread.run_sync(running.stop, turn_id)
+        anyio.from_thread.run_sync(running.stop_replacing, turn_id)
         if not vault.delete_turn(conversation_id, turn_id):
             raise HTTPException(404, "Message not found.")
         return {"deleted": True}
@@ -804,6 +811,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                                      "plan: context_token is required for cloud requests.")
         if question.context_token != bundle.context_token:
             raise HTTPException(409, context.CHANGED)   # no provider call: the plan the human approved no longer holds
+        if question.turn_id and vault.has_turn(question.turn_id):
+            raise HTTPException(429, "This message is already answered and saved. Open the conversation again to see it.")
         disclosed = {"provider": question.provider, "model": bundle.provider_profile["model"], "question_included": True,
                      "items": [{"id": i.candidate.id, "type": i.candidate.type, "role": i.role} for i in bundle.included]}
         if bundle.conversation is not None:
@@ -850,11 +859,19 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                     if completed is None:
                         raise providers.ProviderError("incomplete")
                     # Saved only once the reply is complete; an interrupted or failed reply is never stored.
-                    completed["saved"] = save_turn(question, bundle, kind="cloud", reply="".join(reply),
-                                                   provider=question.provider, model=bundle.provider_profile["model"],
-                                                   reported_model=completed.get("reported_model"),
-                                                   usage=completed.get("usage"), revision=revision,
-                                                   web=completed.get("web"))
+                    # In a thread, because the vault can be busy for a while and other requests must go on. Once begun it
+                    # is waited for even if the reply is stopped now, so what the page is told is what was saved.
+                    save = asyncio.ensure_future(asyncio.to_thread(
+                        save_turn, question, bundle, kind="cloud", reply="".join(reply), provider=question.provider,
+                        model=bundle.provider_profile["model"], reported_model=completed.get("reported_model"),
+                        usage=completed.get("usage"), revision=revision, web=completed.get("web"),
+                        wanted=lambda: not running.stopped(question.turn_id)))
+                    while not save.done():
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await asyncio.shield(save)
+                    completed["saved"] = save.result()
+                    if completed["saved"].get("reason") == "stopped":
+                        raise asyncio.CancelledError
                     # Only publish completion after upstream iteration and resource cleanup succeeded.
                     yield json.dumps(completed) + "\n"
                 except asyncio.CancelledError:

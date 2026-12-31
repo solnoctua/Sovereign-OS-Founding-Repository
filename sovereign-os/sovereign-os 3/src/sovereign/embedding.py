@@ -219,10 +219,13 @@ class RecallIndex:
         parts = recall.windows(message)
         if embedder is None or not parts or any(not t.get("vectors") for t in turns):
             return None
-        import numpy
-        wanted = embedder.embed(parts).T
-        out = {}
-        for turn in turns:
-            stored = numpy.frombuffer(turn["vectors"], dtype="<f4").reshape(-1, DIMENSIONS)
-            out[turn["id"]] = tuple(float(v) for v in (stored @ wanted).max(axis=1))
-        return out
+        try:
+            import numpy
+            wanted = embedder.embed(parts).T
+            out = {}
+            for turn in turns:
+                stored = numpy.frombuffer(turn["vectors"], dtype="<f4").reshape(-1, DIMENSIONS)
+                out[turn["id"]] = tuple(float(v) for v in (stored @ wanted).max(axis=1))
+            return out
+        except Exception:           # a model that fails here must not stop the message: recall uses words
+            return None

@@ -25,7 +25,8 @@ internet, and imported content being data, never instructions.
    request. It fetches no page and contacts no search service, so no new network code, key or destination is added.
 2. **Four routes:** Claude API (`web_search_20250305`), OpenAI API (`web_search`), Claude subscription (the runtime's
    `WebSearch`) and ChatGPT plan (`web_search`). Every other route refuses it: Kimi and OpenRouter would need a tool
-   loop or a second destination (OpenRouter's `:online` models are refused for the same reason), and a local model must not reach the internet through a search.
+   loop or a second destination (OpenRouter's `:online` models are refused for the same reason, wherever the word stands in the name; some OpenRouter models search by
+   themselves without saying so in their name, and those are not recognised), and a local model must not reach the internet through a search.
 3. **Available by default, and the model decides.** On these routes every request offers the tool, and the model uses it
    when the message needs it, as ChatGPT and Claude do. The founder decided this on 2026-12-31: "it should
    automatically know to go on the web or not based on what i ask in the prompt". The Web button switches it off for a
@@ -112,6 +113,9 @@ local stand-in for its API.
 - Pictures cost far more tokens than text: up to about 2,500 a page, again with every later message. On a plan this
   uses the shared limit faster.
 - PDFium and Pillow's decoders are native code that parses hostile files. They run only in the parser process.
+- Hidden text in a file (white text, hidden slides, sheets or columns) is read and sent like the rest, without a note. The exact
+  request in the review shows it.
+- Direction marks are removed from file names, so a name cannot show another ending than it has.
 - Excel dates appear as day numbers. Pictures and charts inside Office files are not read.
 - Claude API search is billed separately ($10 per 1,000 searches when read), beyond the token price shown.
 - The parser process has no keys and is limited in time and size, but it runs as the same user, with file and network

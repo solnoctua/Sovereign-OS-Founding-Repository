@@ -80,6 +80,7 @@ RUNTIME_CREDENTIALS = ("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_B
 PROVIDERS["grok-subscription"] = {"name": "Grok (your subscription)", "api_key": "SOVEREIGN_GROK_SUBSCRIPTION",
     "model": "GROK_SUBSCRIPTION_MODEL", "models": "GROK_SUBSCRIPTION_MODELS", "transport": grok.TRANSPORT,
     "endpoint": grok.ENDPOINT, "defaults": ("grok-4.7", "grok-4.6", "grok-4.5")}
+remove_leftovers = grok.remove_leftovers
 RUNTIMES = {subscription.TRANSPORT: subscription, grok.TRANSPORT: grok}      # vendor programs run on this computer
 SUBSCRIPTIONS = frozenset({"claude-subscription", "chatgpt-subscription", "grok-subscription"})
 FLAG_ENABLED = frozenset({"ollama"}) | SUBSCRIPTIONS              # enabled with "1"; there is no API key to hold
@@ -316,8 +317,6 @@ def _configuration(provider: str):
     config = PROVIDERS[provider]
     default = os.getenv(config["model"], "").strip()
     models = list(dict.fromkeys([s.strip() for s in os.getenv(config["models"], "").split(",") if s.strip()]))
-    if provider == "openrouter" and any(m.endswith(":online") for m in (default, *models)):
-        raise ValueError("OpenRouter models ending in :online search the web and are excluded.")
     if not default and not models:
         if provider == "chatgpt-subscription":      # the account's own list, read only when the route is on
             models = chatgpt.models() if os.getenv(config["api_key"]) == "1" else []
@@ -329,6 +328,10 @@ def _configuration(provider: str):
         default = models[0]
     discovered=cached(provider).get("models",{})
     models=list(dict.fromkeys([*models,*discovered]))
+    if provider == "openrouter":            # discovered names too: this suffix searches the web
+        if any("online" in m.lower().split(":")[1:] for m in (default or "", *models) if m not in discovered):
+            raise ValueError("OpenRouter models ending in :online search the web and are excluded.")
+        models = [m for m in models if "online" not in m.lower().split(":")[1:]]
     if len(models)>2500 or any(not registry.MODEL_ID.fullmatch(m) for m in models):
         raise ValueError("Invalid model configuration")
     if provider=="ollama" and any(re.search(r"[-:]cloud(?:$|:)",m) for m in models):
@@ -562,9 +565,8 @@ async def _sse(response, factor: int = 1) -> AsyncIterator[dict | str]:
         total += len(chunk)
         if total > max_stream:
             raise ProviderError("output_limit")
-        buffer += chunk
-        while b"\n" in buffer:
-            line, buffer = buffer.split(b"\n", 1)
+        *whole, buffer = (buffer + chunk).split(b"\n")
+        for line in whole:
             line = line.rstrip(b"\r")
             size += len(line)
             if size > max_event:
@@ -795,9 +797,8 @@ async def _local_events(response, model: str):
             total += len(chunk)
             if total > MAX_LOCAL_STREAM_BYTES:
                 raise ProviderError("output_limit")
-            buffer += chunk
-            while b"\n" in buffer:
-                line, buffer = buffer.split(b"\n", 1)
+            *whole, buffer = (buffer + chunk).split(b"\n")
+            for line in whole:
                 if line.strip():
                     yield line
             if len(buffer) > MAX_EVENT_BYTES * 4:
@@ -913,7 +914,7 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
         if key != "1":
             raise ProviderError("configuration")
         try:
-            key = chatgpt.access_token()        # renewed first when about to expire; never an API key
+            key = await asyncio.to_thread(chatgpt.access_token)        # renewed first when about to expire; never an API key
         except chatgpt.SignInError:
             raise ProviderError("authentication") from None
         parser = "openai"                       # the same Responses stream

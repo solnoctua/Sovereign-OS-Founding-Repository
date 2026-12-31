@@ -297,3 +297,13 @@ def test_local_only_offers_no_cloud_route_and_says_where_the_message_goes(browse
         page.screenshot(path=f"{SHOTS}/local-only.png")
     page.context.close()
     assert page.errors == [], page.errors
+
+
+def test_a_comparison_says_what_it_sends_before_it_is_approved(page, streamed):
+    page.fill("#message", "How does Lantern store readings?")
+    page.get_by_role("button", name="Compare models").click()
+    dialog = page.locator("dialog[open]")
+    dialog.get_by_label("Comparison model 1").select_option(index=1)
+    dialog.get_by_role("button", name="Preview this target").first.click()
+    expect(dialog.locator(".review-summary")).to_contain_text("from your memory")
+    expect(dialog.locator(".live-review")).to_contain_text("Memory: Lantern stores readings in SQLite on the device.")

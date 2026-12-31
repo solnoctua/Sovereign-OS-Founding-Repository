@@ -27,11 +27,11 @@ queries, and only an instruction kept private details out of them. It also searc
    quoted conversations:
    - eight words in a row, or five to seven of which at least three are not everyday words (for scripts without spaces, eight
      characters);
-   - an amount of money of three digits or more, or another figure of four digits or more. Plain years, and round numbers
+   - an amount of money of three digits or more, also when it is shortened (`€48.2k`), or another figure of four digits or more. Plain years, and round numbers
      (one or two digits, then zeros) without a currency, are allowed. Common currency signs, codes and names are known;
    - seven digits in a row of a longer number or full numeric date, however they are grouped: telephone, card, account, identity;
    - a house number with its street, for the English, Spanish, French, Italian, Portuguese, German and Dutch street words in
-     `research.py`; or an e-mail address.
+     `research.py` (also written together, as in `Bergstrasse`, and with a sign such as `nº` before the number); or an e-mail address.
 
    Of the model's own earlier replies it checks the same figures, numbers and street addresses, eight words in a row and e-mail
    addresses. Figures on a line that links to a web page and cites no record are public. Anything the person wrote themselves in this
@@ -39,7 +39,7 @@ queries, and only an instruction kept private details out of them. It also searc
    person's words nor a finding is held back. A held task is never sent to a searcher. The lead is told why, and the person can
    put the task in their own next message with one button, change it and send it.
 5. **Everything is shown.** Each task appears while it runs with its state and latest query. All tasks, held ones
-   included, and all queries are listed with the reply and saved with it, also shown when a reply is stopped.
+   included, and all queries (the latest 60 of a searcher while it runs) are listed with the reply and saved with it, also shown when a reply is stopped.
 6. **What the approval covers.** The preview shows the lead's first request exactly, and the token binds it with the
    searchers' whole profile, the number of rounds and tasks, the version of this contract and a hash of the lead's and searchers' instructions. A reply still running at midnight goes on. The tasks and the findings
    do not exist yet at that moment, so they cannot be previewed; the review says that search tasks and the same payload with

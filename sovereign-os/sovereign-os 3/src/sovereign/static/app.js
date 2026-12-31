@@ -141,7 +141,8 @@ function drawUsage(){
 }
 async function loadUsage(){
   const body=$("usage-body");if(!body)return;
-  try{usageView.data=await api("/api/usage");drawUsage()}
+  const before=vaultChanges;
+  try{const data=await api("/api/usage");if(before!==vaultChanges)return;usageView.data=data;drawUsage()}
   catch(e){body.replaceChildren(el("p","usage-note",`Usage could not be loaded: ${e.message}`))}
 }
 function saveTitle(chat){return sync(chat,"",{method:"PATCH",body:JSON.stringify({title:chat.customTitle||null})})}
@@ -187,13 +188,16 @@ async function readConversation(id){
     if(before===vaultChanges)return data;
   }
 }
+let openSeq=0;
 async function openChat(chat){
+  const seq=++openSeq;           // the last conversation asked for is the one that opens
   if(!chat.loaded&&!pendingTurn(chat)){
     try{
       const data=await readConversation(chat.id);
+      if(seq!==openSeq)return;
       chat.turns=savedTurns(chat,data);chat.customTitle=data.custom_title;
       chat.loaded=true;
-    }catch(e){$("composer-note").textContent=`This conversation could not be opened: ${e.message}`;return}
+    }catch(e){if(seq!==openSeq)return;$("composer-note").textContent=`This conversation could not be opened: ${e.message}`;return}
   }
   state.draftWeb=true;state.activeId=chat.id;showView("chat");drawChatList();drawChat();closeSidebar();
 }
@@ -251,19 +255,28 @@ function settleStale(chat,turn){
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
   return reloadChat(chat,null,1);
 }
+// Copies of saved text outside the conversations and the library. They are closed or emptied at once, never read again
+// by themselves: the person opens them again.
+function dropShownCopies(){
+  for(const id of ["prov-dialog","reval-dialog"]){const d=$(id);if(d?.open)d.close()}
+  $("prov-body").replaceChildren();state.provFocus=null;
+  for(const d of document.querySelectorAll(".file-dialog"))d.close();
+  renaming?.close();
+  usageView.data=null;$("usage-body")?.replaceChildren();if(!$("usage-view").hidden)loadUsage();
+}
 function vaultChangedElsewhere(){
-  vaultChanges++;
+  vaultChanges++;dropShownCopies();
   SovereignModels.clearTransient();
   for(const chat of state.chats){
     const pending=pendingTurn(chat);
     if(pending?.status==="sending"){
       // Its text leaves the screen now. When it ends, by completion, error or Stop, the vault says what stays.
       Object.assign(pending,{stale:true,reply:"",context:null,receipt:null,plan:null,research:null});
-      if(chat.saved&&chat.loaded)reloadChat(chat,pending);          // the turns before it, as the vault holds them now
+      if(chat.saved)reloadChat(chat,pending);          // the turns before it, as the vault holds them now
       else{for(const t of chat.turns)if(t!==pending)retire(t);chat.turns=[pending];chat.grant=null}
       draw(chat);continue;
     }
-    if(chat.saved&&!chat.loaded)continue;          // only a title and a first message: refreshUnopened below
+    if(chat.saved&&!chat.loaded&&!chat.turns.length)continue;          // only a title and a first message: refreshUnopened below
     if(!chat.saved){
       // Never saved, so the vault has nothing to read back: replies shown here cannot be checked and go.
       const gone=chat.turns.filter(t=>t!==pending&&t.status!=="cleared");
@@ -280,9 +293,12 @@ function vaultChangedElsewhere(){
   state.records=[];state.claims=[];state.selected=new Set();drawRecords();drawContext();drawClaims();
   refresh().catch(()=>{}).finally(closeEditorOfMissingRecord);
 }
-function closeEditorOfMissingRecord(){
-  const dialog=$("edit-dialog");
-  if(!dialog?.open||state.records.some(r=>r.id===state.editId))return;
+async function closeEditorOfMissingRecord(){
+  const dialog=$("edit-dialog"),id=state.editId;
+  if(!dialog?.open||state.records.some(r=>r.id===id))return;
+  // The library shows only what matches the search box, so the vault is asked for this very record.
+  try{await api(`/api/provenance/record?id=${encodeURIComponent(id)}&hops=1`);return}catch(e){if(e.status!==404)return}
+  if(!dialog.open||state.editId!==id)return;
   $("edit-text").value="";state.editId=null;dialog.close();
   setStatus("The record you were correcting is no longer in your vault, so the editor was closed.",true);
 }
@@ -309,6 +325,7 @@ function chatTitle(chat){
   return first?titleOf(first.message):chat.turns.length?"Conversation cleared":"New conversation";
 }
 function newChat(){
+  openSeq++;
   const chat={id:uid(),turns:[],loaded:true,updated:Date.now(),provider:$("provider").value,model:$("model").value,web:state.draftWeb};
   state.draftWeb=true;
   state.chats.unshift(chat);state.activeId=chat.id;showView("chat");drawChatList();drawChat();$("message").focus();return chat;
@@ -483,6 +500,8 @@ async function send(){
   if(files.length&&$("provider").value==="local"){fileNotice("Local search reads your memory only. Choose a model to use these files, or remove them.");return}
   const chat=activeChat()||newChat();
   if(pendingTurn(chat)){updateComposer();return}
+  // After a restore or a failed reading this tab does not hold the earlier messages: read them, so they are not left out.
+  if(chat.saved&&!chat.loaded){await openChat(chat);if(!chat.loaded||state.activeId!==chat.id||pendingTurn(chat))return}
   // A failed regeneration can be retried only while it is the conversation's last exchange. Sending a new message
   // abandons it, so a later retry can never remove an exchange whose reply the new turns may repeat, together with
   // the record of what that exchange used (ADR-0008 §6.2).
@@ -912,14 +931,16 @@ function removeExchange(chat,turn){
   SovereignModels.clearTransient();
   handDown(chat,turn);
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);chat.customTitle=null;
-  sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"});
+  sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"}).then(tellOtherTabs);
   draw(chat);
 }
 function deleteChat(chat){
   if(!confirm("Delete this conversation permanently from this computer? To keep it out of the list instead, use Archive. Copies already sent to a provider are outside VELA's control."))return;
   SovereignModels.clearTransient();
   for(const t of chat.turns)retire(t);
-  sync(chat,"",{method:"DELETE"});
+  sync(chat,"",{method:"DELETE"}).then(tellOtherTabs);
+  for(const other of state.chats)for(const t of other.turns)for(const ctx of [t.context,t.plan])if(ctx?.recall)
+    for(const k of ["included","excluded"])if(ctx.recall[k])ctx.recall[k]=ctx.recall[k].filter(r=>r.conversation_id!==chat.id);
   state.chats=state.chats.filter(c=>c!==chat);if(state.activeId===chat.id)state.activeId=state.chats[0]?.id||null;
   drawChatList();drawChat();
 }
@@ -945,8 +966,11 @@ function readTitles(chat){
   }).catch(()=>{});
 }
 function purgeForgotten(keys,reason="forget"){
-  vaultChanges++;SovereignModels.clearTransient();
+  vaultChanges++;SovereignModels.clearTransient();dropShownCopies();
   for(const k of keys)state.forgotten.add(k);
+  // The library is read again after this; if that fails, what was forgotten is not in it.
+  state.records=state.records.filter(r=>!state.forgotten.has("record:"+r.id));state.claims=state.claims.filter(c=>!state.forgotten.has("claim:"+c.id));
+  drawRecords();drawContext();drawClaims();
   const reading=new Set();                       // prepared again once its conversation is read
   for(const chat of state.chats){
     const index=chat.turns.findIndex(t=>t.status!=="cleared"&&usesForgotten(t));
@@ -967,7 +991,7 @@ function purgeForgotten(keys,reason="forget"){
   refreshUnopened();tellOtherTabs();
 }
 function clearAllConversations(reason){
-  vaultChanges++;
+  vaultChanges++;dropShownCopies();
   SovereignModels.clearTransient();
   for(const chat of state.chats){chat.grant=null;if(chat.turns.some(t=>t.status!=="cleared"))invalidateFrom(chat,0,reason)}
   // Conversations that are not open hold a title and a first message, which the restore may have removed: they are
@@ -1650,9 +1674,10 @@ function renderProvenance(graph){
  if(graph.truncated)body.append(el("p","micro","More linked items exist than this view shows; open one of them to continue."));
 }
 async function openProvenance(kind,id){
- state.provFocus={kind,id};const dialog=$("prov-dialog");
- try{const graph=await api(`/api/provenance/${encodeURIComponent(kind)}?id=${encodeURIComponent(id)}&hops=${$("prov-hops").value}`);renderProvenance(graph)}
- catch(e){$("prov-body").replaceChildren(el("p","empty",e.status===404?"This item is no longer in your vault.":`Could not load provenance: ${e.message}`))}
+ state.provFocus={kind,id};const dialog=$("prov-dialog"),before=vaultChanges;
+ const stale=()=>before!==vaultChanges;            // forgotten meanwhile, perhaps: what was read is not shown
+ try{const graph=await api(`/api/provenance/${encodeURIComponent(kind)}?id=${encodeURIComponent(id)}&hops=${$("prov-hops").value}`);if(stale())return;renderProvenance(graph)}
+ catch(e){if(stale())return;$("prov-body").replaceChildren(el("p","empty",e.status===404?"This item is no longer in your vault.":`Could not load provenance: ${e.message}`))}
  if(!dialog.open)dialog.showModal();
 }
 function pinFromProvenance(id,button){
@@ -1862,7 +1887,7 @@ function modelSettings(){
 function initModelRegistry(){
  const toolbar=el('div','model-toolbar');const pick=button('Browse models',()=>modelPicker.open()),compare=button('Compare models',()=>{if(overLimit($('message').value.trim())){updateComposer();$('message').focus();return;}const chat=activeChat(),turn={id:'comparison-end'};const history=chat?historyBefore(chat,turn).history:[];modelPicker.compare({question:$('message').value,conversation:{history},...(chat?{conversation_id:chat.id}:{}),source_ids:selectedRecords().map(r=>r.id),visuals:true});});
  toolbar.append(pick,compare);document.querySelector('.chat-header').append(toolbar);
- modelPicker=SovereignModels.create({getSelection:()=>$("provider").value!=="local"&&$("model").value?{provider:$("provider").value,model:$("model").value,options:modelSettings()}:null,onPin:pin=>{$("provider").disabled=pin;$("model").disabled=pin||$("provider").value==="local";},onCatalog:providers=>{state.providers=providers;const selected=$('provider').value;const before=$('model').value;$('provider').replaceChildren(...providers.map(p=>{const o=el('option','',providerName(p.id));o.value=p.id;return o;}));$('provider').value=selected;updateModels(before);},onSelect:value=>{chosenOptions=value.options;chosenKey=value.provider+"/"+value.model;$('provider').value=value.provider;updateModels(value.model);updateEffort(value.options?.reasoning_effort);const chat=activeChat();if(chat){chat.provider=value.provider;chat.model=value.model;}updateComposer();$('provider').disabled=modelPicker.pinned;}});
+ modelPicker=SovereignModels.create({getSelection:()=>$("provider").value!=="local"&&$("model").value?{provider:$("provider").value,model:$("model").value,options:modelSettings()}:null,onPin:pin=>{$("provider").disabled=pin;$("model").disabled=pin||$("provider").value==="local";},onCatalog:all=>{const providers=all.filter(p=>p.status!=='off_local_only');state.providers=providers;const selected=$('provider').value;const before=$('model').value;$('provider').replaceChildren(...providers.map(p=>{const o=el('option','',providerName(p.id));o.value=p.id;return o;}));$('provider').value=selected;updateModels(before);},onSelect:value=>{chosenOptions=value.options;chosenKey=value.provider+"/"+value.model;$('provider').value=value.provider;updateModels(value.model);updateEffort(value.options?.reasoning_effort);const chat=activeChat();if(chat){chat.provider=value.provider;chat.model=value.model;}updateComposer();$('provider').disabled=modelPicker.pinned;}});
  $('provider').addEventListener('change',()=>{chosenOptions={};});$('model').addEventListener('change',()=>{chosenOptions={};updateEffort();});
 }
 window.addEventListener('DOMContentLoaded',initModelRegistry);

@@ -33,7 +33,8 @@
    and forgotten since is left out of what a joining page gets. Stop, Forget and deletion in the page now tell the
    server to stop it (`DELETE`). A reply written from an exchange that a Forget has kept since is not saved or shown
    either: it could repeat what was removed, and that text is gone, so nothing can compare them. The cost: such a reply is lost even when it repeats nothing. And deleting a conversation stops every reply being written for it. At most 8 run at
-   once. Its text is in memory only while it runs.
+   once. Its text is in memory only while it runs. Stopping Sovereign
+   ends every reply, and nothing of them is saved.
 9. **Starting by itself.** `python -m sovereign service install` writes one launch agent for this account. It holds
    switches and paths, never a key. `--keep-awake` stops a plugged-in Mac from idling to sleep while Sovereign runs.
 10. **Not tied to this Mac.** Pairings are not part of the vault or its backup. On another computer: restore the backup,
@@ -57,6 +58,8 @@ it cannot open. The page, which loaded no pictures before, may now load them fro
 
 ## Limits
 
+- **Phone and computer sessions have separate places,** so many unlocks on a phone never end the computer's session.
+- **A request made through the API without streaming** is outside decision 8: Stop and the limit of 8 do not reach it. The page always streams.
 - **An unlocked phone with an open page is open** for up to 30 idle minutes.
 - **A passkey syncs** through iCloud Keychain to the owner's other Apple devices. Removing a pairing removes it for all of
   them. It is not proof of one physical phone; the Tailscale network limits which devices can connect.

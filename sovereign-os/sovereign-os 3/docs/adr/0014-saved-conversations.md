@@ -92,7 +92,7 @@ All endpoints are same-origin and loopback only. They were unauthenticated when 
 
 ## Repairs of 2026-12-31
 
-From the reviews of PR 35 and PR 36 and of the lineage work, each reproduced by a failing test. The schema version stays 6; repair 5 adds one small table.
+From the reviews of PR 35 and PR 36 and of the lineage work, each reproduced by a failing test. These repairs did not change the schema version, which was 6 then; repair 5 adds one small table.
 
 1. **Removing, regenerating or deleting an exchange does not free later ones.** Later exchanges were written with it as
    history and can repeat a memory they never retrieved. Before it goes, its references pass to the exchange after it (and,
@@ -115,5 +115,9 @@ From the reviews of PR 35 and PR 36 and of the lineage work, each reproduced by 
    number is repaired when it is opened.
 7. **A preview without a conversation id cannot carry history to a cloud model** (`unsaved_history`): nothing says what
    that text was written from. The page always sends the id.
+8. **A removed exchange stays removed** ([round 3](../reviews/2026-12-31-pr36-attack-round3.md)). A reply that would replace an exchange deleted meanwhile is not saved, and
+   deleting an exchange stops the reply that regenerates it. A request already answered and saved is refused when it
+   arrives again, before a provider is contacted. A page picture is compared by content, so a removed picture is not
+   taken for another of the same name.
 
-**Tests:** `tests/test_saved_conversations.py`, `tests/adversarial/test_lineage_sensitivity.py`, `tests/adversarial/test_pr36_audit_round2.py`, `tests/browser/test_chat_ui.py`.
+**Tests:** `tests/adversarial/test_pr36_audit_round3.py`, `tests/test_saved_conversations.py`, `tests/adversarial/test_lineage_sensitivity.py`, `tests/adversarial/test_pr36_audit_round2.py`, `tests/browser/test_chat_ui.py`.

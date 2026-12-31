@@ -2348,3 +2348,93 @@ def test_a_late_answer_from_before_a_forget_never_brings_anything_back(page, ser
     assert "Reply 1" not in held_now and "Reply 1" not in json.dumps(vault.export())
     assert not [word for word in ("USED-ONE", "USED-TWO", "HARBOR title", "SECRETWORD") if word in held_now]
     assert "Kept." in held_now and page.errors == []
+
+
+# --- third round, 31 December 2026: what stays in a tab, and what covers an approval ----------------------------------
+
+def test_after_a_restore_the_next_message_still_carries_the_conversation_and_follows_a_forget(page, server):
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    other = other_tab(page, server)
+    restore_now(page, server)
+    page.locator(".chat-open").first.click()
+    page.evaluate("activeChat().loaded=false; activeChat().turns=[]; drawChat()")           # as a failed reading leaves it
+    say(page, "And what follows?", "kimi")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from")
+    assert [m["role"] for m in server["calls"][1]["messages"]] == ["system", "user", "assistant", "user"]
+    forget(other, "Lantern stores readings")
+    told(page)
+    expect(page.locator("#messages")).not_to_contain_text("SQLite")
+
+
+def test_an_open_provenance_view_goes_with_what_was_forgotten_elsewhere(page, server):
+    other = other_tab(page, server)
+    page.click("button[data-view=memory]")
+    page.evaluate("id => openProvenance('record', id)", server["storage"]["id"])
+    expect(page.locator("#prov-body")).to_contain_text("SQLite")
+    forget(other, "Lantern stores readings")
+    told(page)
+    expect(page.locator("#prov-dialog")).not_to_be_visible()
+    assert "SQLite" not in page.locator("#prov-body").text_content()
+
+
+def test_a_conversation_that_opens_late_does_not_replace_the_new_one(page, server):
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    page.reload()
+    held = []
+    page.route("**/api/conversations/*", lambda route: held.append(route))
+    page.locator(".chat-open").first.click()
+    until(page, "openSeq > 0")
+    page.wait_for_timeout(200)
+    page.click("#new-chat")
+    page.fill("#message", "A new subject")
+    with page.expect_response("**/api/conversations/*"):
+        held[0].continue_()
+    page.wait_for_timeout(200)
+    assert page.evaluate("activeChat().saved") is not True
+    expect(page.locator("#messages")).not_to_contain_text("Harbor")
+
+
+def test_the_correction_editor_stays_open_when_another_record_is_forgotten(page, server):
+    """The library may be filtered, so a record that it does not list is not yet a record that is gone."""
+    other = other_tab(page, server)
+    page.click("button[data-view=memory]")
+    page.locator(".record", has_text="Lantern stores readings").get_by_role("button", name="Correct").click()
+    page.fill("#edit-text", "My half written correction")
+    page.evaluate("document.querySelector('#search').value='Harbor'")
+    forget(other, "Harbor syncs")
+    told(page)
+    page.wait_for_timeout(500)
+    expect(page.locator("#edit-dialog")).to_be_visible()
+    expect(page.locator("#edit-text")).to_have_value("My half written correction")
+
+
+def test_deleting_a_conversation_reaches_the_other_tab(page, server):
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    other = second_tab(page, server)
+    page.evaluate("window.confirm = () => true")
+    page.evaluate("deleteChat(activeChat())")
+    told(other)
+    expect(other.locator("#messages")).not_to_contain_text("Harbor", timeout=5000)
+    expect(other.locator("#chat-list")).not_to_contain_text("Harbor")
+
+
+def test_a_formula_in_a_reply_cannot_lie_over_the_next_review(page, server, monkeypatch):
+    shifted = "\\rule{20em}{9em}"
+    for _ in range(3):
+        shifted = "\\smash{\\raisebox{-9em}{$%s$}}" % shifted
+    monkeypatch.setattr(providers, "generate", lambda *args, **kwargs: "Here is the answer.\n\n\\(" + shifted + "\\)")
+    say(page, "Tell me about Harbor sync.", "kimi")
+    approve(page)
+    expect(page.locator(".reply-actions")).to_have_count(1)
+    expect(page.locator(".mixed-response .katex")).not_to_have_count(0)
+    say(page, "How does Lantern store readings?")
+    expect(page.locator(".msg.review")).to_be_visible()
+    page.locator(".msg.review").scroll_into_view_if_needed()
+    covered = """() => { const r = document.querySelector('.msg.review').getBoundingClientRect(); let n = 0;
+      for (let y = r.top + 2; y < Math.min(r.bottom, innerHeight); y += 8) for (let x = r.left + 4; x < r.right; x += 40)
+        if (document.elementFromPoint(x, y)?.closest('.mixed-response')) n++;
+      return n; }"""
+    assert page.evaluate(covered) == 0
+    page.add_style_tag(content=".mixed-response{contain:none !important}")                # the formula would reach it
+    assert page.evaluate(covered) > 0

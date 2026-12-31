@@ -19,13 +19,15 @@
 3. **No silent spill to paid API, and no other destination.** The runtime gets an allowlisted environment: home, path,
    user, language, time zone, and Claude's own sign-in variables. Everything else is blanked, so an API key, another
    base address, Bedrock or Vertex, a proxy or telemetry set for this process does not reach it. The route is off,
-   with the reason shown and before anything starts, in three cases (`subscription.redirected`). First, the shell holds a
+   with the reason shown and before anything starts, in four cases (`subscription.redirected`). First, the shell holds a
    setting that chooses another destination or model for Claude (`subscription.ROUTING`, for example
    `CLAUDE_CODE_USE_BEDROCK` or `ANTHROPIC_BASE_URL`): the message names it, never its value. The allowlist would keep it out
    anyway, but the person would not get what they set. A setting missing from that list is still not passed on. Second,
    when Claude Code's own global file (`~/.claude.json` or `~/.claude/.config.json`) has an
    `env` block. Third, when an administrator's managed settings are installed: the runtime applies both even with
-   `setting_sources = []`. Requests from Sovereign's own HTTP clients already ignore proxy variables. A plan limit, sign-in failure or error ends the request with a fixed message; no other route is
+   `setting_sources = []`. Fourth, when that global file holds a stored API key (`primaryApiKey`), which the runtime would use and
+   bill instead of the plan. As a second check, a reply is refused before its first word when the runtime reports any key source
+   but none or the sign-in; by then the prompt has been sent. Requests from Sovereign's own HTTP clients already ignore proxy variables. A plan limit, sign-in failure or error ends the request with a fixed message; no other route is
    tried.
 4. It is a cloud route and its own disclosure destination: the review shows the exact runtime request (system prompt,
    prompt, empty tool list). Earlier turns travel as a transcript inside the single prompt the runtime accepts.
@@ -49,6 +51,6 @@
 - The runtime still lists its built-in skills and agents at start-up; with no tools it cannot invoke them. To confirm
   on the first signed-in run.
 - Usage counts against the subscription's limits, which Anthropic sets and can change. Terms of use are Anthropic's.
-- Reasoning effort is not exposed yet on this route. Token counts are reported; cost is not meaningful here.
+- Reasoning effort is passed on when the person chooses one. Token counts are reported; cost is not meaningful here.
 - A dependency on a vendor program (`claude-agent-sdk`, pinned `<0.3`). Exit: remove `subscription.py`, the provider
   entry and the extra; nothing stored depends on it.

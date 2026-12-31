@@ -94,12 +94,25 @@ def _stop(process) -> None:
             process.kill()
 
 
+def remove_leftovers() -> None:
+    """Folders of a Sovereign that was killed: they hold a private prompt. The name carries that process's number."""
+    for folder in Path(tempfile.gettempdir()).glob("sovereign-grok-*"):
+        owner = folder.name.split("-")[2]
+        with contextlib.suppress(OSError):
+            if not owner.isdigit() or folder.is_symlink() or folder.stat().st_uid != os.getuid():
+                continue
+            try:
+                os.kill(int(owner), 0)
+            except ProcessLookupError:
+                shutil.rmtree(folder, ignore_errors=True)
+
+
 async def execute(profile: dict, body: dict, error, delta):
     """Yield the provider events of one reply, with the same contract as subscription.execute."""
     executable = program()
     if not executable or problem() or not MODEL.fullmatch(body["model"]):
         raise error("configuration")
-    root = Path(tempfile.mkdtemp(prefix="sovereign-grok-"))           # mode 0700
+    root = Path(tempfile.mkdtemp(prefix=f"sovereign-grok-{os.getpid()}-"))           # mode 0700
     process = None
     try:
         home, work = root / "home", root / "work"

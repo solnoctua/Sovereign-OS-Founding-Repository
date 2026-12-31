@@ -308,7 +308,7 @@ Not protected:
   - text the person typed or pasted;
   - the model's general knowledge;
   - a paraphrase in a conversation that never used the item.
-- **Deletions made elsewhere.** A Forget made in another tab, through the API directly, or by an earlier session does not reach this tab's conversations. The tab learns only of the Forgets it commits itself. Server-held conversations (§7, T3) are the remedy.
+- **Deletions made elsewhere.** *(Since saved conversations, ADR-0014: other tabs of the same browser are told at once, and a tab that was not told is refused when it sends.)* A Forget made in another tab, through the API directly, or by an earlier session does not reach this tab's conversations. The tab learns only of the Forgets it commits itself. Server-held conversations (§7, T3) are the remedy.
 - **Copies outside the tab.** These are outside Sovereign's control:
   - text copied out with *Copy*;
   - screenshots;

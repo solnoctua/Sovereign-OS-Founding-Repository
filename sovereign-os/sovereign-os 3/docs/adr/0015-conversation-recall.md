@@ -70,7 +70,7 @@ question. That is the single largest gap between this application and the produc
    - An exchange whose link was lost, by an older version or because nothing here or in the backup holds what it quoted,
      is reached only through the references it holds itself. A tombstone written by raw SQL reaches direct references and
      what follows them in the same conversation (ADR-0014).
-   - References are copied only where a link would be lost (ADR-0007 §20) and the schema stays 6.
+   - References are copied only where a link would be lost (ADR-0007 §20), without a schema change.
    - **Cost of the full reach**, which is why it is no longer the default. Conversations that quote across topics become one connected web, and one Forget can remove much of
      it. Measured in a synthetic vault: 1,000 records, 25 topics, three same-topic quotations per exchange.
 
@@ -84,7 +84,9 @@ question. That is the single largest gap between this application and the produc
      conversation. The model quotes in every exchange, so real use should lie lower; that has not been measured. It grows
      with the vault: at 14,600 exchanges with mixed topics, the largest of six sampled Forgets removed 14,092. Preview and
      Forget took 0.3 s and 1.1 s there. The default compares text and takes longer: about 4 s for the preview and 4.5 s for
-     the deletion in 14,600 exchanges when most of them rest on the item.
+     the deletion in 14,600 exchanges when most of them rest on the item. The third review measured longer times on a
+     slower machine. A reply that finishes meanwhile waits up to three minutes for its turn to be saved, and the rest of
+     the application keeps answering.
 7. **Correction by the person.** Deleting a conversation or an exchange removes it from recall; archiving a
    conversation removes it from recall until it is unarchived. Deleting a conversation does not remove later turns
    that already quoted it: those are the person's own conversations, and unlike Forget, deletion makes no such promise. They take over the deleted

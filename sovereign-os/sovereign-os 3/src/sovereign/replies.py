@@ -93,6 +93,22 @@ class Replies:
         self.running.pop(turn_id, None)
         reply.end()
 
+    def stopped(self, turn_id: str) -> bool:
+        return turn_id in self._stops
+
+    def stop_replacing(self, turn_id: str) -> None:
+        """This saved exchange is being removed: end what is being written to take its place."""
+        for running_id, reply in list(self.running.items()):
+            if reply.about.get("replaces") == turn_id:
+                self.stop(running_id)
+
+    async def close(self) -> None:
+        """The server is stopping: end every reply and wait until each has cleaned up after itself."""
+        tasks = [reply.task for reply in self.running.values() if reply.task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     def stop(self, turn_id: str) -> bool:
         """True when a running reply was told to stop. Otherwise a later start of the same turn is refused."""
         self._remember(self._stops, turn_id)

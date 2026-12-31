@@ -127,8 +127,11 @@ class Access:
     def open(self, phone: str | None = None) -> str:
         now = self._clock()
         token = secrets.token_urlsafe(32)
-        if len(self._sessions) >= MAX_SESSIONS:
-            self._end(min(self._sessions, key=self._sessions.get))
+        for old in [t for t in self._sessions if self._over(t, now)]:
+            self._end(old)
+        same = [t for t in self._sessions if (t in self._phone_of) == (phone is not None)]
+        if len(same) >= MAX_SESSIONS:       # each kind has its own places: a phone never ends the computer's session
+            self._end(min(same, key=self._sessions.get))
         self._sessions[token] = now
         if phone is not None:
             self._phone_of[token] = (phone, now)
@@ -210,6 +213,8 @@ def refusal(access: Access, scope, path: str, headers, backup_bytes: int) -> tup
         own = f"http://{name}" + (f":{port}" if port != 80 else "")
     if origin and origin != own:
         return 403, "Cross-origin request denied"
+    if re.search(r"[\x00-\x1f\x7f]", path):      # some routers read a path that ends in a line break as the path before it
+        return 400, "Invalid path"
     method = scope.get("method", "GET")     # a WebSocket has none
     if not in_api(path):
         return None

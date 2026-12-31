@@ -75,6 +75,9 @@ def redirected() -> str | None:
             settings = json.loads(text) if text.strip() else {}
         except ValueError:
             settings = None
+        if isinstance(settings, dict) and settings.get("primaryApiKey"):
+            return ("Claude Code is signed in with a paid API key, not with your plan, so a message would be billed. "
+                    "Run `claude`, enter /logout, then /login with your Claude plan.")
         if not isinstance(settings, dict) or settings.get("env"):
             return ("Claude Code's own settings file sets environment variables (or is damaged), which can change where a "
                     f"message goes. Remove its \"env\" block: {path}")
@@ -169,11 +172,13 @@ async def execute(profile: dict, body: dict, error, delta):
                 if isinstance(message, SystemMessage):
                     if message.subtype == "init":
                         # Fail closed before the request is made: the runtime itself must report that it holds no
-                        # tool but the approved one and no MCP server. What it signed in with is reported back, never
-                        # trusted.
+                        # tool but the approved one and no MCP server, and that it holds no API key ("none" is what it says
+                        # for a plan): a key would be billed.
                         if (message.data.get("tools") or []) != body["tools"] or message.data.get("mcp_servers"):
                             raise error("protocol")
                         source = message.data.get("apiKeySource")
+                        if source not in (None, "", "none", "oauth"):
+                            raise error("authentication")
                         credential = source if isinstance(source, str) and len(source) <= 40 else None
                 elif isinstance(message, StreamEvent):
                     event = message.event

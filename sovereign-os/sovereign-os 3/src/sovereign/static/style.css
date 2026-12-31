@@ -638,6 +638,8 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
    Replies. Reply headings arrive shifted two levels (render.js): # is h3, ## is h4, ### is h5. Space above a heading is
    about three times the space below it, so each heading belongs to what follows. Lists keep the model's tight or loose spacing.
    ================================================================================================================ */
+/* A reply draws only inside its own box: a formula can shift itself, and must never lie over an approval review. */
+.mixed-response{contain:paint}
 .mixed-response .md{line-height:1.7}
 .md>:first-child,.md li>:first-child,.md blockquote>:first-child{margin-top:0}
 .md>:last-child,.md li>:last-child,.md blockquote>:last-child{margin-bottom:0}

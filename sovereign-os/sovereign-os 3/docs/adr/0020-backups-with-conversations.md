@@ -15,7 +15,7 @@
 1. **Format 4 is format 3 plus `conversations`** (`sovereign.v0.records.4`). Each conversation holds its turns in order,
    and each turn its vault references, every column as stored. Export then restore into an empty vault gives back every
    row of every table that existed then (see decision 10 for format 5) but `restores`, a local counter (ADR-0014, repair 5). Formats 1 to 3 restore as before.
-   No schema change (schema stays 6).
+   No schema change came with it.
 2. **Tombstones dominate.** A turn that uses an item the target does not hold after the merge (forgotten in the backup,
    forgotten here, not restored, or here under the same id with another identity) stays out, and so does everything that
    rests on it: later turns of that conversation, turns that quote any of these, and so on (ADR-0015, decision 6). Those
@@ -39,7 +39,8 @@
    takes over the references of everything the backup says is behind it, so a later Forget still reaches it. A restored turn
    can also quote an exchange held here that rests on less than the same exchange does in the backup. It then takes over
    the references that are missing here, and is restricted to this device if the backup's exchange rests on a link that
-   leads nowhere. So it neither becomes cloud-eligible nor escapes a Forget. If the turn
+   leads nowhere. So it neither becomes cloud-eligible nor escapes a Forget. When the exchange it quotes is absent here and was itself restricted
+   for good, the restriction is written on the restored turn, so it stays when that exchange returns later. If the turn
    id it quotes belongs to a different exchange here, it is withheld. The result reports `conversations_restored`, `conversation_turns_restored`,
    `conversations_skipped_existing`, `conversation_turns_withheld` and `conversation_turns_cleared` (local).
 5. **Untrusted import ignores conversations**, and the interface says so.
