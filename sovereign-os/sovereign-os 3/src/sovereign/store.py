@@ -36,7 +36,8 @@ from . import context
 # of embedded NUL in current canonical text and identifiers (D-C): SCHEMA5_ADDITIONS. 6 = schema 5 plus saved
 # conversations (ADR-0014, PROPOSED; founder decision 2026-12-05): SCHEMA6_ADDITIONS, purely additive. 7 = schema 6 plus
 # what a saved turn attached and which web pages it used (ADR-0025, PROPOSED): SCHEMA7_ADDITIONS, purely additive.
-SCHEMA_VERSION = 7
+# 8 = schema 7 plus the local vectors of conversation recall (ADR-0022, PROPOSED): SCHEMA8_ADDITIONS, purely additive.
+SCHEMA_VERSION = 8
 # A hidden rowid let INSERT OR REPLACE / REPLACE naming an existing rowid, and UPDATE OR REPLACE ... SET rowid,
 # delete a row without firing its DELETE trigger whenever recursive_triggers is off (SQLite's default). Without a
 # rowid the only uniqueness constraint left is each table's primary key, which the BEFORE triggers guard.
@@ -433,6 +434,30 @@ SCHEMA7_ADDITIONS = f"""
                        AND length(url) <= 2000 AND (url LIKE 'https://%' OR url LIKE 'http://%'))),
         PRIMARY KEY (turn_id, position)
     ) WITHOUT ROWID;
+"""
+ATTACHMENT_TABLES = frozenset({"conversation_turn_files", "conversation_turn_file_pages", "conversation_turn_web"})
+
+# --- Schema 8 (ADR-0022): local vectors for conversation recall -----------------
+# Derived from one saved exchange and disposable: rebuilt from it at any time, never exported, never authority. A vector
+# still says something about the text it came from, so it may not outlive it: the trigger removes it with its turn in
+# the same transaction, whatever deleted the turn (Forget, a restore's tombstone, a conversation, a raw connection
+# without foreign keys). Two more triggers drop it when its turn's id or text is replaced underneath it. 1536 = 384 numbers of 4 bytes; 128 = recall.MAX_CHUNKS.
+SCHEMA8_ADDITIONS = f"""
+    CREATE TABLE conversation_turn_vectors (
+        turn_id TEXT PRIMARY KEY REFERENCES conversation_turns(id) ON DELETE CASCADE,
+        index_version TEXT NOT NULL CHECK(typeof(index_version) = 'text' AND length(index_version) BETWEEN 1 AND 100),
+        vectors BLOB NOT NULL CHECK(typeof(vectors) = 'blob' AND length(vectors) BETWEEN 1536 AND 1536 * 128
+                                    AND length(vectors) % 1536 = 0)
+    ) WITHOUT ROWID;
+    CREATE TRIGGER conversation_turn_vectors_forget AFTER DELETE ON conversation_turns BEGIN
+        DELETE FROM conversation_turn_vectors WHERE turn_id = OLD.id;
+    END;
+    CREATE TRIGGER conversation_turn_vectors_new_turn AFTER INSERT ON conversation_turns BEGIN
+        DELETE FROM conversation_turn_vectors WHERE turn_id = NEW.id;
+    END;
+    CREATE TRIGGER conversation_turn_vectors_new_text AFTER UPDATE OF id, message, reply ON conversation_turns BEGIN
+        DELETE FROM conversation_turn_vectors WHERE turn_id IN (OLD.id, NEW.id);
+    END;
 """
 
 
@@ -1047,16 +1072,21 @@ class Vault:
             if version >= 6:
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_turn_refs'").fetchone():
                     raise RuntimeError(f"Vault reports schema {version} but lacks its conversation tables; refusing rather than guessing.")
+                tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'conversation_turn_%'")}
                 if version == 6:
                     self._migrate_to_7(db)                                                      # 6 -> 7
-                elif {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'conversation_turn_%'")} >= {
-                        "conversation_turn_files", "conversation_turn_web"} and not db.execute(
-                        "SELECT 1 FROM sqlite_master WHERE name='conversation_turn_file_pages'").fetchone():
+                elif version == 8 and "conversation_turn_vectors" not in tables:
+                    raise RuntimeError(f"Vault reports schema {version} but lacks its recall vectors table; refusing rather than guessing.")
+                elif version == 8 and not tables & ATTACHMENT_TABLES:
+                    # A test vault of PR 38 before it was put on top of schema 7: the attachment tables are only missing.
+                    self._add_attachments(db)
+                elif ATTACHMENT_TABLES - tables == {"conversation_turn_file_pages"}:
                     # A test vault of the first draft of schema 7 (PR 39 before page pictures): the table is only missing.
                     db.execute(next(s for s in _statements(SCHEMA7_ADDITIONS) if "conversation_turn_file_pages" in s))
-                elif db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN "
-                                "('conversation_turn_files', 'conversation_turn_file_pages', 'conversation_turn_web')").fetchone()[0] != 3:
-                    raise RuntimeError("Vault reports schema 7 but lacks its attachment tables; refusing rather than guessing.")
+                elif ATTACHMENT_TABLES - tables:
+                    raise RuntimeError(f"Vault reports schema {version} but lacks its attachment tables; refusing rather than guessing.")
+                if version < 8:
+                    self._migrate_to_8(db)                                                      # 7 -> 8
                 db.execute("COMMIT")
                 return
             if version == 5:
@@ -1065,6 +1095,7 @@ class Vault:
                     raise RuntimeError("Vault was created by a pre-release schema 5 draft; export records and restore into a new vault.")
                 self._migrate_to_6(db)                                                          # 5 -> 6
                 self._migrate_to_7(db)                                                          # 6 -> 7
+                self._migrate_to_8(db)                                                          # 7 -> 8
                 db.execute("COMMIT")
                 return
             has_claims = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='claims'").fetchone()
@@ -1088,6 +1119,7 @@ class Vault:
             # One transaction: either the vault is fully at the new version or unchanged.
             self._migrate_to_6(db)                                                              # 5 -> 6
             self._migrate_to_7(db)                                                              # 6 -> 7
+            self._migrate_to_8(db)                                                              # 7 -> 8
             db.execute("COMMIT")
         except Exception:
             if db.in_transaction:
@@ -1113,9 +1145,21 @@ class Vault:
         Purely additive, inside the caller's transaction, like the step before it."""
         if db.execute("SELECT 1 FROM sqlite_master WHERE name IN ('conversation_turn_files', 'conversation_turn_file_pages', 'conversation_turn_web')").fetchone():
             raise RuntimeError("Vault reports an older schema but already holds attachment tables; refusing rather than guessing.")
+        Vault._add_attachments(db)
+        db.execute("PRAGMA user_version = 7")
+
+    @staticmethod
+    def _add_attachments(db: sqlite3.Connection) -> None:
         for statement in _statements(SCHEMA7_ADDITIONS):
             db.execute(statement)
-        db.execute("PRAGMA user_version = 7")
+
+    @staticmethod
+    def _migrate_to_8(db: sqlite3.Connection) -> None:
+        """Schema 7 -> 8 (ADR-0022): add the recall vectors table and its trigger. Purely additive and empty: vectors are
+        made later, from the saved exchanges. Runs inside the caller's transaction."""
+        for statement in _statements(SCHEMA8_ADDITIONS):
+            db.execute(statement)
+        db.execute("PRAGMA user_version = 8")
 
     @contextmanager
     def connection(self, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -1890,6 +1934,27 @@ class Vault:
                              WHERE t.id=?""", (item["id"],)).fetchone()
         return None if row is None else {**dict(row), "label": item.get("label"), "refs": self._turn_refs(db, item["id"])}
 
+    def unembedded_turns(self, index_version: str, limit: int) -> list[dict]:
+        """Saved model replies with no vector of `index_version`, newest first. Archived conversations are included, so
+        unarchiving one needs no work."""
+        with self.connection() as db:
+            return [dict(r) for r in db.execute(
+                """SELECT t.id, t.message, t.reply FROM conversation_turns t WHERE t.kind = 'cloud' AND NOT EXISTS (
+                   SELECT 1 FROM conversation_turn_vectors v WHERE v.turn_id = t.id AND v.index_version = ?)
+                   ORDER BY t.created_at DESC, t.id LIMIT ?""", (index_version, limit)).fetchall()]
+
+    def save_vectors(self, turn_id: str, index_version: str, message: str, reply: str, vectors: bytes) -> bool:
+        """Store the vectors made from exactly this text. Refused when the exchange was deleted or forgotten while they
+        were being made, or when its id now names other text: a vector never outlives or misdescribes its source."""
+        with self.connection(write=True) as db:
+            if not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=? AND message=? AND reply=?",
+                                turn_id, message, reply):
+                return False
+            db.execute("DELETE FROM conversation_turn_vectors WHERE turn_id=?", (turn_id,))
+            db.execute("INSERT INTO conversation_turn_vectors(turn_id, index_version, vectors) VALUES (?,?,?)",
+                       (turn_id, index_version, vectors))
+            return True
+
     def _restricted(self, db, lineage_limit: int) -> set[str]:
         """Every saved exchange whose text may not leave the device (ADR-0007): it holds a reference to an item that no
         longer exists or is not effectively private, it names an exchange that no longer exists, or it rests on such an
@@ -1907,20 +1972,22 @@ class Vault:
         return lineage.reach(start)
 
     def recall_turns(self, exclude_conversation: str | None, limit: int,
-                     lineage_limit: int = context.POLICY.max_lineage_depth, refs: bool = True) -> list[dict]:
+                     lineage_limit: int = context.POLICY.max_lineage_depth, refs: bool = True,
+                     index_version: str | None = None) -> list[dict]:
         """Saved exchanges another conversation may quote (ADR-0015), newest first, in ONE read snapshot.
 
         Only replies a model wrote (`kind = 'cloud'`), from conversations that are not archived and are not the one
         being written. `restricted` is `_restricted`: such an exchange is never quoted to a cloud model.
         `refs` are the kind-qualified items it rests on, however indirectly. Finding them is slow on a large vault, and
-        the compiler does not need them, so it passes False. Read-only."""
+        the compiler does not need them, so it passes False. `vectors` are the exchange's stored vectors of `index_version`, or None. Read-only."""
         with self.connection() as db:
             rows = db.execute(f"""SELECT t.id, t.conversation_id, t.message, t.reply, t.provider, t.model, t.created_at,
-                                  {self._TITLE} AS title
+                                  {self._TITLE} AS title, v.vectors
                                   FROM conversation_turns t JOIN conversations c ON c.id = t.conversation_id
+                                  LEFT JOIN conversation_turn_vectors v ON v.turn_id = t.id AND v.index_version = ?
                                   WHERE t.kind = 'cloud' AND c.archived_at IS NULL AND t.conversation_id != ?
                                   ORDER BY t.created_at DESC, t.id LIMIT ?""",
-                              (exclude_conversation or "", limit)).fetchall()
+                              (index_version, exclude_conversation or "", limit)).fetchall()
             restricted = self._restricted(db, lineage_limit) if rows else set()
             found = [{**dict(row), "restricted": row["id"] in restricted} for row in rows]
             if refs and found:

@@ -114,6 +114,9 @@ def base_environment() -> dict:
     # No inherited credentials, proxies, PYTHONPATH, provider endpoints or vault settings.
     env = {key: os.environ[key] for key in ("HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE") if key in os.environ}
     env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    # ADR-0022: where the local recall model is; set to nothing, it is off. Never a credential, and read by setup too.
+    if "SOVEREIGN_RECALL_MODEL" in os.environ:
+        env["SOVEREIGN_RECALL_MODEL"] = os.environ["SOVEREIGN_RECALL_MODEL"]
     return env
 
 
@@ -396,6 +399,19 @@ def setup(args, state: Path):
         if result.returncode:
             raise LaunchError("Runtime setup failed; verify Python 3.12, registry access and supported wheel platform, then retry.")
     print("Runtime installed from the hash-pinned lock. Start does not install dependencies.")
+    # Optional (ADR-0022): the local model that lets recall find related ideas. Its absence never blocks the application.
+    if os.environ.get("SOVEREIGN_RECALL_MODEL") == "":
+        print("The local recall model is turned off; earlier conversations are found by their words only.")
+        return
+    optional = ([str(target / "bin/python"), "-I", "-m", "pip", "--isolated", "install", "--require-hashes",
+                 "--only-binary=:all:", "--disable-pip-version-check", "-r", str(PROJECT / "requirements-recall.lock")],
+                [str(target / "bin/python"), "-I", str(PROJECT / "scripts/recall_model.py")])
+    for command in optional:
+        if subprocess.run(command, env=base_environment(), stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode:
+            print("The local recall model was not installed; earlier conversations are found by their words only.")
+            return
+    print("Local recall model installed.")
 
 
 def serve(args):

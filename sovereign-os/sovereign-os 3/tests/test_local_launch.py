@@ -332,3 +332,12 @@ def test_launch_reports_preferences_without_selected_credentials(launch, state, 
     assert "no key selected for: anthropic" in output
     assert "synthetic-canary" not in output
     assert "ANTHROPIC_API_KEY" not in prepared[2]
+
+
+@pytest.mark.parametrize("value", ["", "/somewhere/else"])
+def test_the_recall_model_setting_reaches_the_application(launch, monkeypatch, value):
+    # ADR-0022: setting it to nothing is the documented way to turn the local model off.
+    monkeypatch.setenv("SOVEREIGN_RECALL_MODEL", value)
+    assert launch.base_environment()["SOVEREIGN_RECALL_MODEL"] == value
+    monkeypatch.delenv("SOVEREIGN_RECALL_MODEL")
+    assert "SOVEREIGN_RECALL_MODEL" not in launch.base_environment()

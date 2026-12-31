@@ -554,7 +554,7 @@ def test_every_vault_table_is_backed_up_or_named_as_derived(fresh):
     that can be rebuilt from backed-up rows may be listed as derived, with the reason in its ADR."""
     backed_up = {"records", "tombstones", "claims", "claim_sources", "claim_events", "claim_tombstones",
                  "claim_evidence_sets", "conversations", "conversation_turns", "conversation_turn_refs"}
-    derived: set[str] = set()
+    derived = {"conversation_turn_vectors"}        # ADR-0022: made again from the exchange it belongs to
     with fresh().connection() as db:
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
     assert tables == backed_up | derived

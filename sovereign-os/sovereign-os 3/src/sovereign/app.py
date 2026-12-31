@@ -22,7 +22,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from starlette._utils import get_route_path     # the router's own function: the check and the router must agree
 from starlette.datastructures import Headers
 
-from . import access, attachments, builder_view, context, phone, private_files, provenance, providers, replies, store, usage
+from . import access, attachments, builder_view, context, embedding, phone, private_files, provenance, providers, replies, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
 
@@ -265,6 +265,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     vault = Vault(db_path or str(private_files.prepare_vault()))
     usage.configure(vault.path)
     app.state.vault = vault
+    recall_index = app.state.recall_index = embedding.RecallIndex(vault)
+    recall_index.start()
 
     @app.exception_handler(store.VaultTextUnreadable)
     async def unreadable_vault_text(request: Request, exc: store.VaultTextUnreadable):
@@ -619,8 +621,10 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         history = None if body.conversation is None else [m.model_dump() for m in body.conversation.history]
         try:
             profile = providers.resolve_profile(body.provider, body.model, body.stream, body.options, body.visuals, research=body.web)
+            # Compiling only reads the vault. Vectors still missing for saved exchanges are made just before it.
+            index = recall_index if history is not None and body.recall and recall_index.ready() else None
             bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history,
-                                             recall=body.recall, conversation_id=body.conversation_id,
+                                             recall=body.recall, conversation_id=body.conversation_id, recall_index=index,
                                              files=[f.model_dump() for f in body.files] or None)
             wire = providers.payload(profile, [dict(m) for m in bundle.messages]) if profile else None
             return context.bind_provider(bundle, profile, wire)
@@ -655,7 +659,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         items = [{"id": i.candidate.id, "type": i.candidate.type, "role": i.role, "label": i.label,
                   "pinned": i.candidate.pinned} for i in bundle.included]
         try:
-            return vault.record_turn(question.conversation_id, question.turn_id, kind=kind, message=question.question,
+            saved = vault.record_turn(question.conversation_id, question.turn_id, kind=kind, message=question.question,
                                      reply=reply[:store.MAX_REPLY], provider=provider, model=model,
                                      reported_model=reported_model if isinstance(reported_model, str) else None,
                                      usage=usage if isinstance(usage, dict) else None, items=items,
@@ -665,6 +669,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                                      rests_on=bundle.rests_on,
                                      files=[f.model_dump() for f in question.files if not f.earlier],
                                      web=web if isinstance(web, dict) else None)
+            recall_index.start()
+            return saved
         except (sqlite3.Error, ValueError, TypeError):
             return {"stored": False, "reason": "storage_error"}
 

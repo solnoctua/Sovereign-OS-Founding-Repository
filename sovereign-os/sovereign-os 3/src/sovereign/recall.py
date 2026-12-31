@@ -1,13 +1,15 @@
-"""Conversation recall (ADR-0015, PROPOSED): excerpts of earlier saved conversations for one new message.
+"""Conversation recall (ADR-0015 and ADR-0022, PROPOSED): excerpts of earlier saved conversations for one new message.
 
 retrieval ≠ authority ≠ disclosure ≠ inference still holds. A recalled excerpt is a record of what was discussed,
 never approved memory and never evidence: it has its own role, its own labels ([C1], [C2]...) and its own policy
-version. Nothing here is persisted and there is no index: every selection is computed from the saved turns that exist
-now, so deleting a conversation or forgetting what a turn used removes it from recall with no second store to clean.
+version. Every selection is computed from the saved turns that exist now, so deleting a conversation or forgetting what
+a turn used removes it from recall.
 
-Pure and deterministic: `select` receives the turns the vault read in one snapshot and decides. Relevance is lexical
-(the Context Compiler's own terms), weighted by how rare a term is across the saved turns, so a name such as a company
-counts for more than a word every conversation uses.
+Pure and deterministic: `select` receives the turns the vault read in one snapshot, and optionally how close in meaning
+each part of them is to the message (computed on this device, `embedding.RecallIndex`), and decides. Relevance is two
+signals: shared words (the Context Compiler's own terms, weighted by how rare a term is across the saved turns, so a
+name counts for more than a word every conversation uses) and meaning (so a question that shares no word with the
+earlier research can still find it). Without the second signal it is keyword recall, and the result says so.
 """
 from __future__ import annotations
 
@@ -16,9 +18,9 @@ import hashlib
 import json
 import math
 import re
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Mapping, Sequence
 
-VERSION = "sovereign.recall.v0"
+VERSION = "sovereign.recall.v1"
 
 
 @dataclass(frozen=True)
@@ -32,9 +34,22 @@ class RecallPolicy:
     passage_chars: int = 600         # a reply is read as passages of about this size
     min_terms: int = 2               # distinct message terms an exchange must contain (1 when the message has only one)
     scan_limit: int = 2_000          # most recent saved exchanges read per request
+    # Meaning: cosine similarity of the message to the closest part of an exchange, for the pinned model (ADR-0022 §4).
+    # Calibrated on dev.json and tune2.json in evaluation/retrieval/conversations; another model needs its own values.
+    min_similarity: float = 0.30     # an exchange that shares too few words is a match from here
+    near_best: float = 0.7           # ...and only when at least this fraction as close as the closest exchange
+    word_similarity: float = 0.15    # an exchange that shares words but is further than this is about something else
+    min_word_share: float = 0.5      # ...and one that is not near needs this share of the message's words (by rarity)
+    word_weight: float = 0.25        # what sharing every (rarity-weighted) word of the message adds to similarity
 
 
 POLICY = RecallPolicy()
+
+# How an exchange is cut for the meaning signal. Stored vectors are only valid for the cut that made them, so a change
+# here must change CHUNKING, which is part of the index version.
+CHUNKING = "c1"
+CHUNK_CHARS = 800        # a longer paragraph or message is cut into windows of about this size
+MAX_CHUNKS = 128         # parts of one exchange that have a vector; beyond that it is found by its words only
 
 # How many left-out exchanges a plan describes. Display only: the fingerprint still covers every match, so an approval
 # binds them all, while a large history cannot make one plan too big for the reply stream to carry.
@@ -69,13 +84,32 @@ def passages(reply: str, size: int) -> list[str]:
     return out
 
 
-def _excerpt(reply: str, weight: Callable[[str], float], policy: RecallPolicy) -> str:
+def windows(text: str, size: int = CHUNK_CHARS) -> list[str]:
+    """`text` in consecutive windows of at most `size` code points, cut at a space where one is near."""
+    text, out = text.strip(), []
+    while len(text) > size:
+        space = text.rfind(" ", size // 2, size)
+        cut = space if space > 0 else size
+        out.append(text[:cut])
+        text = text[cut:].strip()
+    return out + [text] if text else out
+
+
+def chunks(message: str, reply: str) -> list[tuple[int, str]]:
+    """The parts of an exchange that get a vector: (-1, text) for the person's message, (n, text) for passage n."""
+    out = [(-1, w) for w in windows(message)]
+    out += [(n, w) for n, part in enumerate(passages(reply, POLICY.passage_chars)) for w in windows(part)]
+    return out[:MAX_CHUNKS]
+
+
+def _excerpt(reply: str, weigh: Callable[[int, str], float], policy: RecallPolicy) -> str:
     """The best-matching passages of a reply, in their original order, within the per-exchange budget."""
     parts = passages(reply, policy.passage_chars)
-    order = sorted(range(len(parts)), key=lambda n: (-weight(parts[n]), n))
+    weights = [weigh(n, part) for n, part in enumerate(parts)]
+    order = sorted(range(len(parts)), key=lambda n: (-weights[n], n))
     chosen, used = [], 0
     for n in order:
-        if weight(parts[n]) <= 0:
+        if weights[n] <= 0:
             break
         room = policy.max_excerpt_chars - used
         if room < 120:
@@ -97,31 +131,47 @@ def _excerpt(reply: str, weight: Callable[[str], float], policy: RecallPolicy) -
 
 
 def select(question_terms: Iterable[str], turns: list[dict], terms_of: Callable[[str], tuple[str, ...]],
-           boundary: str, policy: RecallPolicy = POLICY) -> dict:
+           boundary: str, policy: RecallPolicy = POLICY,
+           meaning: Mapping[str, Sequence[float]] | None = None) -> dict:
     """Choose the excerpts for one message.
 
     `turns` are saved exchanges from other conversations (see `Vault.recall_turns`), each with `restricted`: True
     when the exchange was compiled with a vault item that is now sensitive or cannot be verified, so its text may not
-    leave the device. Returns included excerpts (ranked, labelled C1...), the matching exchanges left out with a
-    reason (`sensitive_cloud` or `budget_exceeded`), the number of matches and a fingerprint of every match,
-    including those below the cutoff, so an approval also binds what the budget hid."""
+    leave the device. `meaning` gives, for every turn, the similarity of the message to each of its `chunks`; None means
+    that signal is unavailable and only words count. Returns included excerpts (ranked, labelled C1...), the matching
+    exchanges left out with a reason (`sensitive_cloud` or `budget_exceeded`), the number of matches and a fingerprint
+    of every match, including those below the cutoff, so an approval also binds what the budget hid."""
     wanted = frozenset(question_terms)
-    empty = {"policy_version": policy.version, "included": [], "excluded": [], "excluded_omitted": 0, "matched": 0,
-             "scanned": len(turns),
-             "fingerprint": None, "budget": {"max_excerpts": policy.max_excerpts, "max_chars": policy.max_chars,
-                                             "used_chars": 0}}
-    if not wanted or not turns:
+    empty = {"policy_version": policy.version, "search": "words" if meaning is None else "words_and_meaning",
+             "included": [], "excluded": [], "excluded_omitted": 0, "matched": 0, "scanned": len(turns), "fingerprint": None,
+             "budget": {"max_excerpts": policy.max_excerpts, "max_chars": policy.max_chars, "used_chars": 0}}
+    if not turns or not (wanted or meaning):
         return empty
     found = [(turn, wanted.intersection(terms_of(turn["message"] + "\n" + turn["reply"]))) for turn in turns]
     frequency = {term: sum(term in matched for _, matched in found) for term in wanted}
     idf = {term: math.log(1 + len(turns) / count) for term, count in frequency.items() if count}
+    # A word no saved exchange contains still counts in what the message asks about: as rare as a word can be.
+    total = sum(sorted(idf.get(term, math.log(1 + len(turns))) for term in wanted))
 
-    def weight(text: str) -> float:
-        return sum(idf.get(term, 0.0) for term in wanted.intersection(terms_of(text)))
+    def shared(terms: Iterable[str]) -> float:
+        """The share, from 0 to 1, of the message's words (weighted by rarity) that `terms` holds."""
+        return sum(sorted(idf.get(term, 0.0) for term in terms)) / total if total else 0.0
 
-    need = min(policy.min_terms, len(wanted))
-    matches = [{"turn": turn, "terms": tuple(sorted(matched)), "score": round(1000 * sum(idf[t] for t in matched))}
-               for turn, matched in found if len(matched) >= need]
+    closest = {} if meaning is None else {t["id"]: round(max(meaning[t["id"]], default=0.0), 3) for t in turns}
+    # The closest exchange that may be quoted here: one that may not leave the device must not crowd out one that may.
+    best = max((closest[t["id"]] for t in turns if boundary != "cloud" or not t["restricted"]), default=0.0) if closest else 0.0
+    bar = max(policy.min_similarity, policy.near_best * best)
+    need = max(1, min(policy.min_terms, len(wanted)))
+    matches = []
+    for turn, matched in found:
+        near = closest.get(turn["id"])
+        by_words = len(matched) >= need and (near is None or (near >= policy.word_similarity
+                                                              and shared(matched) >= policy.min_word_share))
+        by_meaning = near is not None and near >= bar
+        if by_words or by_meaning:
+            matches.append({"turn": turn, "terms": tuple(sorted(matched)), "similarity": near,
+                            "via": "words_and_meaning" if by_words and by_meaning else "words" if by_words else "meaning",
+                            "score": round(1000 * (policy.word_weight * shared(matched) + (near or 0.0)))})
     if not matches:
         return empty
     matches.sort(key=lambda m: m["turn"]["id"])
@@ -132,12 +182,22 @@ def select(question_terms: Iterable[str], turns: list[dict], terms_of: Callable[
         turn = match["turn"]
         about = {"turn_id": turn["id"], "conversation_id": turn["conversation_id"], "title": turn["title"],
                  "created_at": turn["created_at"], "provider": turn["provider"], "model": turn["model"],
-                 "score": match["score"], "matched_terms": list(match["terms"])}
+                 "score": match["score"], "matched_terms": list(match["terms"]), "similarity": match["similarity"],
+                 "via": match["via"]}
         if boundary == "cloud" and turn["restricted"]:
             excluded.append({**about, "reason": "sensitive_cloud"})
             continue
+        near_passage: dict[int, float] = {}
+        if meaning is not None:
+            for (n, _), value in zip(chunks(turn["message"], turn["reply"]), meaning[turn["id"]]):
+                near_passage[n] = max(near_passage.get(n, 0.0), value)
+
+        def weigh(n: int, text: str) -> float:
+            value = near_passage.get(n, 0.0)
+            return (policy.word_weight * shared(wanted.intersection(terms_of(text)))
+                    + (value if value >= policy.word_similarity else 0.0))
         message = clip(turn["message"], policy.max_message_chars)
-        excerpt = _excerpt(turn["reply"], weight, policy)
+        excerpt = _excerpt(turn["reply"], weigh, policy)
         size = len(message) + len(excerpt)
         if len(included) >= policy.max_excerpts or used + size > policy.max_chars:
             excluded.append({**about, "reason": "budget_exceeded"})
