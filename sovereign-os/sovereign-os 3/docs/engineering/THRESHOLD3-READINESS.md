@@ -118,7 +118,7 @@ bash scripts/encrypted_backup.sh backup --image "/Volumes/<OfflineDisk>/vela-$(d
 bash scripts/encrypted_backup.sh verify --image "/Volumes/<OfflineDisk>/vela-$(date +%Y%m%d).sparseimage"
 ```
 
-Add `--header-file` with the running instance's `authorization.header` (0600, in Sovereign's state folder, removed when Sovereign stops; that is the vault's folder unless `SOVEREIGN_DB_PATH` puts the vault elsewhere). Rehearse on the same Mac first with `python3 scripts/backup_drill.py --header-file <that file>`.
+Add `--header-file` with the running instance's `authorization.header` (0600, in Sovereign's state folder, removed when Sovereign stops; that is the vault's folder unless `SOVEREIGN_DB_PATH` or `SOVEREIGN_STATE_DIR` separates them). Rehearse on the same Mac first with `python3 scripts/backup_drill.py --header-file <that file>`.
 
 ### Fresh-account restore drill (checklist)
 

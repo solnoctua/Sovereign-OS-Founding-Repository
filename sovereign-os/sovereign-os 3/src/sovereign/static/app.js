@@ -1060,7 +1060,7 @@ function validForgetResult(plan,result){
 // What Forget or deleting a claim does to saved conversations, in the server's own numbers.
 function conversationImpact(plan){
   if(!plan.exchanges_forgotten&&!plan.exchanges_kept)return "No saved conversation used it.";
-  return `${plan.exchanges_forgotten} saved exchange(s) in ${plan.conversations_affected} conversation(s) will be deleted: those that used it, and later ones that repeat it.`
+  return `${plan.exchanges_forgotten} saved exchange(s) will be deleted: those that used it, and later ones that repeat it. In all, ${plan.conversations_affected} conversation(s) will change.`
     +(plan.titles_cleared?` ${plan.titles_cleared} conversation title(s) you wrote will be cleared, because a title can repeat it.`:"")
     +(plan.exchanges_kept?` ${plan.exchanges_kept} other exchange(s) came after or quoted one that used it and do not seem to repeat it. They stay, unless you choose otherwise in the next step.`:"");
 }
@@ -1074,7 +1074,7 @@ async function forgetPlan(url,question){
   if(!same("records")||!same("claims")||all.exchanges_forgotten!==plan.exchanges_forgotten+plan.exchanges_kept)
     throw new Error("Your memory changed while this was being prepared. Nothing was deleted; try again.");
   if(!confirm(question(plan)))return null;
-  return confirm(`Also delete the ${plan.exchanges_kept} related exchange(s) that do not seem to repeat it?\n\n${plan.exchanges_kept_similar?`${plan.exchanges_kept_similar} of them share a rare word or a number with it. `:""}VELA compares words, so it can miss a rewording, a translation, another form of a word or a single word of a long text. What you keep can be sent to a model again later.\n\nOK deletes them too. Cancel keeps them and deletes only the rest.`)?{...all,everything:true}:plan;
+  return confirm(`Also delete the ${plan.exchanges_kept} related exchange(s) that do not seem to repeat it?\n\n${plan.exchanges_kept_similar?`${plan.exchanges_kept_similar} of them share a rare word or a number with it. `:""}VELA compares words, so it can miss a rewording, a translation, another form of a word or a single word of a long text. What you keep can be sent to a model again later.\n\nDeleting them too would change ${all.conversations_affected} conversation(s) in all and clear ${all.titles_cleared} title(s) you wrote.\n\nOK deletes them too. Cancel keeps them and deletes only the rest.`)?{...all,everything:true}:plan;
 }
 const forgetUrl=(url,plan)=>`${url}?expected_impact=${plan.impact_token}${plan.everything?"&everything=true":""}`;
 const exchangeKeys=plan=>plan.exchange_ids.map(i=>"exchange:"+i);
@@ -1186,7 +1186,7 @@ function drawRecords(){
         const planned=[...plan.records.map(x=>"record:"+x.id),...plan.claims.map(c=>"claim:"+c.id),...exchangeKeys(plan)];
         const r=await vaultChange(forgetUrl(url,plan),{method:"DELETE"},()=>purgeForgotten(planned,"unknown"),result=>validForgetResult(plan,result));
         state.selected.delete(record.id);purgeForgotten(planned);
-        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s), and ${r.exchanges_forgotten} saved exchange(s) from ${r.conversations_affected} conversation(s); conversations in this tab no longer show them.${r.exchanges_kept?` ${r.exchanges_kept} related exchange(s) were kept.`:""} Backups and provider copies are not covered.`;
+        const done=`Forgot ${r.records_forgotten} record revision(s) and ${r.claims_forgotten} derived claim(s), and ${r.exchanges_forgotten} saved exchange(s); ${r.conversations_affected} conversation(s) changed; conversations in this tab no longer show them.${r.exchanges_kept?` ${r.exchanges_kept} related exchange(s) were kept.`:""} Backups and provider copies are not covered.`;
         try{await refresh()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}).`,true);return}
         setStatus(done);
       }catch(e){setStatus(e.unknown?`The Forget's outcome is unknown (${e.message}): conversations in this tab that used these items were cleared.`:e.message,true)}

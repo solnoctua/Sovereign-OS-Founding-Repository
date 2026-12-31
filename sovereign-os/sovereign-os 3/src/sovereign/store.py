@@ -817,11 +817,24 @@ def _comparable(text: str, terms: dict[str, tuple[str, ...]]) -> tuple[set[str],
     return marks.union(*(terms[w] for w in words)), numbers
 
 
+def _literal(text: str) -> tuple[str, str]:
+    """A text as written, apart from case, width and spacing; and the same without the marks inside its numbers."""
+    text = " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+    return text, re.sub(r"(?<=\d)[^\w\s](?=\d)", "", text)
+
+
+def _holds(text: tuple[str, str], item: tuple[str, str]) -> bool:
+    """Whether a text holds the whole item, not as a part of a longer word or number."""
+    def edge(char: str) -> str:
+        return r"\d" if char.isdigit() else r"[^\W\d_]" if char.isalpha() else r"(?!)"
+    return any(i and i in t and re.search(f"(?<!{edge(i[0])}){re.escape(i)}(?!{edge(i[-1])})", t) for t, i in zip(text, item))
+
+
 def _repeating(forgotten: list[str], elsewhere: Iterable[str], candidates: dict) -> tuple[set, set]:
     """The keys of the `candidates` whose text repeats one of the `forgotten` ones, by its words; and of those that only
     share something telling with one, which is less than repeating it. Errs towards yes.
 
-    A text repeats one if it holds all its words and numbers, however common they are, or any number of `LONG_NUMBER` digits
+    A text repeats one if it holds it literally, or all its words and numbers, however common they are, or any number of `LONG_NUMBER` digits
     or more. Otherwise it repeats it if it holds a word (in a long text, two; in a very long one, four) that hardly occurs in
     the rest of the vault, any such number, or half of all its words. A word also counts inside a longer one. Nothing here
     sees a paraphrase, a translation or another form of a word. So the person is told how many exchanges are kept, and how
@@ -851,7 +864,12 @@ def _repeating(forgotten: list[str], elsewhere: Iterable[str], candidates: dict)
                 within[kind].setdefault(page[start:end], set()).add(term)
                 at = page.find(term, end) if inside else -1
     out, near = set(), set()
+    whole = [_literal(text) for text in forgotten]
     for key, (words, numbers) in found.items():
+        literal = _literal(candidates[key])
+        if any(_holds(literal, item) for item in whole):
+            out.add(key)
+            continue
         held = set().union(*(within[0].get(w, ()) for w in words))
         said = set().union(*(within[1].get(n, ()) for n in numbers))
         told = {n for n in said if counts[n] < COMMON or len(n) >= LONG_NUMBER}
@@ -940,31 +958,70 @@ def _bound_elsewhere(db: sqlite3.Connection, records: list[dict], claims: list[d
     return _walk(differ, dependents)
 
 
-def _rests_on_less(db: sqlite3.Connection, turn_ids: set[str], backup_turns: list[tuple], backup_refs: dict) -> set[str]:
-    """Those of these exchanges, held both here and in the backup, that rest here on less than in the backup: behind the
-    backup's one is a reference, or a link that leads nowhere, that is not behind this one. Asked once for what disclosure
+def _behind(lineage: _Lineage, refs: Mapping, bits: dict) -> dict[str, int]:
+    """For each exchange, everything it rests on as one number: a bit for every reference on the way back, and bit 0 if a
+    link there leads nowhere. `bits` gives each reference its bit. Linear, except that a cycle takes some more passes."""
+    sources, order, seen = lineage.sources(), [], set()
+    for start in lineage.ids:
+        stack = [(start, False)]
+        while stack:
+            name, done = stack.pop()
+            if done:
+                order.append(name)
+            elif name not in seen:
+                seen.add(name)
+                stack.append((name, True))
+                stack += [(source, False) for source in sources.get(name, ()) if source not in seen]
+    found = {name: int(name in lineage.broken) for name in order}
+    for name in order:
+        for ref in refs.get(name, ()):
+            found[name] |= 1 << bits.setdefault(ref, len(bits) + 1)
+    changed = True
+    while changed:                          # what an exchange rests on comes before it, so the second pass changes nothing
+        changed = False
+        for name in order:
+            value = found[name]
+            for source in sources.get(name, ()):
+                value |= found[source]
+            if value != found[name]:
+                found[name], changed = value, True
+    return found
+
+
+def _missing_here(db: sqlite3.Connection, turn_ids: set[str], backup_turns: list[tuple], backup_refs: dict) -> dict[str, tuple[set, bool]]:
+    """For these exchanges, held both here and in the backup: the references behind the backup's one that are not behind
+    this one, and whether only the backup's one rests on a link that leads nowhere. Compared once for what disclosure
     follows and once for what Forget follows, because only Forget counts the local exchanges in between."""
-    found: set[str] = set()
+    missing: dict[str, tuple[set, bool]] = {}
     if not turn_ids:
-        return found
+        return missing
     turns_here = db.execute("SELECT id, conversation_id, kind, items FROM conversation_turns ORDER BY conversation_id, seq").fetchall()
     refs_here: dict[str, set] = {}
     for turn_id, kind, item in db.execute("SELECT turn_id, item_kind, item_id FROM conversation_turn_refs"):
         refs_here.setdefault(turn_id, set()).add((kind, item))
-
-    def behind(lineage: _Lineage, sources: dict, refs: Mapping, turn_id: str) -> tuple[set, bool]:
-        reached = _walk([turn_id], sources)
-        return set().union(*(refs.get(t, ()) for t in reached)), bool(reached & lineage.broken)
-
+    bits: dict[tuple[str, str], int] = {}
+    less: dict[str, int] = {}
     for forget in (False, True):
-        here, there = _Lineage(turns_here, forget), _Lineage(backup_turns, forget)
-        sources_here, sources_there = here.sources(), there.sources()
-        for turn_id in turn_ids - found:
-            (refs, lost), (wanted, lost_there) = (behind(here, sources_here, refs_here, turn_id),
-                                                  behind(there, sources_there, backup_refs, turn_id))
-            if not wanted <= refs or lost_there and not lost:
-                found.add(turn_id)
-    return found
+        here = _behind(_Lineage(turns_here, forget), refs_here, bits)
+        there = _behind(_Lineage(backup_turns, forget), backup_refs, bits)
+        for turn_id in turn_ids:
+            lost = there[turn_id] & ~here[turn_id]
+            less[turn_id] = less.get(turn_id, 0) | (lost & ~1 if forget else lost)     # a lost link only limits disclosure
+    for turn_id, lost in less.items():
+        if lost:
+            missing[turn_id] = {ref for ref, bit in bits.items() if lost >> bit & 1}, bool(lost & 1)
+    return missing
+
+
+def _restrict_for_good(db: sqlite3.Connection, turn_id: str) -> None:
+    """Mark an exchange so that it never leaves this device, whatever happens to what it refers to."""
+    entries = _stored_items(db.execute("SELECT items FROM conversation_turns WHERE id=?", (turn_id,)).fetchone()[0])
+    if entries is None or any(e["id"] in (LINK_LOST, ITEMS_LOST) for e in entries):
+        return                              # restricted for good already
+    text = json.dumps(entries + [{"id": LINK_LOST, "type": "recall"}])
+    if len(text) > MAX_ITEMS:               # its own items no longer show that it used them: say so
+        text = json.dumps([{"id": ITEMS_LOST, "type": "recall"}])
+    db.execute("UPDATE conversation_turns SET items=? WHERE id=?", (text, turn_id))
 
 
 def _merge_conversations(db: sqlite3.Connection, conversations: list[dict], elsewhere: set[tuple[str, str]]) -> dict:
@@ -974,8 +1031,9 @@ def _merge_conversations(db: sqlite3.Connection, conversations: list[dict], else
     - Tombstones dominate: a turn that uses an item this vault does not hold now (forgotten here or in the backup, not
       restored, or `elsewhere`: resting here on another item than in the backup) stays out with everything that rests on
       it, and with the manual title, counted in `cleared`: what Forget would have left. So does a turn that quotes one
-      whose id belongs to another exchange here, or to the same exchange resting here on less than in the backup
-      (`_rests_on_less`): the link would lose a restriction, or a reference Forget needs.
+      whose id belongs to another exchange here.
+    - A restored turn can quote an exchange that rests here on less than in the backup. It takes over what is missing
+      (`_missing_here`), so it loses no restriction and no reference Forget needs.
     - A restored turn can quote one that is in the backup but not here, because its conversation is here without it. The
       link leads nowhere, so the turn is restricted; it takes over the references of everything behind that link, so a
       later Forget still reaches it (F-8).
@@ -989,8 +1047,6 @@ def _merge_conversations(db: sqlite3.Connection, conversations: list[dict], else
             existing.add(turn["id"])
             if tuple(row) != (turn["message"], turn["reply"]):
                 replaced.add(turn["id"])
-    quoted = {t for t in existing - replaced if not existing.issuperset(lineage.dependents.get(t, ()))}
-    replaced |= _rests_on_less(db, quoted, turns_in, refs_of)
     live = {("record", r[0]) for r in db.execute("SELECT id FROM records")}
     live |= {("claim", r[0]) for r in db.execute("SELECT id FROM claims")}
     live -= elsewhere
@@ -1022,6 +1078,15 @@ def _merge_conversations(db: sqlite3.Connection, conversations: list[dict], else
         counts["conversations_restored"] += 1
         counts["conversation_turns_restored"] += kept
         counts["conversation_turns_withheld"] += withheld
+    # After the turns are in, because a link of an exchange here may have led to one of them.
+    quotes = {turn["id"]: existing.intersection(_recall_links(turn["items"]) or ()) for turn in restored}
+    missing = _missing_here(db, set().union(*quotes.values()), turns_in, refs_of)
+    for turn_id, names in quotes.items() if missing else ():
+        for refs, lost in (missing[name] for name in names if name in missing):
+            db.executemany("INSERT OR IGNORE INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
+                           [(turn_id, *ref) for ref in sorted(refs)])
+            if lost:
+                _restrict_for_good(db, turn_id)
     absent = lineage.ids - existing - {turn["id"] for turn in restored}
     behind: dict[str, set] = {}
     sources = lineage.sources() if absent else {}
@@ -1056,6 +1121,12 @@ class Vault:
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_turn_refs'").fetchone():
                     raise RuntimeError("Vault reports schema 6 but lacks its conversation tables; refusing rather than guessing.")
                 db.execute(RESTORES_TABLE)
+                # Only a backup restored by an earlier draft can have left numbers no later backup could carry.
+                db.execute("UPDATE conversations SET cleared=? WHERE cleared>?", (MAX_COUNTER, MAX_COUNTER))
+                for (conversation,) in db.execute("SELECT DISTINCT conversation_id FROM conversation_turns WHERE seq>?",
+                                                  (MAX_COUNTER,)).fetchall():
+                    held = db.execute("SELECT id FROM conversation_turns WHERE conversation_id=? ORDER BY seq", (conversation,)).fetchall()
+                    db.executemany("UPDATE conversation_turns SET seq=? WHERE id=?", [(n, t[0]) for n, t in enumerate(held, 1)])
                 db.execute("COMMIT")
                 return
             if version == 5:
@@ -1419,13 +1490,7 @@ class Vault:
         db.executemany("UPDATE conversations SET custom_title=NULL WHERE id=?", [(c,) for c in titles])
         db.executemany("DELETE FROM conversation_turn_refs WHERE item_kind=? AND item_id=?", items)
         for turn_id in restricted:
-            entries = _stored_items(db.execute("SELECT items FROM conversation_turns WHERE id=?", (turn_id,)).fetchone()[0])
-            if entries is None or any(e["id"] in (LINK_LOST, ITEMS_LOST) for e in entries):
-                continue                                                      # restricted for good already
-            text = json.dumps(entries + [{"id": LINK_LOST, "type": "recall"}])
-            if len(text) > MAX_ITEMS:       # its own items no longer show that it used them: say so
-                text = json.dumps([{"id": ITEMS_LOST, "type": "recall"}])
-            db.execute("UPDATE conversation_turns SET items=? WHERE id=?", (text, turn_id))
+            _restrict_for_good(db, turn_id)
         if removed != len(gone):
             raise RuntimeError("Forget effect diverged from its plan; nothing was changed.")   # rolls back
         return removed
@@ -1765,11 +1830,6 @@ class Vault:
                 self._remove_turns(db, {conversation_id: {replaces}})
             seq = db.execute("SELECT coalesce(max(seq), 0) + 1 FROM conversation_turns WHERE conversation_id=?",
                              (conversation_id,)).fetchone()[0]
-            if seq > MAX_COUNTER:           # only a backup restored by an earlier draft can have left such a number
-                held = [r[0] for r in db.execute("SELECT id FROM conversation_turns WHERE conversation_id=? ORDER BY seq",
-                                                 (conversation_id,))]
-                db.executemany("UPDATE conversation_turns SET seq=? WHERE id=?", [(n, t) for n, t in enumerate(held, 1)])
-                seq = len(held) + 1
             db.execute("""INSERT INTO conversation_turns(id, conversation_id, seq, kind, message, reply, provider, model,
                           reported_model, usage, items, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                        (turn_id, conversation_id, seq, kind, message, reply, provider, model, reported_model,

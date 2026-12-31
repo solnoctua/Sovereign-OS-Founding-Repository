@@ -15,7 +15,7 @@
 ## Decision
 
 **Versions** (`PRAGMA user_version`): 5 = the ADR-0006 schema; 6 = this schema. Schema 6 is schema 5 plus three
-conversation tables, one index and two triggers. The migration is additive and runs in one transaction: 5 → 6, and
+conversation tables, one index and two triggers, and since 2026-12-31 the one-row table `restores` (*Repairs*, 5). The migration is additive and runs in one transaction: 5 → 6, and
 0 → 6 or 4 → 6 together with the existing steps. No existing table, trigger, index or row changes. Tested by
 `tests/test_saved_conversations.py::test_schema_5_vault_migrates_additively_to_6` and the extended schema 5 tests.
 
@@ -31,7 +31,7 @@ conversation tables, one index and two triggers. The migration is additive and r
 | Atomic deletion of known dependencies | `conversation_turn_refs` names every record and claim a stored reply was compiled with (`included` only). Forget, claim deletion and a trusted restore delete every exchange that used the item, and those resting on one of these whose own text repeats it, in the transaction that writes the tombstone (`Vault._forget_exchanges`, ADR-0015 decision 6). The triggers `conversations_forget_record` (on `tombstones`) and `conversations_forget_claim` (on `claim_tombstones`) stay as the storage layer's own guard. **Their limit:** a tombstone written by raw SQL reaches only exchanges that hold a direct reference, and the later ones of the same conversation; not exchanges in other conversations that quote them |
 | Indirectly derived content (§6.2 suffix rule) | **Narrowed on 2026-12-31** (ADR-0015 decision 6). Every turn that used a forgotten item is deleted. A later turn is deleted when its own text repeats the item, or when the person asks for everything; otherwise it stays. The conversation's manual title is cleared and `cleared` counts the removed turns, so the interface can say what happened. Turns that only *listed* a forgotten item were never stored with it, because item text is not stored |
 | Fence for a change during a call | Before storing, in the write transaction, the server checks everything the reply was written from (*Repairs*, 2). If any of it is gone, nothing is stored (`saved: {stored: false, reason: "forgotten"}` or `"history_changed"`) |
-| Export and restore | **Backups never contain conversations**: the backup format names its tables, and format 3 is unchanged. A trusted restore **deletes every saved conversation** in its own transaction (founder decision of 2026-11-29). An untrusted import adds no tombstones and leaves conversations alone |
+| Export and restore | *Until 2026-12-31; replaced by ADR-0020, which backs conversations up and keeps those already here.* **Backups never contain conversations**: the backup format names its tables, and format 3 is unchanged. A trusted restore **deletes every saved conversation** in its own transaction (founder decision of 2026-11-29). An untrusted import adds no tombstones and leaves conversations alone |
 | Storage bounds | Per-field CHECKs above. The number of conversations is not bounded yet; listing is a single query |
 | Historical corrections | A correction supersedes a record without forgetting it, so saved turns are kept. A reopened turn shows the current stored row for each item, read from the vault, never a stored copy |
 | Deleting one conversation | `DELETE /api/conversations/{id}` deletes the row; turns and refs cascade. `secure_delete` is on for every operation connection. No claim is made about WAL, backups or the filesystem |
@@ -57,8 +57,9 @@ All endpoints are same-origin and loopback only. They were unauthenticated when 
 - `PATCH /api/conversations/{id}` takes `{title?: string|null, archived?: bool}`.
 - `DELETE /api/conversations/{id}` and `DELETE /api/conversations/{id}/turns/{turn}` delete a conversation or one
   exchange.
-- `/api/ask` takes the optional `conversation_id`, `turn_id` and `replaces` (regeneration). These are storage
-  metadata only: they are never sent to a provider and never part of the disclosure plan or token.
+- `/api/ask` takes the optional `conversation_id`, `turn_id` and `replaces` (regeneration). They are never
+  sent to a provider. When written they were storage metadata only; since ADR-0007 §20 and ADR-0015 the conversation id also
+  decides which history may be sent and which conversation recall leaves out.
 
 ## Consequences and risks
 
@@ -111,7 +112,7 @@ From the reviews of PR 35 and PR 36 and of the lineage work, each reproduced by 
    not in backups, because it says something about this file only.
 6. **Position numbers stay small.** A restored conversation whose numbers exceed 2³¹ is numbered again in the same order,
    and `cleared` is capped there, so the next reply and the next backup always work. A vault that already holds such a
-   number is repaired by the next saved reply.
+   number is repaired when it is opened.
 7. **A preview without a conversation id cannot carry history to a cloud model** (`unsaved_history`): nothing says what
    that text was written from. The page always sends the id.
 
