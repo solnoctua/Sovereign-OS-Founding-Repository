@@ -96,7 +96,7 @@ function afterSave(chat,saved){
 }
 function storedTurn(t){
   const turn={id:t.id,message:t.message,reply:t.reply,provider:t.provider,model:t.model,reportedModel:t.reported_model,usage:t.usage,
-    status:t.kind==="local"?"local":"done",context:{included:t.included,excluded:[],recall:{included:t.recalled||[],excluded:[]}},pins:[],visuals:true,options:{},seq:0,stored:true};
+    status:t.kind==="local"?"local":"done",context:{included:t.included,excluded:[],recall:{included:t.recalled||[],excluded:[]}},pins:[],visuals:true,options:{},seq:0,stored:true,refs:t.refs||[]};
   remember(turn);return turn;
 }
 async function loadConversations(){
@@ -194,7 +194,9 @@ function remember(turn){
   const ctx=turn.context||turn.plan;
   // An earlier conversation this turn quotes (ADR-0015) brings the vault items it depended on: Forget reaches both.
   const quoted=(ctx?.recall?.included||[]).flatMap(r=>r.refs||[]);
-  turn.used=[...(ctx?.included||[]).map(itemKey),...quoted];turn.listed=[...turn.used,...(ctx?.excluded||[]).map(itemKey)];
+  // `refs`: a reopened turn's durable dependencies as the server holds them. They stand even when an item or a quoted
+  // conversation can no longer be shown, so a later Forget still clears this turn in the tab as it does on the server.
+  turn.used=[...new Set([...(ctx?.included||[]).map(itemKey),...quoted,...(turn.refs||[])])];turn.listed=[...turn.used,...(ctx?.excluded||[]).map(itemKey)];
 }
 const usesForgotten=turn=>(turn.used||[]).some(k=>state.forgotten.has(k));
 const listsForgotten=turn=>(turn.listed||[]).some(k=>state.forgotten.has(k));
@@ -609,7 +611,7 @@ function reviewCard(chat,turn){
   if(plan.excluded.length)card.append(itemsDetails(`Considered but not used (${plan.excluded.length})`,plan.excluded,false));
   if(plan.recall?.matched){
     card.append(recallDetails(`Earlier conversations to send (${plan.recall.included.length})`,plan.recall.included,plan.recall.included.length>0&&plan.recall.included.length<=3));
-    if(plan.recall.excluded.length)card.append(recallDetails(`Earlier conversations found but not sent (${plan.recall.excluded.length})`,plan.recall.excluded,false));
+    if(plan.recall.excluded.length){const more=plan.recall.excluded_omitted||0;card.append(recallDetails(`Earlier conversations found but not sent (${plan.recall.excluded.length+more})`+(more?` · first ${plan.recall.excluded.length} listed`:""),plan.recall.excluded,false))}
   }
   if(plan.outbound){const d=el("details","payload");d.append(el("summary","","Exact payload"),el("pre","",plan.outbound.messages.map(m=>`[${m.role}]\n${m.content}`).join("\n\n")));card.append(d)}
   if(plan.outbound?.request){const wire=el("details","request-profile");wire.append(el("summary","","Exact provider body including visual instructions"),el("pre","",JSON.stringify(plan.outbound.request,null,2)));card.append(wire)}
