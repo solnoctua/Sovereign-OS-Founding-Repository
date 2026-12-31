@@ -16,11 +16,27 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from starlette._utils import get_route_path     # the router's own function: the check and the router must agree
+from starlette.datastructures import Headers
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import access, builder_view, context, private_files, provenance, providers, store, usage
 from .claims import STATUSES, TransitionError
 from .store import ForgetImpactChanged, Vault
+
+
+class SocketGuard:
+    """The HTTP middleware never sees a WebSocket, so a later-added one is checked here, by the same rule."""
+
+    def __init__(self, app, refused):
+        self.app, self.refused = app, refused
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "websocket" and self.refused(scope, Headers(scope=scope)):
+            await receive()
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await self.app(scope, receive, send)
 
 
 class SessionIn(BaseModel):
@@ -192,18 +208,24 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
         return JSONResponse({"detail": [{"type": e.get("type"), "loc": list(e.get("loc", ())), "msg": e.get("msg")}
                                         for e in exc.errors()]}, status_code=422)
 
+    def refusal(scope, headers):
+        return access.refusal(guard, scope, get_route_path(scope), headers, store.MAX_BACKUP_BYTES + 4096)
+    app.add_middleware(SocketGuard, refused=refusal)
+
     @app.middleware("http")
     async def guarded(request: Request, call_next):
         # The one place a request is let in: address, Host, Origin, token, type and size (ADR-0019). Refusals carry the
         # same response headers as everything else.
-        refused = access.refusal(guard, request.scope, request.headers, store.MAX_BACKUP_BYTES + 4096)
+        refused = refusal(request.scope, request.headers)
         if refused:
             response = JSONResponse({"detail": refused[1]}, status_code=refused[0])
             if refused[0] == 401:
                 response.headers["WWW-Authenticate"] = "Bearer"
+                if nonce := access.nonce_in(request.headers):       # lets the owner's readiness check know who refused
+                    response.headers[access.PROOF_HEADER] = access.server_proof(guard.secret, nonce)
         else:
             response = await call_next(request)
-        path = request.scope["path"]
+        path = get_route_path(request.scope)
         response.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; connect-src 'self'; "
             "img-src 'none'; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
             "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
@@ -213,7 +235,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
                 "form-action 'none'; base-uri 'none'; sandbox allow-scripts")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if path == "/api" or path.startswith("/api/"):
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"      # another site gets no handle on this window
+        if access.in_api(path):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -247,13 +270,19 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
     @app.post(access.SESSION_PATH)
     async def open_session(body: SessionIn):
         # The only route that needs no token: it trades a one-time code for one. `async`, so a code is used once.
-        try:
-            token = guard.exchange(body.code)
-        except access.TooManyGuesses:
-            raise HTTPException(429, "Too many failed attempts. Wait a minute, then use a new link.")
+        token = guard.exchange(body.code)
         if token is None:
             raise HTTPException(401, "This link was already used or has expired.")
-        return {"token": token}
+        return {"token": token, "proof_key": access.proof_key(guard.secret, token)}
+
+    @app.get(access.PROOF_PATH)
+    async def prove(request: Request):
+        # Asked before each request of the page, so nothing personal goes to another program that took the port.
+        nonce = access.nonce_in(request.headers)
+        if nonce is None:
+            raise HTTPException(422, "A nonce is required.")
+        token = request.headers["authorization"].partition(" ")[2]
+        return {"proof": access.server_proof(access.proof_key(guard.secret, token), nonce)}
 
     @app.get("/api/ui/schema")
     def ui_schema():
@@ -288,12 +317,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None) -> Fast
 
     @app.put("/api/preferences")
     def save_preferences(body: PreferencesIn):
-        path = _preferences_path(vault.path)
-        tmp = path.with_name(path.name + ".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as out:
-            json.dump({"theme": body.theme}, out)
-        os.replace(tmp, path)
+        private_files.write_private(_preferences_path(vault.path), json.dumps({"theme": body.theme}))
         return read_preferences(vault.path)
 
     @app.get("/api/builder")

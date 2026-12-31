@@ -6,8 +6,10 @@ import re
 import threading
 import time
 
+from fastapi import FastAPI, WebSocket
 import pytest
 from starlette.routing import Route
+from starlette.websockets import WebSocketDisconnect
 from starlette.testclient import TestClient     # deliberately not the authenticated one from conftest
 import uvicorn
 
@@ -84,6 +86,7 @@ def test_the_interface_itself_loads_without_a_token(client):
     for path in ("/", "/ui.js", "/ui.css", "/assets/access.js", "/playground", "/artifact-sandbox"):
         response = client.get(path)
         assert response.status_code == 200 and response.headers["referrer-policy"] == "no-referrer"
+        assert response.headers["cross-origin-opener-policy"] == "same-origin"
         assert SECRET not in response.text
 
 
@@ -120,13 +123,53 @@ def test_an_expired_future_altered_or_foreign_code_is_refused(app, client):
     assert client.post("/api/session", json={"code": good}).status_code == 200
 
 
-def test_guesses_are_bounded_and_the_bound_passes(app, client):
-    clock = app.state.access._clock = Clock()
-    for _ in range(access.MAX_FAILED_CODES):
+def test_wrong_codes_never_keep_the_owner_out(client):           # F-7
+    for _ in range(200):
         assert client.post("/api/session", json={"code": "1.guess.0"}).status_code == 401
-    assert client.post("/api/session", json={"code": access.one_time_code(SECRET, clock.now)}).status_code == 429
-    clock.now += access.FAILED_WINDOW + 1
-    assert client.post("/api/session", json={"code": access.one_time_code(SECRET, clock.now)}).status_code == 200
+    assert client.post("/api/session", json={"code": access.one_time_code(SECRET)}).status_code == 200
+
+
+@pytest.mark.parametrize("how", ["root_path", "mounted"])
+def test_the_token_is_needed_whatever_the_root_path(app, how):   # F-2
+    if how == "mounted":
+        served = FastAPI()
+        served.mount("/vela", app)
+        client = TestClient(served)
+    else:
+        client = TestClient(app, root_path="/vela")
+    for prefix in ("/vela", *([""] if how == "root_path" else [])):
+        for method, path in (("GET", "/api/memories"), ("GET", "/api/export"), ("POST", "/api/memories"), ("GET", "/api/none")):
+            assert client.request(method, prefix + path, json={"content": "x"} if method == "POST" else None).status_code == 401, (prefix, path)
+        assert client.get(prefix + "/api/memories", headers=bearer(SECRET)).status_code == 200
+        assert client.post(prefix + "/api/session", json={"code": access.one_time_code(SECRET)}).status_code == 200
+
+
+def test_a_later_websocket_under_the_api_needs_a_token(app, client):    # F-13
+    async def talk(socket: WebSocket):
+        await socket.accept()
+        await socket.send_text("open")
+        await socket.close()
+    app.add_api_websocket_route("/api/ws", talk)
+    app.add_api_websocket_route("/api/session", talk)
+    for path in ("/api/ws", "/api/session"):
+        for headers in ({}, bearer("wrong"), {**bearer(SECRET), "Origin": "http://127.0.0.1:9999"}, {**bearer(SECRET), "Host": "evil"}):
+            with pytest.raises(WebSocketDisconnect):
+                with client.websocket_connect(path, headers=headers) as socket:
+                    socket.receive_text()
+        with client.websocket_connect(path, headers=bearer(SECRET)) as socket:
+            assert socket.receive_text() == "open"
+
+
+def test_a_refusal_and_a_session_prove_who_answered(client):
+    nonce = "ab" * 32
+    refused = client.get("/api/memories", headers={access.NONCE_HEADER: nonce})
+    assert refused.status_code == 401 and refused.headers[access.PROOF_HEADER] == access.server_proof(SECRET, nonce)
+    assert access.PROOF_HEADER not in client.get("/api/memories", headers={access.NONCE_HEADER: "x"}).headers
+    session = client.post("/api/session", json={"code": access.one_time_code(SECRET)}).json()
+    assert client.get(access.PROOF_PATH, headers={access.NONCE_HEADER: nonce}).status_code == 401
+    assert client.get(access.PROOF_PATH, headers=bearer(session["token"])).status_code == 422
+    proof = client.get(access.PROOF_PATH, headers={**bearer(session["token"]), access.NONCE_HEADER: nonce}).json()["proof"]
+    assert proof == access.server_proof(session["proof_key"], nonce) and proof != refused.headers[access.PROOF_HEADER]
 
 
 def test_a_session_ends_when_idle_and_with_the_server(app, client, tmp_path):
@@ -254,7 +297,7 @@ def test_the_interface_calls_the_api_only_through_the_one_helper():
     for path in STATIC.glob("*.js"):
         text = path.read_text("utf-8")
         bare = re.findall(r"(?<![\w.])fetch\(|XMLHttpRequest|EventSource|WebSocket|sendBeacon|location\.href\s*=", text)
-        assert len(bare) == (2 if path.name == "access.js" else 0), (path.name, bare)
+        assert len(bare) == (3 if path.name == "access.js" else 0), (path.name, bare)
     for page in STATIC.glob("*.html"):
         text = page.read_text("utf-8")
         assert not re.search(r"""(?:href|src|action)=["']/api""", text)

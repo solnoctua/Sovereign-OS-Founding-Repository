@@ -4,7 +4,7 @@
 // opened. While the page is locked, requests wait; the draft and the open conversation stay in the tab.
 const SovereignAccess=(()=>{
   const COMMAND="python -m sovereign open";
-  let token=null,opening=0,dialog=null,note=null,release=null,unlocked=new Promise(done=>{release=done});
+  let token=null,key=null,opening=0,dialog=null,note=null,release=null,unlocked=new Promise(done=>{release=done});
   const make=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node};
   function show(message){
     if(!dialog){
@@ -27,7 +27,7 @@ const SovereignAccess=(()=>{
     if(!dialog.open)dialog.showModal();
   }
   function lock(message){
-    if(token){token=null;unlocked=new Promise(done=>{release=done})}
+    if(token){token=key=null;unlocked=new Promise(done=>{release=done})}
     show(message);
   }
   const codeIn=text=>/#code=([A-Za-z0-9._-]{1,200})$/.exec(text.trim())?.[1];
@@ -36,7 +36,10 @@ const SovereignAccess=(()=>{
     try{
       const r=await fetch("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
       const data=await r.json();
-      if(r.ok&&typeof data.token==="string"){token=data.token;release();dialog?.close();return}
+      if(r.ok&&typeof data.token==="string"){
+        key=await crypto.subtle.importKey("raw",encoder.encode(data.proof_key),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+        token=data.token;release();dialog?.close();return;
+      }
       message=typeof data.detail==="string"?data.detail:"This link could not be used.";
     }catch{}finally{opening--}
     if(!token)show(message);        // a stale link never locks a page that is open
@@ -55,15 +58,38 @@ const SovereignAccess=(()=>{
       unlocked.then(()=>{signal.removeEventListener("abort",stop);done()});
     });
   }
+  // After Sovereign stops, another program, even another account's, can take its address. Before every request the server
+  // must answer a fresh challenge with a key it gave this page once and that is never sent again.
+  const encoder=new TextEncoder(),hex=bytes=>[...new Uint8Array(bytes)].map(b=>b.toString(16).padStart(2,"0")).join("");
+  const unsent=message=>Object.assign(new Error(message),{status:401});   // a refusal: the vault is certainly unchanged
+  async function prove(used,signal){
+    const nonce=hex(crypto.getRandomValues(new Uint8Array(32))),expected=crypto.subtle.sign("HMAC",key,encoder.encode("sovereign.server-proof.v1:"+nonce));
+    const response=await fetch("/api/session/proof",{headers:{Authorization:`Bearer ${used}`,"X-Sovereign-Nonce":nonce},signal,cache:"no-store"});
+    if(response.status===401){await response.body?.cancel();return false}
+    let data=null;try{data=await response.json()}catch(e){if(signal?.aborted)throw e}
+    if(data?.proof===hex(await expected))return true;
+    if(token===used)lock("Another program answered at Sovereign's address. Your text was not sent to it. Check that Sovereign is running before you unlock.");
+    throw unsent("Sovereign itself did not answer. Nothing was sent.");
+  }
+  // The check delays a change by one round trip. A tab closed in that moment would drop it, so the browser asks first.
+  let changing=0;
+  window.addEventListener("beforeunload",e=>{if(changing)e.preventDefault()});
+  async function proveFor(change,used,signal){
+    changing+=change;
+    try{return await prove(used,signal)}finally{changing-=change}
+  }
   async function request(path,options={}){
+    const change=Boolean(options.method&&options.method!=="GET");
     if(!path.startsWith("/api/"))throw new Error("Only this application's own API is called with the session.");
     for(;;){
       if(!token){if(!opening)show();await waiting(options.signal)}
-      const used=token,response=await fetch(path,{...options,headers:{...(options.headers||{}),Authorization:`Bearer ${used}`}});
+      const used=token;
+      if(!await proveFor(change,used,options.signal)){if(token===used)lock("This session ended.");if(!change)continue;throw unsent("Locked. Nothing was sent. Unlock the page, then try again.")}
+      const response=await fetch(path,{...options,headers:{...(options.headers||{}),Authorization:`Bearer ${used}`}});
       if(response.status!==401)return response;
       if(token===used)lock("This session ended.");
       // A refused read is asked again after unlocking. A refused change is reported: the person decides to repeat it.
-      if(options.method&&options.method!=="GET")return response;
+      if(change)return response;
       await response.body?.cancel();
     }
   }

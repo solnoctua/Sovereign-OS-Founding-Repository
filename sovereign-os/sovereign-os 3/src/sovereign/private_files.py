@@ -7,6 +7,7 @@ copy it or to start fresh. Messages name paths and commands, never anything a va
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -35,7 +36,7 @@ def default_folder() -> Path:
 def _outside_git(folder: Path) -> None:
     resolved = folder.resolve()
     if any((parent / ".git").exists() for parent in (resolved, *resolved.parents)):
-        raise Refused(f"The private folder must be outside every Git worktree: {folder}\n"
+        raise Refused(f"The private folder must be outside every Git worktree, where a commit could publish it: {folder}\n"
                       "Name another place with SOVEREIGN_DB_PATH (the vault file) and SOVEREIGN_STATE_DIR (a folder).")
 
 
@@ -81,8 +82,7 @@ def prepare_vault(copy_existing: bool = False, start_fresh: bool = False) -> Pat
     """The vault file to open: present, 0600, in an owner-only folder. Raises Refused before anything is opened."""
     configured = os.getenv("SOVEREIGN_DB_PATH")
     vault = Path(configured).expanduser().absolute() if configured else default_folder() / "sovereign.db"
-    if not configured:
-        _outside_git(vault.parent)
+    _outside_git(vault.parent)
     earlier = None if configured or os.path.lexists(vault) else _earlier_vault()
     if copy_existing and earlier is None:
         raise Refused("There is nothing to copy: the vault already exists, or no earlier data/sovereign.db was found. "
@@ -95,6 +95,8 @@ def prepare_vault(copy_existing: bool = False, start_fresh: bool = False) -> Pat
             "  python -m sovereign --copy-existing   copy it across (the original stays where it is)\n"
             "  python -m sovereign --start-fresh     begin with an empty vault")
     private_folder(vault.parent)
+    if not configured:
+        _remove_unfinished_copies(vault.parent)
     for suffix in SIDECARS:
         _private_file(vault.with_name(vault.name + suffix))
     if copy_existing:
@@ -103,6 +105,13 @@ def prepare_vault(copy_existing: bool = False, start_fresh: bool = False) -> Pat
     with contextlib.suppress(FileExistsError):
         os.close(os.open(vault, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     return vault
+
+
+def _remove_unfinished_copies(folder: Path) -> None:
+    """What `_copy` leaves if it is killed: a partial copy, or a second name of a finished one. The original has it all."""
+    for left in folder.glob(".copying-*"):
+        if stat.S_ISREG(left.lstat().st_mode):
+            left.unlink()
 
 
 def _copy(source: Path, vault: Path) -> None:
@@ -151,6 +160,17 @@ def write_private(path: Path, text: str) -> None:
     except BaseException:
         Path(name).unlink(missing_ok=True)
         raise
+
+
+def hold_state_folder() -> int:
+    """One server per state folder, so `open` always means that one. The lock ends with the process, however it ends."""
+    held = os.open(state_folder(), os.O_RDONLY)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(held)
+        raise Refused("Sovereign is already running. Open it with: python -m sovereign open") from None
+    return held
 
 
 def write_run(port: int, secret: str) -> None:

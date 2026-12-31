@@ -69,6 +69,16 @@ def test_default_folder_inside_a_git_worktree_is_refused(home):
     assert not private_files.default_folder().exists()
 
 
+def test_a_chosen_vault_inside_a_git_worktree_is_refused(home, tmp_path, monkeypatch):   # F-3
+    (home / "link").symlink_to(Path.cwd())
+    for chosen in (Path.cwd() / "data/my.db", home / "link/my.db", "my.db"):
+        monkeypatch.setenv("SOVEREIGN_DB_PATH", str(chosen))
+        for attempt in (private_files.prepare_vault, create_app):
+            with pytest.raises(private_files.Refused, match="outside every Git worktree"):
+                attempt()
+    assert os.listdir(Path.cwd()) == [".git"]
+
+
 def test_db_path_still_overrides_and_is_checked(home, tmp_path, monkeypatch):
     old_vault(Path.cwd())                                   # not asked about when the person names a vault
     chosen = tmp_path / "chosen" / "my.db"
@@ -187,6 +197,26 @@ def test_a_failed_copy_makes_no_vault(home, tmp_path, problem, monkeypatch):
         lock.close()
 
 
+@pytest.mark.parametrize("moment", ["backup", "unlink"])
+def test_a_copy_killed_part_way_does_not_block_the_next_start(home, monkeypatch, moment):   # F-9
+    earlier = old_vault(Path.cwd())
+    before = earlier.read_bytes()
+    child = os.fork()
+    if not child:                                           # the process dies at once, as with SIGKILL or a power cut
+        if moment == "unlink":
+            os.unlink = Path.unlink = lambda *a, **k: os._exit(9)      # after the copy has its final name
+        else:
+            os.link = lambda *a, **k: os._exit(9)                      # before it has
+        private_files.prepare_vault(copy_existing=True)
+        os._exit(0)
+    assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 9
+    assert any(p.name.startswith(".copying-") for p in private_files.default_folder().iterdir())
+    vault = private_files.prepare_vault(copy_existing=moment == "backup")
+    assert [r["content"] for r in store.Vault(str(vault)).search(CANARY)] == [CANARY]
+    assert os.listdir(vault.parent) == ["sovereign.db"] and vault.lstat().st_nlink == 1
+    assert earlier.read_bytes() == before
+
+
 # --- The real command ------------------------------------------------------------------------------------------------
 def free_port():
     with socket.socket() as probe:
@@ -229,7 +259,7 @@ def call(port, path, token=None, body=None):
 CODE = r"http://127\.0\.0\.1:\d+/#code=([\w.-]+)\s"
 
 
-@pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])     # F-10: a closed terminal
 def test_start_open_enter_and_stop(home, stop):
     port = free_port()
     ours, theirs = pty.openpty()
@@ -261,6 +291,8 @@ def test_start_open_enter_and_stop(home, stop):
 
         busy = subprocess.run(command("--no-browser", "--port", str(port)), cwd=home, env=environment(home), capture_output=True, text=True)
         assert busy.returncode == 1 and "is in use" in busy.stderr and "Traceback" not in busy.stderr
+        other = subprocess.run(command("--no-browser", "--port", str(free_port())), cwd=home, env=environment(home), capture_output=True, text=True, timeout=20)
+        assert other.returncode == 1 and "already running" in other.stderr      # F-11: one server per state folder
         assert json.loads((folder / private_files.RUN_FILE).read_text()) == run
     finally:
         server.send_signal(stop)
@@ -269,6 +301,31 @@ def test_start_open_enter_and_stop(home, stop):
     assert not (folder / private_files.RUN_FILE).exists() and not (folder / private_files.HEADER_FILE).exists()
     closed = subprocess.run(command("open", "--no-browser"), cwd=home, env=environment(home), capture_output=True, text=True)
     assert closed.returncode == 1 and "not running" in closed.stderr
+
+
+@pytest.mark.parametrize("same_port", [True, False])
+def test_of_simultaneous_starts_exactly_one_serves(home, same_port):      # F-11
+    port = free_port()
+    ports = [port] * 4 if same_port else [port] + [free_port() for _ in range(3)]
+    starts = [subprocess.Popen(command("--no-browser", "--port", str(p)), cwd=home, env=environment(home), stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for p in ports]
+    try:
+        deadline = time.monotonic() + 40
+        while sum(s.poll() is None for s in starts) > 1:
+            assert time.monotonic() < deadline
+            time.sleep(0.1)
+        [server] = [s for s in starts if s.poll() is None]
+        for refused in (s for s in starts if s is not server):
+            error = refused.communicate()[1]
+            assert refused.returncode == 1 and "Traceback" not in error and ("already running" in error or "is in use" in error), error
+        while (run := private_files.read_run()) is None:
+            assert time.monotonic() < deadline
+            time.sleep(0.1)
+        assert run["pid"] == server.pid and call(run["port"], "/api/health", run["secret"])[0] == 200
+    finally:
+        for start in starts:
+            start.kill()
+            start.communicate()
 
 
 def test_the_command_refuses_before_opening_an_earlier_or_unsafe_vault(home):

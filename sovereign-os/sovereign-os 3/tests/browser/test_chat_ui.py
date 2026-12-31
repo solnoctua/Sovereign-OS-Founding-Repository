@@ -597,12 +597,14 @@ def test_vela_saved_conversations_archive_reopen_delete_and_follow_forget(page, 
     page.click("#new-chat")
     say(page, "Harbor sync interval", "local")
     expect(page.locator(".msg.local")).to_contain_text("Harbor syncs every 5 minutes.")
+    page.wait_for_load_state("networkidle")                              # the list changes before the server has saved it
     page.reload()                                                        # yesterday's chats are still there
     expect(page.locator(".chat-item")).to_have_count(2)
     expect(page.locator(".chat-list")).to_contain_text("Lantern notes")     # the manual title was saved too
     page.get_by_role("button", name="Archive conversation: Harbor sync interval").click()
     expect(page.locator(".chat-item")).to_have_count(1)
     expect(page.get_by_role("button", name="Archived (1)")).to_be_visible()
+    page.wait_for_load_state("networkidle")                              # the list changes before the server has saved it
     page.reload()                                                        # archiving is saved
     expect(page.locator(".chat-item")).to_have_count(1)
     page.get_by_role("button", name="Archived (1)").click()
@@ -612,6 +614,7 @@ def test_vela_saved_conversations_archive_reopen_delete_and_follow_forget(page, 
     expect(page.get_by_role("button", name="Archived (1)")).to_have_count(0)
     page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Delete conversation: Harbor sync interval").click()
+    page.wait_for_load_state("networkidle")                              # the list changes before the server has saved it
     page.reload()                                                        # deleting is permanent
     expect(page.locator(".chat-item")).to_have_count(1)
     expect(page.locator(".chat-list")).not_to_contain_text("Harbor")
@@ -1311,6 +1314,7 @@ def test_forget_valid_json_must_match_the_confirmed_impact_before_history_surviv
 ])
 def test_study_starters_are_editable_and_send_only_the_exact_approved_preview(page, server, label, phrase):
     expect(page.locator("#count")).to_have_text("3 shown")
+    page.wait_for_load_state("networkidle")                         # the page's own start-up reads
     requests = []
     page.on("request", lambda request: requests.append(request.url))
     page.locator("#study-starters summary").click()

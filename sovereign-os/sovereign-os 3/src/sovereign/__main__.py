@@ -69,18 +69,23 @@ def start(args) -> int:
     try:
         # First, so an older Sovereign that still uses this port cannot keep writing to a vault that is being copied.
         listener = config.bind_socket()
-    except SystemExit:
+        listener.listen(config.backlog)                 # now, or a second start could still bind the same port
+    except (SystemExit, OSError):
         raise private_files.Refused(f"Port {args.port} is in use. If Sovereign is already running, open it with: "
                                     "python -m sovereign open\nIf that is an older Sovereign, stop it first (Ctrl-C in "
                                     "its terminal).") from None
     with listener:
         vault = private_files.prepare_vault(args.copy_existing, args.start_fresh)
-        private_files.state_folder()                    # refuse an unsafe one now, not after the server is up
+        private_files.hold_state_folder()               # held until the process ends
         if args.copy_existing:
             print(f"Copied to {vault}\nThe original is unchanged. Forget does not reach it: once you have checked the "
                   "copy, delete the original yourself.")
         config.app = create_app(str(vault), secret=secret)
-        Server(config).run(sockets=[listener])
+        server = Server(config)
+        if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:       # ignored under nohup, on purpose
+            # Closing the terminal stops the server the ordinary way, so its private run files are removed too.
+            signal.signal(signal.SIGHUP, lambda *_: setattr(server, "should_exit", True))
+        server.run(sockets=[listener])
     return 0
 
 

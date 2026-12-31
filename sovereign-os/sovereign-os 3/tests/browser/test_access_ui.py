@@ -141,3 +141,95 @@ def test_playground_unlocks_on_first_use_of_the_api(browser, server):
     expect(page.locator(".model-dialog")).to_be_visible()
     assert page.errors == []
     page.context.close()
+
+
+def test_a_hostile_page_cannot_keep_the_owner_from_unlocking(browser, server):      # F-7
+    tried = []
+    page = raw_page(browser)
+    page.context.on("request", lambda r: tried.append(r.url) if r.url.endswith("/api/session") else None)
+    page.route("http://hostile.invalid/", lambda route: route.fulfill(content_type="text/html", body="""<button onclick="
+        const w=window.open('%s');let i=0;setInterval(()=>{w.location='%s/#code=1.bad.'+i++},40)">x</button>""" % ((server["url"],) * 2)))
+    page.goto("http://hostile.invalid/")
+    with page.context.expect_page() as popup:
+        page.click("button")
+    page.wait_for_timeout(2500)
+    assert popup.value.evaluate("window.opener") is None                # Cross-Origin-Opener-Policy cuts the handle
+    for i in range(30):                                                 # and bad codes, however sent, block nothing
+        popup.value.evaluate(f"location.hash='#code=1.bad.{i}'")
+    popup.value.wait_for_timeout(300)
+    assert len(tried) >= 20
+    popup.value.goto(one_time_link(server))
+    expect(popup.value.locator("#locked")).to_be_hidden()
+    page.context.close()
+
+
+def test_another_program_on_the_port_receives_no_text(browser, server):             # F-8
+    page = open_page(browser, server)
+    page.fill("#message", "SYNTHETIC unsent draft")
+    page.evaluate("showView('memory')")
+    page.fill("#note", "SYNTHETIC unsent note")
+    page.wait_for_load_state("networkidle")
+    seen, answers = [], {"proof": {"proof": "0" * 64}, "status": 200}
+
+    def impostor(route):                                                # stands for whatever took the address
+        seen.append((route.request.method, route.request.url, route.request.post_data))
+        route.fulfill(status=answers["status"], json=answers["proof"])
+    page.route("**/api/**", impostor)
+    before = page.evaluate("document.querySelector('#note').value")
+    page.click("#save")
+    expect(page.locator("#locked")).to_contain_text("Another program answered")
+    assert [(m, u.rpartition("/api/")[2], body) for m, u, body in seen] == [("GET", "session/proof", None)]
+    assert page.input_value("#note") == before and page.input_value("#message") == "SYNTHETIC unsent draft"
+    page.unroute("**/api/**")
+    page.goto(one_time_link(server))
+    expect(page.locator("#locked")).to_be_hidden()
+    for answers["status"], answers["proof"] in ((500, {}), (401, {}), (200, ["x"])):
+        seen.clear()
+        page.route("**/api/**", impostor)
+        page.evaluate("showView('chat')")
+        page.click("#send")
+        expect(page.locator("#locked")).to_be_visible()
+        assert not any(body for _, _, body in seen) and {u.rpartition("/api/")[2] for _, u, _ in seen} == {"session/proof"}
+        page.unroute("**/api/**")
+        page.goto(one_time_link(server))
+        expect(page.locator("#locked")).to_be_hidden()
+        page.fill("#message", "SYNTHETIC unsent draft")
+    assert page.errors == []
+    page.context.close()
+
+
+def test_no_text_field_uses_the_browsers_spelling_or_correction(browser, server):   # F-15
+    page = open_page(browser, server)
+    say(page, "How does Lantern store readings?")
+    approve(page)
+    expect(page.locator(".msg.assistant .md")).to_contain_text("Reply 1")
+    fields = """[...document.querySelectorAll("textarea, input:not([type]), input[type=text], input[type=search], [contenteditable]")]
+      .map(f => [f.id || f.className, f.spellcheck, f.getAttribute("autocorrect"), f.autocomplete])"""
+    for path in ("/", "/playground"):
+        if path != "/":
+            page.goto(server["url"] + path)
+        found = page.evaluate(fields)
+        assert len(found) >= 3 and not [f for f in found if f[1]], found
+        personal = [f for f in found if f[0] in ("message", "note", "claim-text", "reval-note", "edit-text", "search", "chat-search", "prompt")]
+        assert len(personal) == (7 if path == "/" else 1) and {(f[2], f[3]) for f in personal} == {("off", "off")}, found
+    page.context.close()
+
+
+def test_closing_while_a_change_waits_for_the_check_asks_first(browser, server):
+    page = open_page(browser, server)
+    page.wait_for_load_state("networkidle")
+    leaving = "() => !dispatchEvent(new Event('beforeunload', {cancelable: true}))"
+    held = []
+    page.route("**/api/session/proof", lambda route: held.append(route))
+    page.evaluate("void SovereignAccess.fetch('/api/memories')")
+    page.wait_for_timeout(100)
+    assert len(held) == 1 and page.evaluate(leaving) is False           # a read can be dropped
+    page.evaluate("""void SovereignAccess.fetch('/api/preferences', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+                     body: '{"theme":"system"}'}).then(() => {document.title = "saved"})""")
+    page.wait_for_timeout(100)
+    assert len(held) == 2 and page.evaluate(leaving) is True
+    for route in held:
+        route.continue_()
+    expect(page).to_have_title("saved")
+    assert page.evaluate(leaving) is False
+    page.context.close()
