@@ -125,7 +125,34 @@ def test_the_api_counts_saved_turns_and_records_a_refusal_for_a_limit_without_in
     assert '"rate_limit"' in say("tides-1")
     openai = account(client.get("/api/usage").json(), "openai")
     assert openai["limit_reached_at"] and openai["reported"] == [] and openai["counted"]["five_hours"]["answers"] == 1
-    assert "tides" not in json.dumps(client.get("/api/usage").json())          # no content, title or id on the board
+    board = client.get("/api/usage").json()
+    assert "synthetic question" not in json.dumps(board)                       # no message, reply or title on the board
+    (model,) = board["models"]
+    assert (model["provider"], model["model"], model["counted"]["thirty_days"]["answers"]) == ("openai", "openai-synthetic", 1)
+    (talk,) = board["conversations"]                                           # named by id only; the tab has the title
+    assert talk["conversation_id"] == "tides" and talk["answers"] == 1 and talk["input_tokens"] == 11
+    assert talk["models"] == [{"provider": "openai", "model": "openai-synthetic", "answers": 1}]
+
+
+def test_usage_is_broken_down_by_model_and_by_conversation_and_a_long_list_is_capped():
+    rows = [("claude-subscription", json.dumps({"input_tokens": 10, "output_tokens": 2}), (NOW - timedelta(hours=1)).isoformat(), "opus", "research"),
+            ("claude-subscription", json.dumps({"input_tokens": 10, "output_tokens": 2}), (NOW - timedelta(days=2)).isoformat(), "opus", "research"),
+            ("chatgpt-subscription", None, (NOW - timedelta(hours=2)).isoformat(), "gpt-x", "research"),
+            ("grok", json.dumps({"input_tokens": 5, "output_tokens": 1}), (NOW - timedelta(days=9)).isoformat(), "grok-y", "jobs")]
+    board = usage.board(rows, ACCOUNTS, NOW)
+    models = {(m["provider"], m["model"]): m for m in board["models"]}
+    assert list(models)[0] == ("claude-subscription", "opus")                # most used first
+    opus = models[("claude-subscription", "opus")]
+    assert opus["counted"]["five_hours"]["answers"] == 1 and opus["counted"]["seven_days"]["answers"] == 2
+    assert opus["last_used"] == "2026-12-31T11:00:00+00:00"
+    assert ("grok", "grok-y") in models                                       # a provider added later shows up by itself
+    research, jobs = board["conversations"]                                   # most recently active first
+    assert research["conversation_id"] == "research" and research["answers"] == 3 and research["answers_without_token_counts"] == 1
+    assert research["models"][0] == {"provider": "claude-subscription", "model": "opus", "answers": 2}
+    assert jobs["conversation_id"] == "jobs" and board["conversations_omitted"] == 0
+    many = [("openai", None, (NOW - timedelta(minutes=n)).isoformat(), "m", f"c{n}") for n in range(usage.MAX_CONVERSATIONS + 5)]
+    capped = usage.board(many, ACCOUNTS, NOW)
+    assert len(capped["conversations"]) == usage.MAX_CONVERSATIONS and capped["conversations_omitted"] == 5
 
 
 def test_what_the_provider_said_survives_a_restart_and_a_window_that_has_reset_is_no_longer_shown(tmp_path):

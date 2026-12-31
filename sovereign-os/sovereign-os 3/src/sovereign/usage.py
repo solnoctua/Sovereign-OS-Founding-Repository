@@ -26,6 +26,7 @@ REPORTED_STATUS = {"allowed", "allowed_warning", "rejected"}
 # Where each vendor shows the account's own usage. ChatGPT's is the page OpenAI's plan-usage guidelines link to.
 MANAGE = {"claude-subscription": "https://claude.ai/settings/usage",
           "chatgpt-subscription": "https://chatgpt.com/settings/usage"}
+MAX_CONVERSATIONS = 40        # most recently active conversations listed; the rest are counted, not listed
 VENDOR_FIGURE = {"claude-subscription": "runtime", "chatgpt-subscription": "not_offered"}
 
 _lock = threading.Lock()
@@ -135,10 +136,27 @@ def _tokens(raw) -> tuple[int, int, bool]:
 
 
 def board(rows, accounts: list[dict], now: datetime | None = None) -> dict:
-    """`rows`: (provider, usage JSON, created_at) of saved cloud turns in the longest window. `accounts`: providers.available()."""
+    """`rows`: (provider, usage JSON, created_at[, model, conversation id]) of saved model turns in the longest window.
+    `accounts`: providers.available().
+
+    Besides the accounts, the result breaks the same turns down by model and by conversation. A conversation is the
+    closest thing to "what it was used for" that Sovereign records: there is no task label on a turn, and none is
+    invented here. Only the conversation's id is returned; its title stays wherever the interface already has it."""
     now = now or datetime.now(timezone.utc)
     counted: dict[str, dict] = {}
-    for provider, raw, created in rows:
+    by_model: dict[tuple, dict] = {}
+    by_conversation: dict[str, dict] = {}
+    blank = lambda: {"answers": 0, "input_tokens": 0, "output_tokens": 0, "answers_without_token_counts": 0}   # noqa: E731
+
+    def add(slot, sent, received, known):
+        slot["answers"] += 1
+        slot["input_tokens"] += sent
+        slot["output_tokens"] += received
+        slot["answers_without_token_counts"] += 0 if known else 1
+
+    for provider, raw, created, *more in rows:
+        model = more[0] if more and isinstance(more[0], str) else None
+        conversation = more[1] if len(more) > 1 and isinstance(more[1], str) else None
         try:
             at = datetime.fromisoformat(created)
         except (TypeError, ValueError):
@@ -146,14 +164,21 @@ def board(rows, accounts: list[dict], now: datetime | None = None) -> dict:
         if at.tzinfo is None:
             at = at.replace(tzinfo=timezone.utc)
         sent, received, known = _tokens(raw)
+        if not now - max(WINDOWS.values()) <= at <= now + timedelta(minutes=5):
+            continue
+        used = by_model.setdefault((provider, model), {"provider": provider, "model": model, "last_used": _stamp(at),
+                                                       "counted": {name: blank() for name in WINDOWS}})
+        used["last_used"] = max(used["last_used"], _stamp(at))
         for name, span in WINDOWS.items():
-            if now - span <= at <= now + timedelta(minutes=5):
-                slot = counted.setdefault(provider, {}).setdefault(
-                    name, {"answers": 0, "input_tokens": 0, "output_tokens": 0, "answers_without_token_counts": 0})
-                slot["answers"] += 1
-                slot["input_tokens"] += sent
-                slot["output_tokens"] += received
-                slot["answers_without_token_counts"] += 0 if known else 1
+            if now - span <= at:
+                add(counted.setdefault(provider, {}).setdefault(name, blank()), sent, received, known)
+                add(used["counted"][name], sent, received, known)
+        if conversation:
+            talk = by_conversation.setdefault(conversation, {"conversation_id": conversation, "last_used": _stamp(at),
+                                                             **blank(), "models": {}})
+            talk["last_used"] = max(talk["last_used"], _stamp(at))
+            add(talk, sent, received, known)
+            talk["models"][(provider, model)] = talk["models"].get((provider, model), 0) + 1
     empty = {"answers": 0, "input_tokens": 0, "output_tokens": 0, "answers_without_token_counts": 0}
     out = []
     with _lock:
@@ -168,5 +193,11 @@ def board(rows, accounts: list[dict], now: datetime | None = None) -> dict:
                         "reported": sorted((dict(v) for v in _reported.get(route, {}).values()
                                             if not v["resets_at"] or _time(v["resets_at"]) > now), key=lambda v: v["window"]),
                         "limit_reached_at": _limit.get(route), "manage_url": MANAGE.get(route)})
-    return {"as_of": _stamp(now), "accounts": out,
+    models = sorted(by_model.values(), key=lambda m: (-m["counted"]["thirty_days"]["answers"], m["provider"], m["model"] or ""))
+    talks = sorted(by_conversation.values(), key=lambda t: t["last_used"], reverse=True)[:MAX_CONVERSATIONS]
+    for talk in talks:
+        talk["models"] = [{"provider": p, "model": m, "answers": n}
+                          for (p, m), n in sorted(talk["models"].items(), key=lambda kv: (-kv[1], kv[0][0], kv[0][1] or ""))]
+    return {"as_of": _stamp(now), "accounts": out, "models": models, "conversations": talks,
+            "conversations_omitted": max(0, len(by_conversation) - MAX_CONVERSATIONS),
             "counted_scope": "Saved conversations in Sovereign only. Use in the vendor's own apps and deleted conversations are not counted."}

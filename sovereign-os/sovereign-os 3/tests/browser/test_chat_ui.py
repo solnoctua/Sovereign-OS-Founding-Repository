@@ -1676,18 +1676,29 @@ def test_a_new_conversation_shows_and_cites_the_earlier_conversation_it_quotes(p
     expect(page.locator("#chat-title")).to_contain_text("Explain the Zephyr turbine gearbox")
 
 
-def test_the_usage_board_separates_what_was_counted_here_from_what_a_vendor_reported(page, server):
-    page.locator("#usage summary").click()
-    board = page.locator("#usage-body")
-    expect(board.locator("[data-account=kimi]")).to_contain_text("From Sovereign: 0 messages in 5 hours")
+def test_the_usage_view_lists_each_model_used_and_the_conversation_it_was_used_in(page, server):
+    page.click("button[data-view=usage]")
+    view = page.locator("#usage-view")
+    expect(view).to_be_visible()
+    expect(page.locator("#chat-view")).to_be_hidden()                   # a view of its own, not a panel in the sidebar
+    expect(view).to_contain_text("No model was used in the last 7 days.")
+    page.click("button[data-view=chat]")
     say(page, "A synthetic question about tides.", "kimi")
     approve(page)
     expect(page.locator(".msg.assistant").last).to_be_visible()
-    expect(board.locator("[data-account=kimi]")).to_contain_text("From Sovereign: 1 message in 5 hours")   # refreshed by the saved turn
-    expect(board.locator(".usage-meter")).to_have_count(0)             # an API key has no plan limit: no bar is drawn
-    expect(board).to_contain_text("Bars come only from what the provider reports")
-    board.get_by_role("button", name="Refresh").click()
-    expect(board.locator("[data-account=kimi]")).to_contain_text("1 message in 5 hours")
+    page.click("button[data-view=usage]")
+    models = view.locator(".usage-table").first
+    expect(models.locator("tbody tr")).to_have_count(1)
+    expect(models.locator("tbody tr")).to_contain_text("Kimi")
+    assert models.locator("tbody tr td").nth(2).inner_text() == "1"     # one message
+    view.get_by_role("button", name="5 hours").click()                  # the period switch redraws the same data
+    expect(view.locator(".usage-table").first.locator("tbody tr")).to_have_count(1)
+    talks = view.locator(".usage-table").nth(1)
+    expect(talks.locator("tbody tr")).to_have_count(1)
+    expect(view.locator(".usage-meter")).to_have_count(0)               # no plan is connected: no bar is drawn
+    talks.get_by_role("button", name="A synthetic question about tides.").click()
+    expect(page.locator("#chat-view")).to_be_visible()                  # the conversation opens from the table
+    expect(page.locator("#messages")).to_contain_text("A synthetic question about tides.")
     assert page.errors == []
 
 
@@ -1701,10 +1712,10 @@ def test_plan_limits_are_drawn_only_from_what_the_provider_reported(page, server
                     for k in ("five_hours", "seven_days", "thirty_days")}}
     said = [{"window": "five_hour", "status": "allowed", "utilization": 0.37, "at": now.isoformat(),
              "resets_at": (now + timedelta(hours=2, minutes=13, seconds=30)).isoformat()}]
-    body = {"as_of": now.isoformat(), "counted_scope": "", "accounts": [
-        plan("claude-subscription", "runtime", said), plan("chatgpt-subscription", "not_offered", [])]}
+    body = {"as_of": now.isoformat(), "counted_scope": "", "models": [], "conversations": [], "conversations_omitted": 0,
+            "accounts": [plan("claude-subscription", "runtime", said), plan("chatgpt-subscription", "not_offered", [])]}
     page.route("**/api/usage", lambda route: route.fulfill(json=body))
-    page.locator("#usage summary").click()
+    page.click("button[data-view=usage]")
     claude, chatgpt = page.locator("[data-account=claude-subscription]"), page.locator("[data-account=chatgpt-subscription]")
     session = claude.locator(".usage-row").first
     expect(session).to_contain_text("Current session")

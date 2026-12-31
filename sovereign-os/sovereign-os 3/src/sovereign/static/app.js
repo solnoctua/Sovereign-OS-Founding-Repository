@@ -94,25 +94,58 @@ function usageAccount(a){
   if(a.manage_url){const link=el("a","",`View in ${USAGE_NAME[a.id]} ↗`);link.href=a.manage_url;link.target="_blank";link.rel="noopener noreferrer";box.append(link)}
   return box;
 }
+// The Usage view: plan limits, then every model used, then the conversations they were used in. A conversation is
+// the closest record of "what for" that exists: a turn carries no task label and none is made up here.
+const USAGE_SPAN={five_hours:"5 hours",seven_days:"7 days",thirty_days:"30 days"};
+const usageView={span:"seven_days",data:null};
+function usageTable(head,rows,empty){
+  if(!rows.length)return el("p","usage-note",empty);
+  const wrap=el("div","table-wrap"),table=el("table","usage-table"),top=el("tr");
+  for(const h of head){const th=el("th","",h.replace(/^#/,""));if(h.startsWith("#"))th.className="num";top.append(th)}
+  const thead=el("thead");thead.append(top);const body=el("tbody");
+  for(const cells of rows){const tr=el("tr");cells.forEach((c,i)=>{const td=el("td",head[i].startsWith("#")?"num":"");if(c instanceof Node)td.append(c);else td.textContent=c;tr.append(td)});body.append(tr)}
+  table.append(thead,body);wrap.append(table);return wrap;
+}
+function drawUsage(){
+  const body=$("usage-body"),data=usageView.data;if(!body||!data)return;
+  body.replaceChildren();
+  const plans=data.accounts.filter(a=>a.billing==="subscription");
+  body.append(el("h2","usage-title","Plan limits"));
+  if(plans.length){const grid=el("div","usage-plans");for(const a of plans)grid.append(usageAccount(a));body.append(grid)}
+  else body.append(el("p","usage-note","No subscription is connected. Open Connections to see how to turn one on."));
+
+  const head=el("div","usage-head");head.append(el("h2","usage-title","Models"));
+  const pick=el("div","usage-span");pick.setAttribute("role","group");pick.setAttribute("aria-label","Period");
+  for(const [id,label] of Object.entries(USAGE_SPAN)){const b=el("button",id===usageView.span?"on":"",label);b.type="button";b.setAttribute("aria-pressed",String(id===usageView.span));b.addEventListener("click",()=>{usageView.span=id;drawUsage()});pick.append(b)}
+  head.append(pick);body.append(head);
+  const used=data.models.filter(m=>m.counted[usageView.span].answers);
+  body.append(usageTable(["Model","Account","#Messages","#Tokens in","#Tokens out","Last used"],used.map(m=>{const c=m.counted[usageView.span];
+    return [m.model||"Not recorded",providerName(m.provider),String(c.answers),compact(c.input_tokens),compact(c.output_tokens),ago(m.last_used)]}),
+    `No model was used in the last ${USAGE_SPAN[usageView.span]}.`));
+
+  body.append(el("h2","usage-title","Conversations"));
+  body.append(usageTable(["Conversation","Models","#Messages","#Tokens","Last active"],data.conversations.map(t=>{
+    const chat=state.chats.find(c=>c.id===t.conversation_id);let name;
+    if(chat){name=el("button","usage-open",chatTitle(chat));name.type="button";name.addEventListener("click",()=>{showView("chat");openConversation(chat.id)})}
+    else name="Not in the conversation list";
+    return [name,t.models.map(m=>`${m.model||providerName(m.provider)}${t.models.length>1?` (${m.answers})`:""}`).join(", "),String(t.answers),compact(t.input_tokens+t.output_tokens),ago(t.last_used)]}),
+    "No saved conversation used a model in the last 30 days."));
+  if(data.conversations_omitted)body.append(el("p","usage-note",`${data.conversations_omitted} older conversation${s(data.conversations_omitted)} not listed.`));
+
+  const foot=el("p","usage-note",`Updated ${new Date(data.as_of).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})} · `);
+  const again=el("button","usage-refresh","Refresh");again.type="button";again.addEventListener("click",loadUsage);foot.append(again);
+  body.append(foot,el("p","usage-note","Counts cover conversations saved here over the last 30 days. Use in a provider's own apps and deleted conversations are not included. Sovereign records which conversation a model was used in, not a task label."));
+}
 async function loadUsage(){
   const body=$("usage-body");if(!body)return;
-  try{
-    const data=await api("/api/usage");body.replaceChildren();
-    if(!data.accounts.length)body.append(el("p","usage-note","No model account is connected yet."));
-    // Plans first, as the person's own subscriptions are what the limits are about.
-    for(const a of [...data.accounts].sort((x,y)=>(y.billing==="subscription")-(x.billing==="subscription")))body.append(usageAccount(a));
-    if(data.accounts.length){
-      const foot=el("p","usage-note",`Updated ${new Date(data.as_of).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})} · `);
-      const again=el("button","usage-refresh","Refresh");again.type="button";again.addEventListener("click",loadUsage);foot.append(again);
-      body.append(foot,el("p","usage-note","Bars come only from what the provider reports. Sovereign's own count covers saved conversations here, not use in the provider's apps."));
-    }
-  }catch(e){body.replaceChildren(el("p","usage-note",`Usage could not be loaded: ${e.message}`))}
+  try{usageView.data=await api("/api/usage");drawUsage()}
+  catch(e){body.replaceChildren(el("p","usage-note",`Usage could not be loaded: ${e.message}`))}
 }
 function saveTitle(chat){return sync(chat,"",{method:"PATCH",body:JSON.stringify({title:chat.customTitle||null})})}
 // The first saved turn creates the conversation on the server; a title chosen before it is sent then.
 function afterSave(chat,saved){
   if(!saved?.stored)return;
-  if($("usage")?.open)loadUsage();
+  if(!$("usage-view").hidden)loadUsage();
   const first=!chat.saved;chat.saved=true;
   if(first&&chat.customTitle)saveTitle(chat);
 }
@@ -787,11 +820,12 @@ function updateComposer(){
 }
 function autosize(){const t=$("message");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,Math.max(220,Math.round(window.innerHeight*0.4)))+"px"}
 function showView(view){
-  $("chat-view").hidden=view!=="chat";$("memory-view").hidden=view!=="memory";$("builder-view").hidden=view!=="builder";
+  $("chat-view").hidden=view!=="chat";$("memory-view").hidden=view!=="memory";$("builder-view").hidden=view!=="builder";$("usage-view").hidden=view!=="usage";
   for(const n of document.querySelectorAll("[data-view]"))n.classList.toggle("active",n.dataset.view===view);
   closeSidebar();
   if(view==="memory")refresh().catch(e=>setStatus(e.message,true));   // always show the vault as it is now
   if(view==="builder")drawBuilder();
+  if(view==="usage")loadUsage();
 }
 // --- Builder: a read-only view of the Builder ledger (founder decision 2026-12-04) ---------------------------------
 // Everything shown comes from /api/builder, which reads the ledger the server is configured with. Nothing here acts.
@@ -1103,7 +1137,6 @@ async function init(){
  select.addEventListener("change",()=>{updateModels();const chat=activeChat();if(chat){chat.provider=select.value;chat.model=$("model").value}updateComposer();drawChat()});
  $("model").addEventListener("change",()=>{const chat=activeChat();if(chat)chat.model=$("model").value;updateComposer()});
  $("connections").addEventListener("click",showConnections);
- $("usage").addEventListener("toggle",()=>{if($("usage").open)loadUsage()});
  $("visual-examples").addEventListener("click",showExamples);
  $("appearance").addEventListener("click",()=>{const root=document.documentElement,light=root.dataset.theme!=="light";root.dataset.theme=light?"light":"dark";root.dataset.themeChosen="1";themeLabel();
    api("/api/preferences",{method:"PUT",body:JSON.stringify({theme:root.dataset.theme})}).catch(()=>{$("appearance").title+=" Not saved: the server could not store it."})});
@@ -1161,7 +1194,6 @@ async function init(){
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));
  try{await loadConversations()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
  drawChatList();drawChat();autosize();
- if($("usage").open)loadUsage();   // opened before the listeners were attached
  await refresh();
 }
 init().catch(err=>{$("composer-note").textContent="Initialization failed: "+err.message});

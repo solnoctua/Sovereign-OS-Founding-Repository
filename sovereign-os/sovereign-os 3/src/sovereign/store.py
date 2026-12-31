@@ -1132,10 +1132,12 @@ class Vault:
                       WHERE r.turn_id = :t""", {"c": conversation_id, "t": turn_id})
 
     def usage_rows(self, since: str) -> list[tuple]:
-        """Route, token counts and time of saved cloud turns since `since`. No message, reply or item is read."""
+        """Route, token counts, time, model and conversation id of saved model turns since `since`. No message, reply,
+        title or item is read."""
         with self.connection() as db:
             return [tuple(r) for r in db.execute(
-                "SELECT provider, usage, created_at FROM conversation_turns WHERE kind = 'cloud' AND created_at >= ?",
+                """SELECT provider, usage, created_at, coalesce(reported_model, model), conversation_id
+                   FROM conversation_turns WHERE kind = 'cloud' AND created_at >= ?""",
                 (since,)).fetchall()]
 
     def list_conversations(self) -> list[dict]:
