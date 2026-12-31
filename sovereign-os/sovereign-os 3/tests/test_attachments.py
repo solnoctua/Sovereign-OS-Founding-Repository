@@ -257,6 +257,9 @@ def test_a_file_of_an_exchange_that_is_gone_is_not_sent_again(client, monkeypatc
     assert plan.status_code == 200 and not plan.json()["disclosure"]["blocked"]
     altered = compile_(client, **{**again, "files": [{**file, "text": "OTHER", "earlier": True}]})[1].json()
     assert altered["disclosure"]["blocked"]["code"] == "unsaved_history"
+    with client.app.state.vault.connection(write=True) as db:                  # as a restore or a Forget can leave it
+        store._restrict_for_good(db, turn["id"])
+    assert compile_(client, **again)[1].json()["disclosure"]["blocked"]["code"] == "restricted_history"
     client.delete(f"/api/conversations/c1/turns/{turn['id']}")
     assert compile_(client, **again)[1].json()["disclosure"]["blocked"]["code"] == "unsaved_history"
 

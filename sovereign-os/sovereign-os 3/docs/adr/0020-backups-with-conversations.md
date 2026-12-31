@@ -37,9 +37,9 @@
    never merged. So restoring twice changes nothing, and an exchange removed from a conversation that still exists stays
    removed. A restored turn that quotes such an exchange is restricted to this device, because its link leads nowhere, and
    takes over the references of everything the backup says is behind it, so a later Forget still reaches it. A restored turn
-   is withheld when it quotes an exchange held here that rests on less than the same exchange does in the backup: a
-   reference, a link or a restriction would be lost, and the turn could become cloud-eligible or escape a Forget. What
-   rests on that turn is withheld with it. If the turn
+   can also quote an exchange held here that rests on less than the same exchange does in the backup. It then takes over
+   the references that are missing here, and is restricted to this device if the backup's exchange rests on a link that
+   leads nowhere. So it neither becomes cloud-eligible nor escapes a Forget. If the turn
    id it quotes belongs to a different exchange here, it is withheld. The result reports `conversations_restored`, `conversation_turns_restored`,
    `conversations_skipped_existing`, `conversation_turns_withheld` and `conversation_turns_cleared` (local).
 5. **Untrusted import ignores conversations**, and the interface says so.

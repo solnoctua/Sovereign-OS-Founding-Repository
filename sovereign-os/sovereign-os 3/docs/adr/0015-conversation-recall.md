@@ -47,7 +47,7 @@ question. That is the single largest gap between this application and the produc
      **if its own text repeats the item** (`_repeating`). The comparison is by words and errs towards deleting: a word of the
      item that fewer than three other places of the vault hold (two such words for a long item, four for a very long one),
      any such number, or half of the item's words. However common they are elsewhere, a number of five digits or more counts,
-     and so does the whole item: all its words and numbers. Case, accents, width, invisible characters, `_`, and the marks inside a
+     and so does the whole item: written literally, or all its words and numbers. Case, accents, width, invisible characters, `_`, and the marks inside a
      number make no difference, and a word of four letters or more also counts inside a longer one. An item without
      comparable words, or in Korean or a script written without spaces, counts as repeated everywhere.
 
@@ -63,8 +63,8 @@ question. That is the single largest gap between this application and the produc
    trusted restore applies, which cannot ask and so keep the default.
    - One exception: removing a local search that also used a sensitive item restricts the cloud exchange directly after it.
    - **What this gives up.** A rewording, a translation, another form of a word, a word split in two (`am-ber`) or a hint that shares no telling word
-     is kept, and may later be sent to a cloud model. So is a single telling word of a long item. The dialog says all of
-     this before the choice; the notice left in a conversation says only that something was removed and that related text may remain.
+     is kept, and may later be sent to a cloud model. So is a single telling word of a long item. The dialog
+     says before the choice that a rewording, a translation, another form of a word or a single word can be missed; the notice left in a conversation says only that something was removed and that related text may remain.
    - Restoring an older backup still withholds everything that rests on an item forgotten here: that is a copy coming
      back, not a deletion.
    - An exchange whose link was lost, by an older version or because nothing here or in the backup holds what it quoted,

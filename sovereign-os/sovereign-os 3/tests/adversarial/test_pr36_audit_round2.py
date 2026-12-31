@@ -5,6 +5,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import time
 
 from fastapi.testclient import TestClient
 import pytest
@@ -61,7 +62,7 @@ def test_r1_a_newer_backup_never_frees_a_restricted_quotation(fresh, monkeypatch
     source.delete_turn("a", "lookup")
     assert {"t1", "t2"} <= restricted(source)
     result = target.restore_trusted(json.loads(json.dumps(source.export())))
-    assert result["conversation_turns_withheld"] == 1 and held(target, "b") == [] and held(target, "a") == ["lookup", "t1"]
+    assert result["conversation_turns_withheld"] == 0 and held(target, "b") == ["t2"] and "t2" in restricted(target) and held(target, "a") == ["lookup", "t1"]
     client = TestClient(create_app(target.path))
     body = {"question": "quartz horizon", "provider": "kimi", "conversation": {"history": []}, "conversation_id": "new"}
     plan = client.post("/api/context/compile", json=body).json()
@@ -77,7 +78,61 @@ def test_r1_a_quotation_keeps_every_reference_forget_needs(fresh):
     turn(source, "b", "t2", "Again?", "As before.", quotes=["t1"])
     turn(target, "a", "t1", "Which antenna?", "The usual one.")
     result = target.restore_trusted(source.export())
-    assert (held(target, "b"), result["conversation_turns_withheld"]) == ([], 1)
+    assert (held(target, "b"), result["conversation_turns_withheld"]) == (["t2"], 0) and not restricted(target)
+    target.delete(note["id"], everything=True)
+    assert held(target, "b") == [] and held(target, "a") == ["t1"]     # nothing here says t1 used it
+
+
+def test_r1_a_lost_link_in_the_backup_restricts_the_quotation(fresh):
+    source, target = fresh(), fresh()
+    turn(source, "z", "t0")
+    turn(source, "a", "t1", quotes=["t0"])
+    turn(source, "b", "t2", "Again?", "As before.", quotes=["t1"])
+    backup = source.export()
+    backup["conversations"] = [c for c in backup["conversations"] if c["id"] != "z"]
+    turn(target, "z", "t0")
+    turn(target, "a", "t1", quotes=["t0"])
+    target.restore_trusted(backup)
+    assert held(target, "b") == ["t2"] and restricted(target) == {"t2"}
+
+
+def test_r1_harmless_conversations_come_back(fresh):
+    """Everything is private; only a local lookup was removed after the first backup."""
+    source, target = fresh(), fresh()
+    note = source.add("Copper antenna plan.")
+    turn(source, "a", "l", "antenna", "Local evidence only.", used=[note["id"]], kind="local")
+    turn(source, "a", "t1")
+    target.restore_trusted(source.export())
+    source.delete_turn("a", "l")
+    turn(source, "b", "t2", quotes=["t1"])
+    turn(source, "b", "t3")
+    turn(source, "e", "t4", quotes=["t3"])
+    assert target.restore_trusted(source.export())["conversation_turns_withheld"] == 0
+    assert (held(target, "b"), held(target, "e")) == (["t2", "t3"], ["t4"]) and not restricted(target)
+    target.delete(note["id"], everything=True)
+    assert held(target, "b") == held(target, "e") == []
+
+
+def test_r1_a_newer_backup_over_a_large_vault_stays_fast(fresh):
+    source, target = fresh(), fresh()
+    notes = [source.add(f"Synthetic note {n}")["id"] for n in range(50)]
+
+    def fill(start, end):
+        with source.connection(write=True) as db:
+            for n in range(start, end):
+                if n % 10 == 0:
+                    db.execute("INSERT INTO conversations(id, created_at, updated_at) VALUES (?,?,?)", (f"c{n // 10}", "t", "t"))
+                items = [{"id": notes[n % 50], "type": "source"}] + [{"id": f"t{n - back}", "type": "recall"} for back in (25, 50, 75) if n >= back]
+                db.execute("INSERT INTO conversation_turns(id, conversation_id, seq, kind, message, reply, provider, items, created_at) "
+                           "VALUES (?,?,?,'cloud','m','r','kimi',?,'t')", (f"t{n}", f"c{n // 10}", n % 10 + 1, json.dumps(items)))
+                db.execute("INSERT INTO conversation_turn_refs VALUES (?,'record',?)", (f"t{n}", notes[n % 50]))
+
+    fill(0, 6000)
+    target.restore_trusted(source.export())
+    fill(6000, 9000)
+    backup, started = source.export(), time.monotonic()
+    assert target.restore_trusted(backup)["conversation_turns_restored"] == 3000
+    assert time.monotonic() - started < 10                         # it took about 20 s when every quotation was walked anew
 
 
 def test_r1_an_exchange_resting_on_as_much_here_is_still_quoted(fresh):
@@ -100,7 +155,8 @@ def test_r1_an_exchange_resting_on_as_much_here_is_still_quoted(fresh):
 @pytest.mark.parametrize("item,reply,goes", [
     ("445566", "445566", True), ("445566", "It is 445,566 now.", True), ("4455", "The code was 4455.", True),
     ("Door code 445566 for the north gate of the old warehouse", "Use 445566.", True),
-    ("the garden plan", "So the garden plan it is.", True), ("Room 12", "There were 12 of them.", False),
+    ("9:30", "9:30 10:15", True), ("12/5", "On 12/5/2026.", True), ("1.5", "Use v1.5.2.", True), ("1,234", "It is 1234.", True),
+    ("#@!", "Password: #@!.", True), ("1.5", "It is 11.52.", False), ("the garden plan", "So the garden plan it is.", True), ("Room 12", "There were 12 of them.", False),
     ("445566", "Nothing of the kind.", False)])
 def test_r7_a_common_literal_value_goes_with_the_item(vault, item, reply, goes):
     note = vault.add(item)
@@ -214,13 +270,19 @@ def test_r10_an_extreme_counter_never_breaks_the_next_backup(fresh, field):
     fresh().restore_trusted(json.loads(json.dumps(target.export())))
 
 
-def test_r10_a_number_left_by_an_earlier_draft_is_repaired_by_the_next_save(vault):
+def test_r10_numbers_left_by_an_earlier_draft_are_repaired_when_the_vault_is_opened(vault):
     turn(vault, "c", "t1")
     turn(vault, "c", "t2")
     with sqlite3.connect(vault.path) as db:
         db.execute("UPDATE conversation_turns SET seq=? WHERE id='t2'", (2**53 - 1,))
+        db.execute("UPDATE conversations SET cleared=?", (2**63 - 1,))
+    vault = Vault(vault.path)
     assert turn(vault, "c", "t3") == {"stored": True, "seq": 3}
-    assert held(vault, "c") == ["t1", "t2", "t3"] and vault.export()
+    assert held(vault, "c") == ["t1", "t2", "t3"]
+    note = vault.add("Tangerine")
+    turn(vault, "c", "t4", used=[note["id"]])
+    vault.delete(note["id"])
+    assert vault.export()["conversations"][0]["cleared"] == store.MAX_COUNTER + 1
 
 
 # --- F-04 and F-08 ----------------------------------------------------------------------------------------------------

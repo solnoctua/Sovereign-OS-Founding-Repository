@@ -510,8 +510,8 @@ def test_the_forget_dialog_says_how_many_saved_exchanges_go(page, server):
     seen = []
     page.once("dialog", lambda dialog: (seen.append(dialog.message), dialog.accept()))
     page.locator(".record", has_text=STORAGE).get_by_role("button", name="Forget").click()
-    expect(page.locator("#capture-status")).to_contain_text("2 saved exchange(s) from 1 conversation(s)")
-    assert "2 saved exchange(s) in 1 conversation(s) will be deleted" in seen[0]
+    expect(page.locator("#capture-status")).to_contain_text("2 saved exchange(s); 1 conversation(s) changed")
+    assert "2 saved exchange(s) will be deleted" in seen[0] and "In all, 1 conversation(s) will change" in seen[0]
     assert server["app"].state.vault.list_conversations()[0]["turns"] == 0
 
 
@@ -2227,7 +2227,7 @@ def test_forget_and_claim_deletion_keep_related_exchanges_unless_the_person_says
         row.get_by_role("button", name=name, exact=True).click()
         expect(row).to_have_count(0)
         page.remove_listener("dialog", answer)
-        assert "1 saved exchange(s) in 1 conversation(s)" in seen[0] and "2 other exchange(s)" in seen[0] and len(seen) == 2
+        assert "1 saved exchange(s) will be deleted" in seen[0] and "In all, 1 conversation(s) will change" in seen[0] and "2 other exchange(s)" in seen[0] and len(seen) == 2
         page.click("button[data-view=chat]")
         expect(page.locator(".msg.cleared")).to_contain_text("2 messages were" if also else "1 message was")
         expect(page.locator("#messages .msg.user")).to_have_count(0 if also else 1)
