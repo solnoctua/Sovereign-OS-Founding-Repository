@@ -33,7 +33,8 @@ known_gaps = []                            # only GAP_PROBES integrity checks; n
 "claims.MAX_TEXT" = 2000
 "claims.MAX_NOTE" = 500
 "claims.MAX_SOURCES" = 8
-"context.POLICY.version" = "sovereign.context.v0"   # ADR-0004
+"context.POLICY.version" = "sovereign.context.v1"   # ADR-0004; v1 = effective sensitivity (ADR-0007, PROPOSED)
+"context.POLICY.max_lineage_depth" = 1000    # ADR-0007 §8
 "context.POLICY.max_items" = 12
 "context.POLICY.max_chars" = 12000
 "context.POLICY.retrieval_limit" = 50
@@ -105,9 +106,9 @@ egress = "none (rendering only; egress is the provider adapter)"
 persistent_state = "none (bundles, receipts, tokens and retrieval terms are never persisted; completed turns are saved by saved-conversations)"
 upstream = "native: src/sovereign/context.py"
 code = ["src/sovereign/context.py"]
-version_or_commit = "policy_version sovereign.context.v0; conversation contract sovereign.conversation.v0 (ADR-0008, revision 4 ACCEPTED)"
+version_or_commit = "policy_version sovereign.context.v1; conversation contract sovereign.conversation.v0 (ADR-0008, revision 4 ACCEPTED)"
 license = "project"
-boundary = "Token recomputed at execution; resists stale or forged tokens and relevant-universe changes. Does not resist in-process code opening sockets or unauthenticated local clients. D15 lineage sensitivity not implemented (direction approved 2026-11-05; ADR-0007 PROPOSED)."
+boundary = "Token recomputed at execution; resists stale or forged tokens and relevant-universe changes. Does not resist in-process code opening sockets or unauthenticated local clients. D15 lineage sensitivity implemented on a branch (ADR-0007, PROPOSED; independent review and founder ratification pending)."
 exit_test = "remove context.py and the compile endpoint; ADR-0003 /api/ask behaviour returns (ADR-0004 reversal)"
 documentation = "docs/adr/0004-governed-retrieval-context-compiler.md; docs/adr/0008-conversation-threads.md"
 

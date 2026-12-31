@@ -1,6 +1,6 @@
 # ADR-0007 — Lineage sensitivity: correction and supersession never make content cloud-eligible (D15)
 
-- **Status:** **PROPOSED — revision 2 (2026-11-05), amended 2026-11-07** after the independent Codex Tier 2 policy review of `8f7576c` (CHANGES REQUIRED: F-1 and F-2 at P2, F-3 and F-4 at P3) and its delta review of `6f47380` (CHANGES REQUIRED: F-5 at P2). Dispositions are in §19. The founder approved the **policy direction** on 2026-11-05: D15 *Option C*, full transitive, fail-closed sensitivity inheritance across source records and MemoryClaims ([founder decision comment on PR #13](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/13#issuecomment-6672042826)). The detailed policy in this document and its implementation are **pending independent Tier 2 policy review and the founder's ratification and merge authorization**; this document does not ratify itself. **Nothing is implemented.** Current behaviour is ADR-0004's and is not certified safe for real private data. The Security Gate remains **NOT PASSED**.
+- **Status:** **IMPLEMENTED ON A BRANCH (2026-12-31), still PROPOSED** pending independent Tier 2 review of the implementation and the founder's ratification (§20). Policy text: **revision 2 (2026-11-05), amended 2026-11-07** after the independent Codex Tier 2 policy review of `8f7576c` (CHANGES REQUIRED: F-1 and F-2 at P2, F-3 and F-4 at P3) and its delta review of `6f47380` (CHANGES REQUIRED: F-5 at P2). Dispositions are in §19. The founder approved the **policy direction** on 2026-11-05: D15 *Option C*, full transitive, fail-closed sensitivity inheritance across source records and MemoryClaims ([founder decision comment on PR #13](https://github.com/solnoctua/Sovereign-OS-Founding-Repository/pull/13#issuecomment-6672042826)). The detailed policy in this document and its implementation are **pending independent Tier 2 policy review and the founder's ratification and merge authorization**; this document does not ratify itself. Until that branch is merged, behaviour on `main` is ADR-0004's. Neither is certified safe for real private data. The Security Gate remains **NOT PASSED**.
 - **Date:** 2026-10-22 (revision 1, `bc9a924`); 2026-11-05 (revision 2, against `main` at `3740119`, head `8f7576c`); amended 2026-11-07
 - **Decision owner:** Human project owner
 - **Review tier:** Tier 2 (cloud-disclosure policy and write validation). The implementation is a separate Tier 2 PR (§14).
@@ -754,6 +754,37 @@ The independent Codex Tier 2 policy review of `8f7576c` returned **CHANGES REQUI
 | F-4: acceptance and basis precedence | P3 | Not applicable (wording) | §8's failure mode, and §15 rows 7, 8, 12 and 13, aligned with §4.4 and with `/api/ask`'s order (§7.4) |
 | F-5: §4.6 does not propagate through descendants | P2 | Yes, against `6f47380`'s §4.4: Examples A to C and multi-hop descendants | Fixed. A walked record that is `active_with_correction` is restrictive (§4.4). Forward propagation is stated in §4.1, §4.3, §4.6, §5, §6, §7.3 and §8; one resolver serves every path (§14). New: §15.1 (E1–E12), §16 (R2, R12) and C17 |
 | E3 fixture (Codex inline finding on `55d8ee8`) | P2 | Yes: both fixtures were built on `3740119`, and the API's correction preconditions were exercised (422, 404) | Fixed. E3 is split into E3-A, a trusted-restore fixture whose stored-`private` descendants are `lineage`, and E3-B, an API chain whose stored-`sensitive` corrections are `own`. E7, E8 and E12 wording follows. §4.4 and §5 are unchanged |
+
+## 20. Implementation notes (2026-12-31)
+
+What was built, and where the code had moved since revision 2 was written. Where this ADR was silent, the stricter
+disclosure was chosen. These additions need the same review and ratification as the rest.
+
+- **One rule.** `context.SensitivityResolver` and `context.evidence_sensitivity` decide; `store._Sensitivity` only fetches
+  rows. The compiler, the library, the correction check, saved conversations and recall all use them. The §4.4 reference
+  lives in the tests, as an independent transcription, so the application holds no second implementation.
+- **Recall (ADR-0015).** It read stored labels in SQL. An earlier exchange may now be quoted to a cloud model only if every
+  item its reply was compiled with still exists and is effectively `private`. A claim whose evidence set is `unconfirmed`
+  or `mismatch`, or has an unverified link, therefore restricts the exchange.
+- **Later replies.** A cloud reply is written with the conversation's earlier cloud exchanges in view, so every exchange
+  after a restricted one is restricted too (the suffix rule of ADR-0008 §6.2).
+- **References are inherited when a turn is saved.** A new cloud turn also keeps the references of the earlier cloud turns
+  of its conversation, and of those before any exchange it quotes. Removing an exchange then no longer hides what later
+  text rests on. **This widens Forget:** it also removes those dependent turns, which ADR-0015 §6 already promised.
+- **History (ADR-0008, ADR-0016).** Earlier turns were resent without any sensitivity check. A cloud plan is now blocked
+  (`restricted_history`, 403, fixed text) when its history holds a saved exchange that is restricted. The client sends
+  history as text, so exchanges are matched by the exact message and the first 1,000 characters of the reply.
+- **Saved conversations** showed every claim as `private`; they now show its effective sensitivity.
+- **An empty legacy record id** (`""`) made a correction a new, unlinked record, which escaped the lineage. It is refused.
+- **Residuals.**
+  - Text the person typed carries no label. History that was never saved, or was altered or deleted, is not recognised.
+  - Turns saved before this change lack inherited references. Position still restricts them while the first restricted
+    exchange exists, not after it is removed.
+  - Recall and history are read in their own snapshots, after the compiler's (ADR-0015 §5).
+- **Schema objects.** The 44 triggers of §4.5 are unchanged; ADR-0014 added two of its own.
+- **Benchmark 0003:** as predicted in §15, row 17, only the policy version changed.
+- **Evidence:** `tests/adversarial/test_lineage_sensitivity.py`. P2 is exercised with one shared chain, because claim
+  lineage is linear.
 
 ## Revision notes
 

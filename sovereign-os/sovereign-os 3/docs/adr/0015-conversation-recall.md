@@ -33,10 +33,11 @@ question. That is the single largest gap between this application and the produc
    (`recall: false`). Without a match the request and its token are ADR-0008's, byte for byte; a single question
    (ADR-0004) never recalls.
 5. **Sensitivity.** An exchange may leave the device only if every vault item its reply was compiled with still exists
-   and is private (for a claim: it has evidence and every source exists and is private). Otherwise it is listed as
-   `sensitive_cloud` and never sent. The recall read is a second snapshot; the token is recomputed on send and saving
+   and is effectively private under ADR-0007's rule, lineage and evidence-set integrity included, and no earlier exchange
+   of its conversation is restricted. Otherwise it is listed as `sensitive_cloud` and never sent. The recall read is a second snapshot; the token is recomputed on send and saving
    re-checks that every quoted exchange exists.
-6. **Forget.** A saved turn inherits the vault references of every exchange it quoted, so the existing Forget triggers
+6. **Forget.** A saved turn inherits the vault references of every exchange it quoted, and of the cloud exchanges before
+   it in either conversation (ADR-0007 §20), so the existing Forget triggers
    remove it with the item, in the same transaction. No schema change (schema stays 6).
 7. **Correction by the person.** Deleting a conversation or an exchange removes it from recall; archiving a
    conversation removes it from recall until it is unarchived. Deleting a conversation does not remove later turns
@@ -51,7 +52,6 @@ question. That is the single largest gap between this application and the produc
   between conversations. That needs model-proposed claims with review (ADR-0003 `origin = model`), not more quoting.
 - Conversation text carries no sensitivity label of its own. What the person typed in a cloud conversation was already
   sent to that provider; recall can send it to a second one, which is why the review names it.
-- Lineage sensitivity (ADR-0007, PROPOSED) is not implemented; item 5 inherits that gap and no more.
 
 ## Founder decisions requested
 
