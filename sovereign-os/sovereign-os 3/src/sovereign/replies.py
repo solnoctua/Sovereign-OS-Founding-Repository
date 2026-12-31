@@ -57,6 +57,7 @@ class Replies:
     def __init__(self):
         self.running: dict[str, Reply] = {}
         self._stops: OrderedDict[str, None] = OrderedDict()     # a stop can arrive before the reply it is for
+        self._deleted: OrderedDict[str, None] = OrderedDict()   # and so can the deletion of its conversation
 
     async def start(self, turn_id: str, lines, about: dict, fence: dict) -> Reply:
         """Run `lines` (an async generator of NDJSON lines) to its end, whoever is reading."""
@@ -65,7 +66,7 @@ class Replies:
         if len(self.running) >= MAX_RUNNING:
             raise Refused("Too many replies are being written. Wait for one to finish, or stop one.")
         reply = Reply(about, fence)
-        if turn_id in self._stops:                              # never started, so nothing is sent
+        if turn_id in self._stops or about["conversation_id"] in self._deleted:   # never started, so nothing is sent
             await lines.aclose()
             reply.add(json.dumps(STOPPED) + "\n")
             reply.end()
@@ -91,11 +92,26 @@ class Replies:
 
     def stop(self, turn_id: str) -> bool:
         """True when a running reply was told to stop. Otherwise a later start of the same turn is refused."""
-        self._stops[turn_id] = None
-        while len(self._stops) > REMEMBERED_STOPS:
-            self._stops.popitem(last=False)
+        self._remember(self._stops, turn_id)
         reply = self.running.get(turn_id)
         if reply is None or reply.task is None:
             return False
         reply.task.cancel()
         return True
+
+    def stop_conversation(self, conversation_id: str) -> None:
+        """The conversation is being deleted: end what is being written for it, and what is only about to start."""
+        self._remember(self._deleted, conversation_id)
+        for turn_id, reply in list(self.running.items()):
+            if reply.about["conversation_id"] == conversation_id:
+                self.stop(turn_id)
+
+    def restored(self) -> None:
+        """A backup can bring a deleted conversation back under its own id, and it must be usable again."""
+        self._deleted.clear()
+
+    @staticmethod
+    def _remember(marks: OrderedDict, key: str) -> None:
+        marks[key] = None
+        while len(marks) > REMEMBERED_STOPS:
+            marks.popitem(last=False)

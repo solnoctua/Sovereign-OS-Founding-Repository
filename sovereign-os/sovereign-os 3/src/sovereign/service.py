@@ -28,11 +28,15 @@ def agent_file() -> Path:
 
 def description(state: Path, keep_awake: bool, environ=os.environ, python: str = sys.executable) -> dict:
     log = str(state / LOG)
+    kept = {k: v for k, v in sorted(environ.items()) if KEPT.fullmatch(k) and v}
+    for name in ("SOVEREIGN_DB_PATH", "SOVEREIGN_STATE_DIR"):
+        if name in kept:                # the agent runs in another folder, where a relative place would be another vault
+            kept[name] = str(Path(kept[name]).expanduser().absolute())
     return {
         "Label": LABEL,
         # -P: never import from the working directory.
         "ProgramArguments": [python, "-P", "-m", "sovereign", "--background", *(["--keep-awake"] if keep_awake else [])],
-        "EnvironmentVariables": {k: v for k, v in sorted(environ.items()) if KEPT.fullmatch(k) and v},
+        "EnvironmentVariables": kept,
         "WorkingDirectory": str(state),
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False},         # again after a crash, not after a stop on purpose

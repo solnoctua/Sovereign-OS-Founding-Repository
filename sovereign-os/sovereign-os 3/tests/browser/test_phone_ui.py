@@ -1,5 +1,6 @@
 """ADR-0032 (PROPOSED) in a real browser at iPhone size: pairing, Face ID, a lost connection. Chromium with a virtual
 passkey device stands in for the iPhone, and a small HTTPS forwarder for Tailscale Serve. Synthetic data only."""
+import asyncio
 import base64
 import datetime
 import hashlib
@@ -14,6 +15,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 import pytest
 
+from sovereign import providers
 from test_chat_ui import PORT, approve, expect, server, shot, sync_api
 from test_operational_ui import streamed
 from sovereign import access, phone
@@ -207,19 +209,104 @@ def test_a_reply_survives_a_cut_connection(iphone, streamed, phones, tunnel, mon
     assert page.errors == []
 
 
-def test_a_locked_phone_finds_its_reply_after_reload(iphone, streamed, phones, monkeypatch):
-    import asyncio
-    from sovereign import providers
+@pytest.fixture
+def slow(streamed, monkeypatch):
+    """A provider that finishes only when told to."""
     go = threading.Event()
+    go.calls = []
 
     async def events(p, m, profile):
+        go.calls.append(p)
         yield {"type": "delta", "text": "A slow synthetic start. "}
         while not go.is_set():
             await asyncio.sleep(0.02)
         yield {"type": "delta", "text": "And its **end**."}
         yield {"type": "done", "provider": p, "model": profile["model"], "complete": True, "finish_reason": "stop"}
     monkeypatch.setattr(providers, "generate", lambda p, m, *, profile, stream: events(p, m, profile))
+    yield go
+    go.set()
+
+
+def saved_turns(server):
+    vault = server["app"].state.vault
+    return [t["id"] for c in vault.list_conversations() for t in vault.get_conversation(c["id"])["turns"]]
+
+
+def ask_slowly(page, server):
+    open_paired(page, server)
+    say(page, "A slow synthetic question")
+    approve(page)
+    expect(page.locator(".streaming")).to_contain_text("slow synthetic start")
+
+
+def finish_unseen(page, server, tunnel, slow):
+    """The connection breaks, the page cannot join again, and the reply finishes and is saved meanwhile."""
+    page.route("**/api/replies/*", lambda r: r.abort() if r.request.method == "GET" else r.continue_())
+    cut(tunnel)
+    expect(page.locator(".streaming")).to_contain_text("Reconnecting")
+    slow.set()
+    for _ in range(100):
+        if saved_turns(server):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError("not saved")
+
+
+def test_a_cut_reply_is_joined_and_finishes_once(iphone, streamed, phones, tunnel, slow):
     page = iphone
+    ask_slowly(page, streamed)
+    cut(tunnel)
+    page.wait_for_timeout(200)
+    slow.set()
+    expect(page.locator(".msg.assistant .md")).to_contain_text("A slow synthetic start. And its end.")
+    assert page.evaluate("activeChat().turns.map(t=>t.status)") == ["done"]
+    assert len(saved_turns(streamed)) == 1 and len(slow.calls) == 1 and page.errors == []
+
+
+def test_stop_after_the_reply_was_saved_shows_it_and_remove_removes_it(iphone, streamed, phones, tunnel, slow):
+    page = iphone
+    ask_slowly(page, streamed)
+    finish_unseen(page, streamed, tunnel, slow)
+    page.get_by_role("button", name="Stop generation").click()
+    expect(page.locator(".msg.assistant .md")).to_contain_text("And its end.")
+    expect(page.locator("#composer-note")).to_contain_text("already finished and was saved")
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Remove this message and its reply").click()
+    page.wait_for_timeout(300)
+    assert saved_turns(streamed) == [] and page.errors == []
+
+
+def test_retry_after_an_unheard_stop_shows_the_saved_reply_instead_of_paying_twice(iphone, streamed, phones, tunnel, slow):
+    page = iphone
+    ask_slowly(page, streamed)
+    page.route("**/api/replies/*", lambda r: r.abort())
+    cut(tunnel)
+    page.get_by_role("button", name="Stop generation").click()
+    expect(page.locator("#composer-note")).to_contain_text("could not be told to stop")
+    slow.set()
+    page.wait_for_timeout(300)
+    page.get_by_role("button", name="Retry with fresh approval").click()
+    expect(page.locator("#messages")).to_contain_text("Could not check the earlier attempt")
+    page.unroute("**/api/replies/*")
+    page.get_by_role("button", name="Try again").click()
+    expect(page.locator(".msg.assistant .md")).to_contain_text("And its end.")
+    assert len(slow.calls) == 1 and len(saved_turns(streamed)) == 1 and page.errors == []
+
+
+def test_a_reply_stopped_elsewhere_can_be_asked_again(iphone, streamed, phones, slow):
+    page = iphone
+    ask_slowly(page, streamed)
+    first = page.evaluate("activeChat().turns[0].id")
+    page.evaluate("id=>SovereignAccess.fetch('/api/replies/'+id,{method:'DELETE'})", first)   # as another page would
+    page.get_by_role("button", name="Retry with fresh approval").click()
+    slow.set()
+    approve(page)
+    expect(page.locator(".msg.assistant .md")).to_contain_text("And its end.")
+    assert len(slow.calls) == 2 and saved_turns(streamed) != [first] and page.errors == []
+
+
+def test_a_locked_phone_finds_its_reply_after_reload(iphone, streamed, phones, slow):
+    page, go = iphone, slow
     open_paired(page, streamed)
     say(page, "A slow synthetic question")
     approve(page)

@@ -29,7 +29,7 @@
 8. **A reply that will be saved belongs to the server, not to the page.** Closing, reloading or locking no longer
    cancels it. It is saved under the same conditions as before. A page can follow it again from its first word
    (`GET /api/replies/{turn}`), unless something it rests on was forgotten meanwhile. Stop, Forget and deletion in the
-   page now tell the server to stop it (`DELETE`). At most 8 run at once. Its text is in memory only while it runs.
+   page now tell the server to stop it (`DELETE`), and deleting a conversation stops every reply being written for it. At most 8 run at once. Its text is in memory only while it runs.
 9. **Starting by itself.** `python -m sovereign service install` writes one launch agent for this account. It holds
    switches and paths, never a key. `--keep-awake` stops a plugged-in Mac from idling to sleep while Sovereign runs.
 10. **Not tied to this Mac.** Pairings are not part of the vault or its backup. On another computer: restore the backup,
@@ -59,7 +59,9 @@
   nothing: it signs one challenge, once.
 - **The Mac must be awake and online,** and the server running. Closing the lid puts it to sleep.
 - A Forget on the computer does not reach a page already open on the phone until it reloads.
-- If Stop cannot reach the server, the reply can still finish and be saved. The page says so.
+- If Stop cannot reach the server, the reply can still finish and be saved. The page says so, and Retry and Remove check
+  first: a saved reply is shown instead of asked for again, and Remove deletes it. A reply saved just before Stop
+  arrived is shown as saved. Only the page that is still open can do this; after a reload the vault is what it shows.
 - A reply is lost if the server stops while it is being written.
 
 ## Validation

@@ -97,14 +97,14 @@ class Phones:
     def _write(self, record: dict) -> None:
         private_files.write_private(self.path, json.dumps(record, indent=1))
 
-    def turn_on(self, host: str, login: str) -> None:
+    def turn_on(self, host: str, login: str, target: str = "") -> None:
         if not HOST.fullmatch(host) or not login or not login.isascii():
             raise private_files.Refused("Tailscale did not give this computer a usable name.")
         with self._changing():
             before = self.current() or {}
             # A passkey belongs to one address and a pairing to one account, so a change of either starts again.
             same = (before.get("host"), before.get("login")) == (host, login)
-            self._write({"host": host, "login": login, "devices": before["devices"] if same else []})
+            self._write({"host": host, "login": login, "target": target, "devices": before["devices"] if same else []})
 
     def turn_off(self) -> None:
         with self._changing():

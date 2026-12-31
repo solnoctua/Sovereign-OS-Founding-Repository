@@ -48,7 +48,8 @@ def test_on_pair_list_remove_off(tail, capsys):
     assert run() == 0 and "off" in capsys.readouterr().out
     assert run("pair") == 1
     assert run("on") == 0
-    assert phones().current() == {"host": HOST, "login": "owner@example.test", "devices": []}
+    assert phones().current() == {"host": HOST, "login": "owner@example.test",
+                                  "target": "http://127.0.0.1:8765", "devices": []}
     assert run("on") == 0                                                # again: harmless
     assert run("pair") == 1 and "not running" in capsys.readouterr().err
     private_files.write_run(8765, "s" * 43)
@@ -130,3 +131,23 @@ def test_unknown_words_are_refused():
         with pytest.raises(SystemExit):
             launcher.main(words)
     assert launcher.main(["phone", "bogus"]) == 1
+
+
+def test_off_also_stops_forwarding_to_a_port_that_is_no_longer_running(tail):
+    private_files.write_run(9999, "s" * 43)
+    assert launcher.main(["phone", "on"]) == 0
+    private_files.clear_run()
+    assert launcher.main(["phone", "off"]) == 0 and tail.calls()[-1] == ["serve", "--https=443", "off"]
+
+
+def test_the_launch_agent_opens_the_same_vault_as_this_terminal(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    made = service.description(tmp_path / "state", False, {"SOVEREIGN_DB_PATH": "v/my.db", "SOVEREIGN_STATE_DIR": "s"})
+    assert made["EnvironmentVariables"] == {"SOVEREIGN_DB_PATH": str(tmp_path / "v/my.db"), "SOVEREIGN_STATE_DIR": str(tmp_path / "s")}
+
+
+def test_a_phone_is_not_added_for_an_address_that_changed_meanwhile():
+    phones().turn_on(HOST, "owner@example.test")
+    with pytest.raises(phone.NotVerified):
+        phones().add("another.example.ts.net", "iPhone", "c" * 27, "k" * 86)
+    assert phones().current()["devices"] == []

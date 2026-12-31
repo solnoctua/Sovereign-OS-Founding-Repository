@@ -154,3 +154,27 @@ def test_running_replies_are_bounded_and_unique(live):
     assert live.upstream.calls == replies.MAX_RUNNING
     for c in open_ones:
         c.close()
+
+
+def test_deleting_the_conversation_or_message_stops_its_first_reply_for_good(live):
+    for path in ("/api/conversations/chat-1", "/api/conversations/chat-1/turns/turn-1"):
+        connection, response, _ = start(live)
+        assert asked(live, "DELETE", path)[0] == 404                     # nothing saved yet, and nothing will be
+        assert json.loads(response.read().splitlines()[-1])["code"] == "stopped"
+        connection.close()
+        live.state.replies._stops.clear()
+        live.state.replies._deleted.clear()
+    assert asked(live, "DELETE", "/api/conversations/chat-1")[0] == 404
+    before = live.upstream.calls
+    connection, _, first = start(live, turn="turn-2")                    # a request that was still on its way
+    assert first == ["error"] and live.upstream.calls == before
+    live.upstream.go.set()
+    time.sleep(0.1)
+    assert live.state.vault.list_conversations() == []
+    connection.close()
+    backup = asked(live, "GET", "/api/export")[1]            # a restore can bring the conversation back
+    status, detail = asked(live, "POST", "/api/restore", {"backup": backup, "confirm_trusted_restore": True})
+    assert status == 200, detail
+    connection, _, first = start(live, turn="turn-3")
+    assert first != ["error"]
+    connection.close()

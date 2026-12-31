@@ -92,7 +92,7 @@ def turn_on() -> None:
     if served(host) != (target, False, False):
         raise Refused("Tailscale is not serving Sovereign the expected way, so phone access stays off. "
                       "See: tailscale serve status")
-    _phones().turn_on(host, login)          # last: until now Sovereign refuses that address
+    _phones().turn_on(host, login, target)          # last: until now Sovereign refuses that address
     print("\nPhone access is on. Pair your iPhone with: python -m sovereign phone pair")
 
 
@@ -103,8 +103,11 @@ def turn_off() -> None:
     try:
         host = record["host"] if record else here()[0]
         root, other, _ = served(host)
-        if root == _target() and not other:
+        if root in (_target(), (record or {}).get("target")) and not other:
             subprocess.run([program(), "serve", "--https=443", "off"], stdin=subprocess.DEVNULL, timeout=30, check=True)
+        elif root is not None or other:
+            print("Tailscale still serves something on this address that Sovereign did not set up. It was left as it is. "
+                  "See: tailscale serve status")
     except (Refused, OSError, subprocess.SubprocessError):
         print("Tailscale may still forward to this computer; Sovereign refuses it. To stop that too: "
               "tailscale serve --https=443 off")

@@ -545,7 +545,9 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     def restore_backup(body: RestoreIn):
         # Trusted restore of the user's own Sovereign backup: preserves authority, applies tombstones.
         try:
-            return vault.restore_trusted(body.backup)
+            report = vault.restore_trusted(body.backup)
+            anyio.from_thread.run_sync(running.restored)
+            return report
         except (ValueError, KeyError, TypeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         except sqlite3.IntegrityError as exc:
@@ -615,12 +617,15 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
 
     @app.delete("/api/conversations/{conversation_id}")
     def delete_conversation(conversation_id: ConversationId):
+        # First, so a reply being written cannot save itself after this and bring the conversation back.
+        anyio.from_thread.run_sync(running.stop_conversation, conversation_id)
         if not vault.delete_conversation(conversation_id):
             raise HTTPException(404, "Conversation not found.")
         return {"deleted": True}
 
     @app.delete("/api/conversations/{conversation_id}/turns/{turn_id}")
     def delete_turn(conversation_id: ConversationId, turn_id: ConversationId):
+        anyio.from_thread.run_sync(running.stop, turn_id)
         if not vault.delete_turn(conversation_id, turn_id):
             raise HTTPException(404, "Message not found.")
         return {"deleted": True}
