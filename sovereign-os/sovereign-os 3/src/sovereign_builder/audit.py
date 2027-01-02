@@ -18,6 +18,7 @@ import ast
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -231,7 +232,7 @@ def profile(writable, localhost=False):
     sockets Python's asyncio needs on Linux, and tests would hang. `localhost` lets tests open local servers on macOS,
     where that also reaches services already running on this computer; on Linux the sandbox has its own localhost."""
     tools = [sys.prefix, sys.base_prefix, *_codex_files(), *(shutil.which(t) for t in ("git", "node") if shutil.which(t)),
-             "/opt/homebrew", "/usr/local", "/Library/Developer/CommandLineTools"]
+             "/opt/homebrew", "/usr/local", "/Library/Developer/CommandLineTools", *_apple_tools()]
     rules = {":minimal": "read"}
     rules.update({str(Path(p).resolve()): "read" for p in tools if Path(p).exists() and str(Path(p).resolve()) not in ("/", str(Path.home()))})
     rules.update({str(Path(p).resolve()): "write" for p in writable})
@@ -239,6 +240,16 @@ def profile(writable, localhost=False):
     return ["-c", 'default_permissions="audit"', "-c", "permissions.audit.filesystem=" + table,
             "-c", "permissions.audit.network.enabled=true", "-c", "features.network_proxy=true",
             "-c", "permissions.audit.network.allow_local_binding=" + str(localhost).lower()]
+
+
+@functools.lru_cache(1)
+def _apple_tools():
+    """macOS: /usr/bin/git only starts the real one, which lives in the developer tools chosen on this computer."""
+    if sys.platform != "darwin":
+        return []
+    done = subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, text=True, timeout=30)
+    chosen = Path(done.stdout.strip() or "/")
+    return [] if done.returncode or len(chosen.parts) < 3 else [chosen.parent if chosen.parent.name == "Contents" else chosen]
 
 
 def _codex_files():
@@ -344,6 +355,9 @@ def check(space, reviewers, test=None):
         rows.append((True, "Sandbox", "holds: no home folder, no writing outside the copy, no network"))
     except (Refused, OSError, subprocess.SubprocessError) as problem:
         return [*rows, (False, "Sandbox", str(problem))]
+    begun = time.monotonic()
+    code, output = space.contained(["/bin/sh", "-c", "git --version && { [ ! -x /usr/bin/git ] || /usr/bin/git --version; }"], 60)
+    rows.append((code == 0, "Git in the sandbox", f"works, {time.monotonic() - begun:.0f} s" if code == 0 else output.strip()[-300:] or "did not answer in a minute"))
     if test:
         code, output = space.contained(["/bin/sh", "-c", test], 1800)
         rows.append((code == 0, "Tests in the sandbox", output.strip()[-1500:] if code else output.strip().splitlines()[-1] if output.strip() else "passed"))

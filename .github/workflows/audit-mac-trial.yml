@@ -30,18 +30,10 @@ jobs:
           npm install -g --silent @openai/codex@0.180.0 @anthropic-ai/claude-code@2.1.358
           echo "$HOME/audit-venv/bin" >> "$GITHUB_PATH"
           sw_vers; uname -m; codex --version; claude --version
-      - name: The same tests without the sandbox
-        timeout-minutes: 6
+      - name: Git and the Builder tests in the sandbox
+        timeout-minutes: 8
         run: |
-          python - <<'PY'
-          import glob, subprocess, sys
-          files = sorted(glob.glob("tests/test_*.py") + glob.glob("tests/adversarial/test_*.py") + glob.glob("tests/builder/test_*.py"))
-          open("/tmp/part", "w").write(" ".join(files[2::4]))
-          PY
-          python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=60 -o faulthandler_exit_on_timeout=true $(cat /tmp/part) tests/test_private_start.py 2>&1 | tail -40
-      - name: Which test hangs in the sandbox
-        if: always()
-        timeout-minutes: 6
-        run: |
-          python -m sovereign_builder.audit check --repo ../.. --dir "sovereign-os/sovereign-os 3" --pythonpath src --allow-localhost --test "python -m pytest -v -p no:cacheprovider -o faulthandler_timeout=45 -o faulthandler_exit_on_timeout=true $(cat /tmp/part) 2>&1 | grep -v PASSED | grep 'File \"/private\|tests/.*::\|passed\|failed' | head -25 | cut -c1-200; exit 1" || true
-          python -m sovereign_builder.audit check --repo ../.. --dir "sovereign-os/sovereign-os 3" --pythonpath src --allow-localhost --test "python -m pytest -q -p no:cacheprovider tests/test_private_start.py 2>&1 | grep '^E  ' | head -12 | cut -c1-200; exit 1" || true
+          xcode-select -p
+          C='python -m sovereign_builder.audit check --repo ../.. --pythonpath src --allow-localhost'
+          $C --dir "sovereign-os/sovereign-os 3" --test "python -m pytest -q -p no:cacheprovider --durations=3 -o faulthandler_timeout=60 -o faulthandler_exit_on_timeout=true tests/builder 2>&1 | tail -12; time /usr/bin/git --version" || true
+          $C --dir "sovereign-os/sovereign-os 3" --test "sh -c 'time /usr/bin/git --version; /usr/bin/xcrun --find git' 2>&1; exit 1" || true
