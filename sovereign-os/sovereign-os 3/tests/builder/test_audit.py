@@ -291,3 +291,77 @@ def test_an_unproved_finding_stays_open_until_every_reviewer_has_answered(tmp_pa
         again = make(tmp_path, repo, asker)
         again.findings, again.earlier_rounds = json.loads(json.dumps(first.findings)), 1
         assert again.run()["findings"][0]["state"] == expected
+
+
+def test_no_finding_is_dropped_and_too_many_leave_the_audit_incomplete(tmp_path, repo):
+    many = [finding(severity="P3", probe=None, title=f"Advice {n}") for n in range(A.MAX_FINDINGS)] + [finding(probe=None, title="The blocker")]
+    models = Models({"codex": many})
+    state = make(tmp_path, repo, models).run()
+    assert len(state["findings"]) == A.MAX_FINDINGS + 1 and state["verdict"] == "INCOMPLETE"
+    blocker = next(f for f in state["findings"] if f["title"] == "The blocker")
+    assert blocker["state"] == "open" and blocker["standing"] == "agreed by reading"        # the most severe are checked first
+
+
+def test_a_deep_review_covers_every_changed_file_and_then_looks_across_them(tmp_path, repo, monkeypatch):
+    monkeypatch.setattr(A, "UNIT", 1)
+    (repo / "other.py").write_text("x = 1\n")
+    subprocess.run(["git", "-C", str(repo), "add", "other.py"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--amend", "-m", "change"], check=True)
+    models = Models({"codex": [finding()]})
+    audit = make(tmp_path, repo, models, deep=True)
+    state = audit.run()
+    prompts = [c[2] for c in models.calls if c[0] == "review" and c[1] == "claude"]
+    assert len(prompts) == 4 and sum("completely" in p for p in prompts) == 2 and sum("whole life" in p for p in prompts) == 1
+    assert {"app.py", "other.py"} == {p.split("whatever they call:\n")[1].split("\n")[0] for p in prompts if "completely" in p}
+    assert len({f["id"] for f in state["findings"]}) == 4 and state["rounds"][0]["estimate"] is None
+
+
+def test_independence_follows_who_made_the_model_not_who_carries_it():
+    assert A.family("openrouter:openai/gpt-x") == A.family("codex") and A.family("openrouter:x-ai/grok-x") == A.family("grok")
+    assert len({A.family(a) for a in ("codex", "claude", "grok", "openrouter:moonshotai/kimi-x", "local:qwen4:35b")}) == 5
+    assert A.family("local:gpt-oss:120b") == A.family("codex")
+    assert A.receivers(["local:qwen4:35b"]) == ["a model on this computer"] != A.receivers(["local:qwen4:480b-cloud"])
+    assert "billed to your API key" in A.receivers(["openrouter:moonshotai/kimi-x"])[0]
+
+
+@pytest.mark.parametrize("agent, valid", [("grok:grok-4.7", 1), ("local:qwen4:35b", 1), ("openrouter:z-ai/glm-5.3", 1), ("local:", 0), ("openrouter:x", 0),
+                                          ("codex:--yolo", 0), ("gemini", 0), ("local:-x", 0)])
+def test_only_known_model_names_reach_a_command_line(agent, valid):
+    assert bool(A.AGENT.fullmatch(agent)) == bool(valid)
+
+
+@pytest.mark.parametrize("subdir", [".", "part"])
+def test_grok_gets_reading_tools_and_no_way_to_its_own_sign_in(tmp_path, monkeypatch, subdir):
+    seen, sign_in = {}, tmp_path / "home/.grok"
+    monkeypatch.setenv("GROK_HOME", str(sign_in))
+    monkeypatch.setattr(A.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(A, "execute", lambda command, **how: seen.update(how, command=command) or (0, json.dumps({"structured_output": {
+        "checked": [], "previous": [], "findings": [], "not_checked": []}})))
+    space = A.Space(tmp_path / "s", "c", subdir, [])
+    assert A.ask("grok:grok-4.7", "TASK", A.REVIEW, space)["findings"] == []
+    command = seen["command"]
+    denied = {command[i + 1] for i, word in enumerate(command) if word == "--deny"}
+    assert command[command.index("--tools") + 1] == "read_file,grep,list_dir"
+    # the contents, the folder itself, a search that starts above it, and the short name of the home folder
+    assert {f"Read({sign_in}/**)", f"Read({sign_in})", f"Read({sign_in.parent})", "Read(/)", "Read(~/**)"} <= denied
+    assert seen["cwd"] == space.tree and seen["env"]["HOME"].startswith(str(space.root))
+    assert ("`part`" in (space.tmp / "prompt").read_text()) == (subdir == "part")
+    with pytest.raises(A.Refused, match="reviews only"):
+        A.ask("grok", "TASK", A.REPAIR, space, write=True)
+
+
+def test_openrouter_needs_a_key_from_the_environment_and_never_writes_it(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(A.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(A, "execute", lambda command, **how: seen.update(how, command=command) or (1, "stopped"))
+    space = A.Space(tmp_path / "s", "c", ".", [])
+    with pytest.raises(A.Refused, match="set OPENROUTER_API_KEY"):
+        A.ask("openrouter:moonshotai/kimi-x", "TASK", A.REVIEW, space)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "made-up-key")
+    with pytest.raises(A.Refused, match="openrouter failed"):
+        A.ask("openrouter:moonshotai/kimi-x", "TASK", A.REVIEW, space)
+    assert seen["env"]["OPENROUTER_API_KEY"] == "made-up-key" and "made-up-key" not in " ".join(seen["command"])
+    with pytest.raises(A.Refused):
+        A.ask("codex", "TASK", A.REVIEW, space)
+    assert "OPENROUTER_API_KEY" not in seen["env"]
