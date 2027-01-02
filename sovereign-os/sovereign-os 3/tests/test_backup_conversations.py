@@ -47,7 +47,7 @@ def rows(vault):
     """Every row of every table, by table, whatever tables exist: a table a backup forgets fails the round trip."""
     with sqlite3.connect(vault.path) as db:
         tables = [t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
-                  if t != "restores"]           # how often this vault was restored into: its own, not the backup's
+                  if t not in ("restores", "removals", "kept_by_forget")]     # what happened to this vault: its own, not the backup's
         assert "conversation_turn_refs" in tables
         out = {}
         for table in tables:
@@ -559,7 +559,8 @@ def test_every_vault_table_is_backed_up_or_named_as_derived(fresh):
     backed_up = {"records", "tombstones", "claims", "claim_sources", "claim_events", "claim_tombstones",
                  "claim_evidence_sets", "conversations", "conversation_turns", "conversation_turn_refs",
                  "conversation_turn_files", "conversation_turn_web"}
-    derived = {"restores",      # a counter that only has to change in this file; a new vault starts its own (ADR-0014)
+    derived = {"removals", "kept_by_forget",     # the same: which removal an exchange outlived matters only to replies being written
+               "restores",      # a counter that only has to change in this file; a new vault starts its own (ADR-0014)
                "conversation_turn_vectors",        # ADR-0022: made again from the exchange it belongs to
                "conversation_turn_file_pages"}     # left out for size, and the restored file says so (ADR-0020, decision 10)
     with fresh().connection() as db:

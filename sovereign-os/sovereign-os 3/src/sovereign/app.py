@@ -229,6 +229,8 @@ class CompileIn(BaseModel):
     stream: bool = False
     # ADR-0031: let separate searchers look things up for this message. ADR-0025: the files this conversation carries.
     web: bool = False
+    # The saved exchange a regeneration takes the place of. It must still be saved, and its files keep its restriction.
+    replaces: ConversationId | None = None
     files: Annotated[list[AttachedFile], AfterValidator(_bounded_files)] = Field(default_factory=list, max_length=attachments.MAX_FILES)
     # Pinned evidence: high-priority candidates that still pass every compiler policy.
     source_ids: list[Text] = Field(default_factory=list, max_length=8)
@@ -247,7 +249,6 @@ class AskIn(CompileIn):
     # Saving (ADR-0014): where a completed turn is kept (`conversation_id` above and these). Storage metadata only:
     # never sent to a provider. Absent, nothing is saved.
     turn_id: ConversationId | None = None
-    replaces: ConversationId | None = None
 
 
 class ConversationPatch(BaseModel):
@@ -306,7 +307,14 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                 if nonce := access.nonce_in(request.headers):       # lets the owner's readiness check know who refused
                     response.headers[access.PROOF_HEADER] = access.server_proof(guard.secret, nonce)
         else:
-            response = await call_next(request)
+            own = []                     # a list, because a worker thread gets a copy of this context
+            marker = store.OWN_REMOVALS.set(own)
+            try:
+                response = await call_next(request)
+            finally:
+                store.OWN_REMOVALS.reset(marker)
+            if own and response.status_code < 400:
+                response.headers["X-Sovereign-Changes"] = ",".join(map(str, own))
         path = get_route_path(request.scope)
         record = guard.phones.current() if guard.phones is not None else None
         # No picture is loaded from anywhere but this folder of icons: browsers apply this policy to a page's icon too.
@@ -517,8 +525,19 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
             raise HTTPException(status_code=409, detail=str(e))
         if result is None:
             raise HTTPException(status_code=404, detail="Record not found")
+        end_fallen()
         return {"removed": True, **result,
                 "note": "Forgotten from active SQLite rows with dependent claims; backups/forensic copies not covered."}
+
+    def standing(reply: replies.Reply) -> bool:
+        return vault.reply_stands(**reply.fence)
+
+    def end_fallen() -> None:
+        """After something was removed, and before the person is told so: end every reply written from it. What it was
+        sent cannot be taken back, but no further call is made with it and no more of its text is shown."""
+        fallen = [turn_id for turn_id, reply in list(running.running.items()) if not standing(reply)]
+        if fallen:
+            anyio.from_thread.run(running.end, fallen)
 
     def claim_errors(action):
         try:
@@ -605,6 +624,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
             raise HTTPException(status_code=409, detail=str(e))
         if not removed:
             raise HTTPException(status_code=404, detail="Claim not found")
+        end_fallen()
         return {"removed": True}
 
     @app.get("/api/export")
@@ -642,6 +662,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         try:
             report = vault.restore_trusted(body.backup)
             anyio.from_thread.run_sync(running.restored)
+            end_fallen()
             return report
         except (ValueError, KeyError, TypeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc))
@@ -656,7 +677,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
             index = recall_index if history is not None and body.recall and recall_index.ready() else None
             bundle = context.compile_context(vault, body.question, body.provider, body.source_ids, conversation=history,
                                              recall=body.recall, conversation_id=body.conversation_id, recall_index=index,
-                                             files=[f.model_dump() for f in body.files] or None)
+                                             files=[f.model_dump() for f in body.files] or None, replaces=body.replaces)
             wire = providers.payload(profile, [dict(m) for m in bundle.messages]) if profile else None
             return context.bind_provider(bundle, profile, wire)
         except context.PinnedSourceForgotten as exc:
@@ -740,18 +761,24 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
             raise
         if not deleted:
             raise HTTPException(404, "Conversation not found.")
+        end_fallen()
         return {"deleted": True}
 
     @app.delete("/api/conversations/{conversation_id}/turns/{turn_id}")
     def delete_turn(conversation_id: ConversationId, turn_id: ConversationId):
         anyio.from_thread.run_sync(running.stop, turn_id)
         anyio.from_thread.run_sync(running.stop_replacing, turn_id)
-        if not vault.delete_turn(conversation_id, turn_id):
+        gone = vault.take_out_turn(conversation_id, turn_id)
+        if gone is None:
             raise HTTPException(404, "Message not found.")
-        return {"deleted": True}
+        end_fallen()
+        return {"deleted": True, **gone}
 
-    def standing(reply: replies.Reply) -> bool:
-        return vault.reply_stands(**reply.fence)
+    @app.get(access.CHANGES_PATH)
+    def changes():
+        """A number that grows with every removal. An open page asks for it, so that what was forgotten on
+        another device or in another browser leaves this one's screen too. It says nothing about what changed."""
+        return {"changes": vault.changes()}
 
     @app.get("/api/replies")
     async def running_replies():
@@ -778,7 +805,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
 
     @app.post("/api/ask")
     def ask(question: AskIn):
-        # Every model-bound byte comes from a bundle compiled now, in one read snapshot, by the same
+        # Every model-bound byte comes from a bundle compiled now by the same
         # code as the preview; nothing here reads the vault for a provider or writes to it.
         # Read before anything is compiled: a Forget that clears this conversation after this point refuses the save.
         revision = vault.conversation_revision(question.conversation_id) if question.conversation_id else None
@@ -827,10 +854,15 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         common = {"provider": question.provider, "model": bundle.provider_profile["model"], "sources": evidence,
                   "cloud_disclosure": True, "context": bundle.describe(),
                   "receipt": bundle.receipt(transmitted=True).describe(), "disclosed": disclosed}
+        fence = {"conversation_id": question.conversation_id, "revision": revision, "rests_on": bundle.rests_on,
+                 "items": [{"id": i.candidate.id, "type": i.candidate.type} for i in bundle.included],
+                 "recalled": (bundle.recall or {}).get("included") or []}
+        # Asked again before each later call of a researched reply: a Forget in between must end it (ADR-0031).
+        again = {"standing": lambda: vault.reply_stands(**fence)} if bundle.provider_profile.get("research") else {}
         try:
             # The single reviewed dispatch receives exactly the approved messages and execution profile.
             result = providers.generate(question.provider, [dict(m) for m in bundle.messages],
-                                        profile=bundle.provider_profile, stream=question.stream)
+                                        profile=bundle.provider_profile, stream=question.stream, **again)
         except providers.ProviderError as exc:
             if exc.code == "rate_limit":
                 usage.limit_reached(question.provider)
@@ -844,6 +876,9 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                 try:
                     yield json.dumps({"type": "start", **common, "receipt": bundle.receipt(transmitted=False).describe(),
                                       "disclosure_status": "approved_not_confirmed"}) + "\n"
+                    if not await asyncio.to_thread(vault.reply_stands, **fence):        # forgotten since it was compiled
+                        yield json.dumps({**providers.ProviderError("withdrawn").event(), "disclosure_status": "not_sent"}) + "\n"
+                        return
                     completed = None
                     reply = []
                     async for event in result:
@@ -891,9 +926,6 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                          "message": question.question, "provider": question.provider,
                          "model": bundle.provider_profile["model"], "replaces": question.replaces, "web": question.web,
                          "files": [f.model_dump() for f in question.files if not f.earlier]}
-                fence = {"conversation_id": question.conversation_id, "revision": revision, "rests_on": bundle.rests_on,
-                         "items": [{"id": i.candidate.id, "type": i.candidate.type} for i in bundle.included],
-                         "recalled": (bundle.recall or {}).get("included") or []}
                 try:
                     lines = anyio.from_thread.run(running.start, question.turn_id, lines, about, fence).read()
                 except replies.Refused as exc:

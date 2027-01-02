@@ -82,7 +82,7 @@ def test_a2_a_removed_picture_is_not_another_one_of_the_same_name(fresh):
     turn(vault, "c", "t2", files=[file(b"blue")])
     vault.delete_turn("c", "t1")
     assert vault.history_state([], "c", files=[file(b"red", True)])["unsaved"]
-    assert vault.history_state([], "c", files=[file(b"blue", True)]) == {"rests_on": ["t2"], "restricted": [], "unsaved": False}
+    assert vault.history_state([], "c", files=[file(b"blue", True)]) == {"rests_on": ["t2"], "restricted": [], "unsaved": False, "outdated": []}
 
 
 def test_a5_an_exchange_whose_links_no_longer_fit_is_still_reached_by_forget(fresh):

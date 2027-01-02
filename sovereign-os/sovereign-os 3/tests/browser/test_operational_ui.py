@@ -284,7 +284,7 @@ def test_local_only_offers_no_cloud_route_and_says_where_the_message_goes(browse
     monkeypatch.setattr(providers, "available", REAL_AVAILABLE)
     monkeypatch.setattr(providers, "CATALOGS", {"ollama": {
         "credential": providers.credential_fingerprint("ollama"), "fetched_at": 1, "cloud_disabled": True,
-        "models": {"small:1b": registry.model("ollama", "small:1b", {"context_length": 8192}, "provider_catalog")}}})
+        "models": {"small:1b": registry.model("ollama", "small:1b", {"context_length": 8192, "digest": "a" * 64}, "provider_catalog")}}})
     page = open_page(browser, server)
     expect(page.locator("#local-only")).to_be_visible()
     assert page.locator("#provider option").evaluate_all("all=>all.map(o=>o.value)") == ["local", "ollama"]

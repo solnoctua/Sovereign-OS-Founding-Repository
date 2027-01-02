@@ -261,7 +261,7 @@ class Gate:
             raise Unsure("The vault folder does not exist yet.")
         fix = f"tmutil addexclusion {self.quote(self.folder)}"
         code, out, _ = self.mac("/usr/bin/tmutil", "isexcluded", str(self.folder))
-        found = re.fullmatch(r"\[(Excluded|Included)\]\s+(/[^\n]*)", out.strip())
+        found = re.fullmatch(r"\[(Excluded|Included)\]\s+(/[^\n]*)\n?", out)
         # The answer names the folder it is about. macOS may write that path in another Unicode form, or without a link in it.
         same = lambda path: unicodedata.normalize("NFC", str(path)).rstrip("/")   # noqa: E731
         if code != 0 or not found or same(found[2]) not in (same(self.folder), same(self.folder.resolve())):

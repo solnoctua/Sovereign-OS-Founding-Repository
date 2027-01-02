@@ -183,7 +183,7 @@ def select(question_terms: Iterable[str], turns: list[dict], terms_of: Callable[
         about = {"turn_id": turn["id"], "conversation_id": turn["conversation_id"], "title": turn["title"],
                  "created_at": turn["created_at"], "provider": turn["provider"], "model": turn["model"],
                  "score": match["score"], "matched_terms": list(match["terms"]), "similarity": match["similarity"],
-                 "via": match["via"]}
+                 "via": match["via"], "outdated": bool(turn.get("outdated"))}
         if boundary == "cloud" and turn["restricted"]:
             excluded.append({**about, "reason": "sensitive_cloud"})
             continue
@@ -204,7 +204,7 @@ def select(question_terms: Iterable[str], turns: list[dict], terms_of: Callable[
             continue
         included.append({**about, "label": f"C{len(included) + 1}", "message": message, "excerpt": excerpt})
         used += size
-    state = [[m["turn"]["id"], m["score"], m["turn"]["created_at"], bool(m["turn"]["restricted"])] for m in matches]
+    state = [[m["turn"]["id"], m["score"], m["turn"]["created_at"], bool(m["turn"]["restricted"]), *([True] if m["turn"].get("outdated") else [])] for m in matches]
     fingerprint = hashlib.sha256(json.dumps(sorted(state), ensure_ascii=False,
                                             separators=(",", ":")).encode("utf-8")).hexdigest()
     return {**empty, "included": included, "excluded": excluded[:LISTED_EXCLUSIONS],

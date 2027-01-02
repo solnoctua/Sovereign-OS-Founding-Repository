@@ -14,6 +14,7 @@ import json
 
 MAX_RUNNING = 8                         # one person; a page that loops cannot start unbounded paid work
 REMEMBERED_STOPS = 256
+END_WAIT = 5                            # seconds
 STOPPED = {"type": "error", "code": "stopped", "message": "Stopped.", "disclosure_status": "unknown"}
 DELETED = {**STOPPED, "code": "deleted", "message": "This conversation was deleted, so nothing was sent. Start a new one.",
            "disclosure_status": "not_sent"}
@@ -108,6 +109,15 @@ class Replies:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def end(self, turn_ids: list[str]) -> None:
+        """Stop these replies and wait until they have ended, so that none of them can make another call. A program that
+        is slow to end does not hold the caller: it was told, and it is sent nothing more."""
+        tasks = [self.running[t].task for t in turn_ids if t in self.running and self.running[t].task is not None]
+        for turn_id in turn_ids:
+            self.stop(turn_id)
+        if tasks:
+            await asyncio.wait(tasks, timeout=END_WAIT)
 
     def stop(self, turn_id: str) -> bool:
         """True when a running reply was told to stop. Otherwise a later start of the same turn is refused."""

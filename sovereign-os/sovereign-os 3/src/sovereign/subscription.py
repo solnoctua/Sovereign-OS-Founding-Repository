@@ -164,6 +164,7 @@ async def execute(profile: dict, body: dict, error, delta):
     trail = websearch.Trail() if body["tools"] else None
     reply, gap = [], False          # `gap`: text written before a search is a separate paragraph from what follows it
     chars, streamed, model, usage, reason, finished, credential, failed = 0, False, None, None, None, False, None, None
+    started = False                 # the runtime has said what it holds; nothing it sends before that is accepted
     try:
         async with contextlib.aclosing(sdk.query(prompt=prompt, options=options)) as messages:
             async for message in messages:
@@ -177,9 +178,12 @@ async def execute(profile: dict, body: dict, error, delta):
                         if (message.data.get("tools") or []) != body["tools"] or message.data.get("mcp_servers"):
                             raise error("protocol")
                         source = message.data.get("apiKeySource")
-                        if source not in (None, "", "none", "oauth"):
+                        if source not in ("none", "oauth"):         # missing too: then nothing says who pays
                             raise error("authentication")
-                        credential = source if isinstance(source, str) and len(source) <= 40 else None
+                        credential, started = source, True
+                elif not started and isinstance(message, (StreamEvent, AssistantMessage, ResultMessage)) and not (
+                        getattr(message, "error", None) or getattr(message, "is_error", False)):
+                    raise error("protocol")
                 elif isinstance(message, StreamEvent):
                     event = message.event
                     if (message.parent_tool_use_id is None and event.get("type") == "content_block_delta"

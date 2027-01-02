@@ -13,11 +13,20 @@ const onThisComputer=id=>!!state.providers.find(p=>p.id===id)?.local_inference; 
 const s=n=>n===1?"":"s";
 function setStatus(message, bad=false){const p=$("capture-status");p.textContent=message;p.style.color=bad?"#e6a9a2":"#9ebda7"}
 async function api(url, options={}){
+  const writes=options.method&&options.method!=="GET";
+  if(writes)seenChanges.writing++;
+  try{return await call(url,options)}finally{if(writes){seenChanges.writing--;seenChanges.writes++}}
+}
+// What this page knows of the vault's count of removals (`watchVault`). `own` are the ones it made or was
+// told about by another tab.
+const seenChanges={known:null,own:new Set(),writing:0,writes:0};
+async function call(url, options){
   const r=await SovereignAccess.fetch(url,{...options,headers:{...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});
   if(!r.ok){
     let data=null;try{data=await r.json()}catch{data=null}
     const err=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${r.status}`);err.status=r.status;throw err;
   }
+  for(const n of (r.headers.get("X-Sovereign-Changes")||"").split(","))if(n)seenChanges.own.add(Number(n));
   // A success whose body cannot be read is an error, never an empty result: the request may have changed the vault,
   // so a vault change treats it as an unknown outcome (vaultChange). The message names no response content.
   try{return await r.json()}
@@ -243,10 +252,10 @@ function discardReply(chat,turn){
   reloadChat(chat,null,1);
 }
 // Tabs of this browser tell each other that the vault changed. The message carries no content: each tab reads the
-// vault again. A tab in another browser is not reached; there the vault refuses stale history and the tab reloads then.
+// vault again. A page in another browser or on the phone is not reached; it finds out by itself (`watchVault`).
 const CHANGED_ELSEWHERE="This conversation changed since this tab last read it, so it now shows what is saved. Review what this message would send.";
 const vaultChannel=typeof BroadcastChannel==="function"?new BroadcastChannel("sovereign-vault"):null;
-function tellOtherTabs(){try{vaultChannel?.postMessage({type:"vault-changed"})}catch{}}
+function tellOtherTabs(){try{vaultChannel?.postMessage({type:"vault-changed",changes:[...seenChanges.own]})}catch{}}
 // Another tab changed the vault and this tab cannot tell what went. Everything the app itself put on screen is read
 // again or dropped now (audit R5, R6): saved conversations are read from the vault; a reply on its way stops showing
 // its text and, however it ends, is replaced by what the vault holds; a conversation that was never saved keeps only
@@ -303,7 +312,35 @@ async function closeEditorOfMissingRecord(){
   $("edit-text").value="";state.editId=null;dialog.close();
   setStatus("The record you were correcting is no longer in your vault, so the editor was closed.",true);
 }
-if(vaultChannel)vaultChannel.onmessage=e=>{if(e.data?.type==="vault-changed")vaultChangedElsewhere()};
+if(vaultChannel)vaultChannel.onmessage=e=>{
+  if(e.data?.type!=="vault-changed")return;
+  for(const n of Array.isArray(e.data.changes)?e.data.changes:[])if(Number.isSafeInteger(n))seenChanges.own.add(n);
+  vaultChangedElsewhere();
+};
+// Every page on screen asks, once a second and at once when it comes back, whether something was removed that
+// it does not know about: on the phone, in another browser, by another program. Then it reads everything again.
+const WATCH_MS=SovereignAccess.phone?4000:1000;
+let watching=false,watchTimer=0;
+async function unknownChange(){
+  const writes=seenChanges.writes;
+  if(seenChanges.writing||seenChanges.known===null)return null;                  // this page is changing the vault itself: ask again later
+  const now=await SovereignAccess.changes();
+  if(now===null||seenChanges.writing||writes!==seenChanges.writes)return null;
+  let unknown=now<seenChanges.known;
+  for(let n=seenChanges.known+1;n<=now&&!unknown;n++)unknown=!seenChanges.own.has(n);
+  if(!unknown){seenChanges.known=now;for(const n of seenChanges.own)if(n<=now)seenChanges.own.delete(n);return null}
+  return now;
+}
+async function watchVault(){
+  clearTimeout(watchTimer);
+  if(watching||document.hidden)return;
+  watching=true;
+  try{
+    const now=await unknownChange();
+    if(now!==null){seenChanges.known=now;vaultChangedElsewhere()}
+  }catch{}finally{watching=false;clearTimeout(watchTimer);watchTimer=setTimeout(watchVault,WATCH_MS)}
+}
+for(const [target,name] of [[document,"visibilitychange"],[window,"focus"],[window,"pageshow"],[window,"online"]])target.addEventListener(name,()=>{if(!document.hidden)watchVault()});
 function archiveChat(chat,archived){
   chat.archived=archived;sync(chat,"",{method:"PATCH",body:JSON.stringify({archived})});
   if(archived&&state.activeId===chat.id)state.activeId=null;
@@ -349,8 +386,11 @@ function stopReply(turn){
 }
 // A message that leaves the tab leaves the vault too: its reply may have been saved without this page seeing it.
 // The vault clears a typed title with it, so the tab does too.
-function discard(chat,turn){
-  if(turn.sent||turn.stored)sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"}).then(r=>{if(r&&chat.customTitle){chat.customTitle=null;drawChatList()}});
+async function discard(chat,turn){
+  if(!turn.sent&&!turn.stored)return null;
+  const r=await sync(chat,`/turns/${encodeURIComponent(turn.id)}`,{method:"DELETE"});
+  if(r&&chat.customTitle){chat.customTitle=null;drawChatList()}
+  return r;
 }
 // What the vault saved wins over what this page last saw.
 function adopt(chat,turn,saved){chat.saved=true;Object.assign(turn,saved,{seq:turn.seq,plan:null,link:null,error:null,sent:true});finish(chat,turn)}
@@ -430,7 +470,7 @@ function cloudRequest(chat,turn){
   numberFiles(chat,turn);
   const files=wireFiles(filesFor(chat,turn));
   const {history,trimmed,clipped}=historyBefore(chat,turn);
-  return {request:{question:turn.message,provider:turn.provider,...(turn.model?{model:turn.model}:{}),stream:!!turn.stream,options:turn.options||{},visuals:!!turn.visuals,source_ids:turn.pins,conversation:{history},conversation_id:chat.id,...(turn.recall===false?{recall:false}:{}),...(turn.web?{web:true}:{}),...(files.length?{files}:{})},trimmed,clipped};
+  return {request:{question:turn.message,provider:turn.provider,...(turn.model?{model:turn.model}:{}),stream:!!turn.stream,options:turn.options||{},visuals:!!turn.visuals,source_ids:turn.pins,conversation:{history},conversation_id:chat.id,...(turn.recall===false?{recall:false}:{}),...(turn.web?{web:true}:{}),...(saveIds(chat,turn).replaces?{replaces:turn.replaces}:{}),...(files.length?{files}:{})},trimmed,clipped};
 }
 // Which vault items a turn used (included) and listed (included or excluded), as kind-qualified keys kept apart
 // from its displayed context: a record and a claim can share an id, and an earlier Forget may drop the display.
@@ -770,12 +810,19 @@ async function editLast(chat,turn){
   if(["done","local"].includes(turn.status)&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
   if(!await mayDrop(chat,turn))return;
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
-  $("message").value=turn.message;restoreFiles(turn);autosize();draw(chat);$("message").focus();discard(chat,turn);
+  const files=restoreFiles(turn);
+  $("message").value=turn.message;autosize();draw(chat);$("message").focus();
+  // An exchange that may not leave this device takes its files with it: as new ones they would be free to go.
+  if((await discard(chat,turn))?.restricted&&files.length){
+    state.draftFiles=state.draftFiles.filter(f=>!files.includes(f));drawDraftFiles();
+    fileNotice("The files of this message were not put back, because the exchange rested on something that may not leave this device. Attach them again to send them.");
+  }
 }
 function restoreFiles(turn){
   // The message returns with its own files; ones attached to the draft meanwhile stay, visibly, after them.
-  if(!turn.files?.length)return;
-  state.draftFiles=[...turn.files.map(({number,...file})=>({id:uid(),name:file.name,status:"ready",file})),...state.draftFiles];drawDraftFiles();
+  if(!turn.files?.length)return [];
+  const files=turn.files.map(({number,...file})=>({id:uid(),name:file.name,status:"ready",file}));
+  state.draftFiles=[...files,...state.draftFiles];drawDraftFiles();return files;
 }
 // --- Files and web search (ADR-0025) ------------------------------------------------------------------------------
 // The server reads a file into text on this computer and forgets it; the tab holds the text until its message is sent.
@@ -1253,6 +1300,7 @@ function recallNode(r){
   if(r.excerpt!==undefined){node.append(el("p","recalled-asked",`You asked: ${r.message}`),el("p","recalled-excerpt",r.excerpt))}
   else if(r.message)node.append(el("p","recalled-asked",`You asked: ${r.message}`));
   if(RECALL_VIA[r.via])node.append(el("small","recalled-via",RECALL_VIA[r.via]+(r.via!=="meaning"&&r.matched_terms?.length?`: ${r.matched_terms.slice(0,8).join(", ")}`:"")));
+  if(r.outdated)node.append(el("small","recalled-via","Written before you corrected something it rests on. The model is told to use the corrected version."));
   if(state.chats.some(c=>c.id===r.conversation_id))node.append(button("Open conversation ↗",()=>openConversation(r.conversation_id)));
   return node;
 }
@@ -1469,9 +1517,9 @@ function validForgetResult(plan,result){
 // What Forget or deleting a claim does to saved conversations, in the server's own numbers.
 function conversationImpact(plan){
   if(!plan.exchanges_forgotten&&!plan.exchanges_kept)return "No saved conversation used it.";
-  return `${plan.exchanges_forgotten} saved exchange(s) will be deleted: those that used it, and later ones that repeat it. In all, ${plan.conversations_affected} conversation(s) will change.`
+  return `${plan.exchanges_forgotten} saved exchange(s) will be deleted, with their files, pictures and searches: those that used it, and later ones that repeat it. In all, ${plan.conversations_affected} conversation(s) will change.`
     +(plan.titles_cleared?` ${plan.titles_cleared} conversation title(s) you wrote will be cleared, because a title can repeat it.`:"")
-    +(plan.exchanges_kept?` ${plan.exchanges_kept} other exchange(s) came after or quoted one that used it and do not seem to repeat it. They stay, unless you choose otherwise in the next step.`:"");
+    +(plan.exchanges_kept?` ${plan.exchanges_kept} other exchange(s) came after or quoted one that used it and do not seem to repeat it. They stay unless you choose to delete them too.`:"");
 }
 // The plan the person confirms. Related exchanges that do not seem to repeat what is forgotten stay by default; the
 // comparison is by words and can miss a rewording, so the person can have them deleted too. Both plans are read before
@@ -1489,8 +1537,20 @@ async function forgetPlan(url,question){
   const all=await api(url("/forget-preview",{everything:true})),same=k=>JSON.stringify(all[k])===JSON.stringify(plan[k]);
   if(!same("records")||!same("claims")||all.exchanges_forgotten!==plan.exchanges_forgotten+plan.exchanges_kept)
     throw new Error("Your memory changed while this was being prepared. Nothing was deleted; try again.");
-  if(!confirm(question(plan)))return null;
-  return confirm(`Also delete the ${plan.exchanges_kept} related exchange(s) that do not seem to repeat it?\n\n${plan.exchanges_kept_similar?`${plan.exchanges_kept_similar} of them share a rare word or a number with it. `:""}VELA compares words, so it can miss a rewording, a translation, another form of a word or a single word of a long text. What you keep can be sent to a model again later.\n\nDeleting them too would change ${all.conversations_affected} conversation(s) in all and clear ${all.titles_cleared} title(s) you wrote.\n\nOK deletes them too. Cancel keeps them and deletes only the rest.`)?{...all,everything:true}:plan;
+  const choice=await choose(question(plan),`${plan.exchanges_kept_similar?`${plan.exchanges_kept_similar} of the ${plan.exchanges_kept} related exchange(s) share a rare word or a number with it. `:""}VELA compares words, so it can miss a rewording, a translation, another form of a word or a single word of a long text. A common number of fewer than five digits can stay even when it matches exactly. What you keep may be sent to a model again.\n\nDeleting the related ones too would change ${all.conversations_affected} conversation(s) in all and clear ${all.titles_cleared} title(s) you wrote.`,
+    [["keep",`Delete ${plan.exchanges_forgotten}, keep the ${plan.exchanges_kept} related`],["all",`Delete all ${all.exchanges_forgotten}`],["","Cancel, delete nothing"]]);
+  return choice==="all"?{...all,everything:true}:choice==="keep"?plan:null;
+}
+// One question with named answers. Closing it any other way is the last answer, which changes nothing.
+function choose(question,more,answers){
+  return new Promise(done=>{
+    const dialog=el("dialog","choice-dialog"),actions=el("div","choice-actions");let answer="";
+    for(const text of `${question}\n\n${more}`.split("\n\n"))dialog.append(el("p","",text));
+    for(const [value,label] of answers){const b=button(label,()=>{answer=value;dialog.close()},value?"secondary":"text-button");b.dataset.answer=value||"cancel";actions.append(b)}
+    dialog.append(actions);dialog.setAttribute("aria-label","Choose what to delete");
+    dialog.addEventListener("close",()=>{dialog.remove();done(answer)},{once:true});
+    document.body.append(dialog);dialog.showModal();actions.lastChild.focus();
+  });
 }
 const forgetUrl=(url,plan)=>url("",{expected_impact:plan.impact_token,...(plan.everything?{everything:true}:{})});
 const exchangeKeys=plan=>plan.exchange_ids.map(i=>"exchange:"+i);
@@ -1805,11 +1865,11 @@ async function init(){
  $("reval-cancel").addEventListener("click",()=>$("reval-dialog").close());
  $("reval-confirm").addEventListener("click",confirmRevalidation);
  $("reval-reconstruct").addEventListener("click",()=>{const c=state.reval;$("reval-dialog").close();claimAction(c,"correct")});
- $("export").addEventListener("click",()=>SovereignAccess.download("/api/export","sovereign-export.json").catch(e=>setStatus(`Nothing was exported: ${e.message}`,true)));
+ $("export").addEventListener("click",()=>confirm("Export your vault? The file is not encrypted. It holds your memory and saved conversations with the text of their files, but not the pictures of file pages: a scan or a photo comes back without what only its picture shows, so keep the original files. Forget cannot reach this copy.")&&SovereignAccess.download("/api/export","sovereign-export.json").catch(e=>setStatus(`Nothing was exported: ${e.message}`,true)));
  const loadFile=async(trusted)=>{const file=$("import-file").files[0];if(!file){alert("Choose an export file first.");return}
   let payload,r;
   try{payload=JSON.parse(await file.text())}catch(e){setStatus(e.message,true);return}
-  if(trusted&&!confirm("Trusted restore: only for your own Sovereign backup. It restores prior approvals and applies its deletions to this vault. It also brings back the saved conversations in the backup; conversations already saved here are kept, except messages that used something the backup says was forgotten. Open conversations are closed. Continue?"))return;
+  if(trusted&&!confirm("Trusted restore: only for your own Sovereign backup. It restores prior approvals and applies its deletions to this vault. It also brings back the saved conversations in the backup; conversations already saved here are kept, except messages that used something the backup says was forgotten. The pictures of file pages are not in backups, so a scan or a photo comes back without them. Open conversations are closed. Continue?"))return;
   try{r=trusted?await vaultChange("/api/restore",{method:"POST",body:JSON.stringify({confirm_trusted_restore:true,backup:payload})},()=>clearAllConversations("unknown"))
                :await api("/api/import",{method:"POST",body:JSON.stringify(payload)})}
   catch(e){setStatus(e.unknown?`The restore's outcome is unknown (${e.message}): your vault may have changed, so every conversation open in this tab was closed. Reload the page to see what is saved.`:e.message,true);return}
@@ -1822,6 +1882,8 @@ async function init(){
   try{await refresh();if(trusted)await mergeSavedConversations()}catch(e){setStatus(`${done} The library could not be refreshed (${e.message}); reload the page to see it.`,true);return}
   setStatus(done)};
  $("import").addEventListener("click",()=>loadFile(false));$("restore").addEventListener("click",()=>loadFile(true));
+ seenChanges.known=(await api("/api/changes")).changes;       // before anything is read, so no change after it is missed
+ watchVault();
  try{await loadConversations();await joinRunning()}catch(e){$("composer-note").textContent=`Saved conversations could not be loaded: ${e.message}`}
  drawChatList();drawChat();autosize();
  await refresh();

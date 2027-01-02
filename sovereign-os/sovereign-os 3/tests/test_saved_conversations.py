@@ -245,9 +245,9 @@ def test_the_ask_path_binds_the_save_to_the_conversation_as_it_was_when_the_requ
     vault = client.app.state.vault
     inner = providers.generate
 
-    def forgetting(provider, messages, *, profile, stream):
+    def forgetting(provider, messages, *, profile, stream, **more):
         vault.delete(gone["id"])                                           # another tab forgets it mid-generation
-        return inner(provider, messages, profile=profile, stream=stream)
+        return inner(provider, messages, profile=profile, stream=stream, **more)
     monkeypatch.setattr(providers, "generate", forgetting)
     events = ask_cloud(client, f"Unrelated follow-up {SECRET}", turn="late")
-    assert events[-1]["saved"] == {"stored": False, "reason": "forgotten"} and turns(client) == []
+    assert (events[-1]["code"], events[-1]["disclosure_status"]) == ("withdrawn", "not_sent") and turns(client) == []

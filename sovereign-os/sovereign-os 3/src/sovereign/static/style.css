@@ -745,3 +745,4 @@ footer{font-family:var(--font-mono);letter-spacing:.08em}
 }
 .context-item.recalled .recalled-via{display:block;margin-top:6px}
 .local-only{padding:2px 9px;border:1px solid var(--border-default);border-radius:999px;font-size:12px;white-space:nowrap}
+.choice-dialog{max-width:36rem}.choice-dialog p{white-space:pre-line;overflow-wrap:anywhere}.choice-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem}

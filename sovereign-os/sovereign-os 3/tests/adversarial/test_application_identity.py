@@ -4,7 +4,7 @@ import hashlib
 from fastapi.testclient import TestClient
 import pytest
 
-from sovereign import context, identity, providers
+from sovereign import context, identity, providers, registry
 from sovereign.app import create_app
 
 MODELS = {"openai": "gpt-test", "anthropic": "claude-test", "kimi": "kimi-k3.1-pro",
@@ -18,6 +18,8 @@ def client(tmp_path, monkeypatch):
         monkeypatch.setenv(cfg["model"], m)
         monkeypatch.delenv(cfg["models"], raising=False)
         monkeypatch.setenv(cfg["api_key"], "1" if p == "ollama" else "synthetic-key")
+    monkeypatch.setattr(providers, "CATALOGS", {"ollama": {"credential": providers.credential_fingerprint("ollama"), "models": {
+        MODELS["ollama"]: registry.model("ollama", MODELS["ollama"], {"digest": "a" * 64}, "provider_catalog")}}})
     return TestClient(create_app(str(tmp_path / "synthetic.db")))
 
 

@@ -590,7 +590,7 @@ def test_provider_adapter_has_no_vault_access():
             assert not any(a.name in forbidden for a in node.names)
         if isinstance(node, (ast.Name, ast.Attribute)):
             assert (node.id if isinstance(node, ast.Name) else node.attr) not in forbidden
-    assert list(inspect.signature(providers.generate).parameters) == ["provider", "messages", "profile", "stream"]
+    assert list(inspect.signature(providers.generate).parameters) == ["provider", "messages", "profile", "stream", "standing"]
 
 
 def test_ask_sends_only_compiler_messages_to_the_provider():

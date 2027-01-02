@@ -14,6 +14,7 @@ import pytest
 sdk = pytest.importorskip("claude_agent_sdk")
 
 from sovereign import providers, subscription   # noqa: E402
+from stand_in import PYTHON
 from sovereign.app import create_app   # noqa: E402
 
 MESSAGES = [{"role": "system", "content": "SYSTEM-FROM-COMPILER"}, {"role": "user", "content": "first question"},
@@ -181,7 +182,7 @@ def test_only_the_allowlisted_environment_reaches_the_program(monkeypatch, enabl
     """F-1. The SDK's real transport starts a stand-in program that writes down what it was given."""
     from claude_agent_sdk._internal.transport import subprocess_cli
     seen, program = tmp_path / "seen.json", tmp_path / "program"
-    program.write_text(f"#!{sys.executable}\nimport json, os, sys\n"
+    program.write_text(f"#!{PYTHON}\nimport json, os, sys\n"
                        f"if '-v' in sys.argv: print('9.9.9 (Claude Code)'); sys.exit()\n"
                        f"json.dump(dict(os.environ), open({str(seen)!r}, 'w'))\n"
                        "asked = json.loads(sys.stdin.readline())['request_id']\n"

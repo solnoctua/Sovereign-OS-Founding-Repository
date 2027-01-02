@@ -559,7 +559,7 @@ def test_a_tab_that_missed_a_forget_reloads_the_conversation_before_anything_is_
     """GPT audit F-02/F-04: a tab that was never told (another browser) cannot send the forgotten text as history."""
     cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
     other = second_tab(page, server)
-    other.evaluate("vaultChannel.onmessage = null")
+    other.evaluate("vaultChannel.onmessage = null; seenChanges.known = null")         # nor can it find out by itself
     forget(page, "Lantern stores readings")
     expect(other.locator("#messages")).to_contain_text("SQLite on the device")        # stale, and not told
     say(other, "And what about Harbor?", "kimi")
@@ -1492,7 +1492,8 @@ def unreadable(body):
         if route.request.method not in ("DELETE", "POST"):
             return route.continue_()
         response = route.fetch()
-        return route.fulfill(status=response.status, headers={"content-type": "application/json"}, body=body)
+        return route.fulfill(status=response.status, body=body, headers={
+            "content-type": "application/json", "x-sovereign-changes": response.headers.get("x-sovereign-changes", "")})
     return handle
 
 
@@ -2218,17 +2219,18 @@ def test_forget_and_claim_deletion_keep_related_exchanges_unless_the_person_says
             page.locator(".chat-open", has_text=name).click()
         expect(page.locator("#messages")).to_contain_text(f"USED-{n}")
         page.click("button[data-view=memory]")
-        seen = []
-
-        def answer(dialog):
-            seen.append(dialog.message)
-            dialog.accept() if len(seen) == 1 or also else dialog.dismiss()
-        page.on("dialog", answer)
         row, name = (page.locator(".record", has_text=STORAGE), "Forget") if n == 0 else (page.locator(".claim", has_text="about two weeks"), "Delete")
+        choice = page.locator(".choice-dialog")
         row.get_by_role("button", name=name, exact=True).click()
+        expect(choice).to_contain_text("fewer than five digits can stay even when it matches exactly")
+        assert all(x in choice.inner_text() for x in ("1 saved exchange(s) will be deleted", "In all, 1 conversation(s) will change", "2 other exchange(s)"))
+        choice.get_by_role("button", name="Cancel, delete nothing").click()                     # cancelling deletes nothing
+        expect(choice).to_have_count(0)
+        expect(row).to_have_count(1)
+        assert [t["id"] for t in vault.get_conversation(f"a{n}")["turns"]] == [f"a{n}1", f"a{n}2"]
+        row.get_by_role("button", name=name, exact=True).click()
+        choice.locator(f"[data-answer={'all' if also else 'keep'}]").click()
         expect(row).to_have_count(0)
-        page.remove_listener("dialog", answer)
-        assert "1 saved exchange(s) will be deleted" in seen[0] and "In all, 1 conversation(s) will change" in seen[0] and "2 other exchange(s)" in seen[0] and len(seen) == 2
         page.click("button[data-view=chat]")
         expect(page.locator(".msg.cleared")).to_contain_text("2 messages were" if also else "1 message was")
         expect(page.locator("#messages .msg.user")).to_have_count(0 if also else 1)
@@ -2257,25 +2259,20 @@ def test_after_a_forget_no_title_failed_reading_or_later_change_goes_unnoticed(p
     page.locator(".msg.assistant").last.get_by_role("button", name="Regenerate").click()
     expect(page.locator(".msg.review")).to_be_visible()
     page.click("button[data-view=memory]")
-    row, seen = page.locator(".record", has_text=STORAGE), []
+    row = page.locator(".record", has_text=STORAGE)
 
-    def forget(answers, during=None):
-        seen.clear()
-
-        def answer(dialog):
-            seen.append(dialog.message)
-            if during and len(seen) == 2:
-                during()
-            dialog.accept() if answers[len(seen) - 1] else dialog.dismiss()
-        page.on("dialog", answer)
+    def forget(answer, during=None):
         row.get_by_role("button", name="Forget", exact=True).click()
+        expect(page.locator(".choice-dialog")).to_be_visible()
+        if during:
+            during()
+        page.locator(f".choice-dialog [data-answer={answer}]").click()
         page.wait_for_timeout(600)
-        page.remove_listener("dialog", answer)
-    forget([True, True], lambda: vault.record_turn("z", "z1", message="New one", reply="Kept text.", items=used, **turn))
+    forget("all", lambda: vault.record_turn("z", "z1", message="New one", reply="Kept text.", items=used, **turn))
     expect(page.get_by_text("changed since the preview; review it again")).to_be_visible()
-    assert len(seen) == 2 and [t["id"] for t in vault.get_conversation("z")["turns"]] == ["z1"] and vault.get(source)
+    assert [t["id"] for t in vault.get_conversation("z")["turns"]] == ["z1"] and vault.get(source)
     page.route("**/api/conversations/a", lambda route: route.abort())
-    forget([True, False])
+    forget("keep")
     expect(row).to_have_count(0)
     assert "SECRETWORD" not in held_state(page) and "SQLite?" not in held_state(page)
     page.unroute("**/api/conversations/a")
@@ -2327,17 +2324,11 @@ def test_a_late_answer_from_before_a_forget_never_brings_anything_back(page, ser
     page.route(re.compile(r"/api/conversations/[at]$"), hold)
     page.click("button[data-view=memory]")
     for text in (STORAGE, "Harbor syncs"):
-        asked = []
-
-        def answer(dialog):
-            asked.append(dialog)
-            dialog.accept() if len(asked) == 1 else dialog.dismiss()
-        page.on("dialog", answer)
         row = page.locator(".record", has_text=text)
         row.get_by_role("button", name="Forget", exact=True).click()
+        page.locator(".choice-dialog [data-answer=keep]").click()
         expect(row).to_have_count(0)
         page.wait_for_timeout(300)
-        page.remove_listener("dialog", answer)
     assert len(held) == 2
     for route, response in held:
         route.fulfill(response=response)

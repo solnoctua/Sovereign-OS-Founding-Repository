@@ -8,6 +8,7 @@ search, only in a request whose approved profile says so (ADR-0025).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
@@ -242,6 +243,8 @@ async def discover(provider):
 
 KIMI_MODELS = frozenset({"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"})
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
+LOCAL_UNIDENTIFIED = ("Ollama did not say which version of this model is installed, so it cannot be approved. Check that Ollama is "
+                      "running, then refresh the model list.")
 MESSAGES = {
     "configuration": "Provider configuration is missing or invalid. Review the local setup guide.",
     "configuration_changed": "Provider configuration changed. Preview and approve the request again.",
@@ -253,6 +256,8 @@ MESSAGES = {
     "incomplete": "Generation ended before a complete reply. Any partial reply is excluded from history.",
     "refusal": "The provider declined to complete this reply. Partial text was discarded and excluded from history.",
     "output_limit": "Generation exceeded the local output limit. Partial text is excluded from history.",
+    "search_limit": "A searcher made more searches than Sovereign allows, so it was ended.",
+    "withdrawn": "Something this reply was written from was forgotten or removed meanwhile, so nothing more was sent and the reply ended.",
     "local_only": local.REFUSED,
     "local_unavailable": "Ollama is not running on this computer. Open the Ollama app, or run: ollama serve. No other provider was called.",
     "local_model_missing": "This model is not installed on this computer. Install it with: ollama pull, or choose another model.",
@@ -367,6 +372,8 @@ def resolve_profile(provider: str, model: str | None = None, stream: bool = Fals
         bounds["max_output_tokens"] = max(MAX_OUTPUT_TOKENS, websearch.OUTPUT_TOKENS)
     if provider == "ollama":
         context_tokens = _local_context(metadata)
+        if not isinstance((metadata or {}).get("digest"), str) or not metadata["digest"]:
+            raise ValueError(LOCAL_UNIDENTIFIED)         # an approval names exact weights, and nothing says which these are
         bounds = {"max_output_tokens": min(MAX_OUTPUT_TOKENS, context_tokens // 2), "timeout_seconds": LOCAL_TIMEOUT_SECONDS,
                   "context_tokens": context_tokens, "local_only": local.active(), "model_digest": (metadata or {}).get("digest")}
     return {"version": VERSION, "provider": provider, "model": selected, "transport": config["transport"],
@@ -836,14 +843,13 @@ async def _execute_local(profile: dict, body: dict):
                 if local.active() and not await _cloud_disabled(client):
                     raise ProviderError("local_cloud_on")
                 # The approval names exact weights. The list may be older than a model replaced under the same name.
-                if profile["model_digest"]:
-                    rows = (await _small_json(client, "GET", "/api/tags")).get("models")
-                    now = {r.get("name"): r.get("digest") for r in rows if isinstance(r, dict)} if isinstance(rows, list) else {}
-                    if profile["model"] not in now:
-                        raise ProviderError("local_model_missing")
-                    if now[profile["model"]] != profile["model_digest"]:
-                        await _discover_local()          # so that the next preview shows the new weights
-                        raise ProviderError("configuration_changed")
+                rows = (await _small_json(client, "GET", "/api/tags")).get("models")
+                now = {r.get("name"): r.get("digest") for r in rows if isinstance(r, dict)} if isinstance(rows, list) else {}
+                if profile["model"] not in now:
+                    raise ProviderError("local_model_missing")
+                if not profile["model_digest"] or now[profile["model"]] != profile["model_digest"]:
+                    await _discover_local()              # so that the next preview shows the new weights
+                    raise ProviderError("configuration_changed")
                 async with client.stream("POST", profile["endpoint"], json=body) as response:
                     if response.status_code != 200:
                         raise ProviderError(await _local_refusal(response))
@@ -1003,8 +1009,9 @@ async def _collect(events):
     return Completion("".join(pieces), metadata)
 
 
-def generate(provider: str, messages: list[dict], *, profile: dict, stream: bool = False):
-    """The one reviewed dispatch. Caller supplies only approved messages and the bound profile.
+def generate(provider: str, messages: list[dict], *, profile: dict, stream: bool = False, standing=None):
+    """The one reviewed dispatch. Caller supplies only approved messages and the bound profile. `standing`, if given, says
+    whether what the request was written from is still in the vault; it is asked before each call of a researched reply.
 
     Streaming returns an async generator that must be closed by the caller on cancellation.
     Legacy /api/ask runs this synchronous collector in FastAPI's worker thread.
@@ -1012,7 +1019,13 @@ def generate(provider: str, messages: list[dict], *, profile: dict, stream: bool
     if profile.get("provider") != provider or profile.get("stream") is not stream:
         raise ProviderError("configuration_changed")
     if profile.get("research"):         # several calls for one approved message, all to this provider and model (ADR-0031)
-        events = researching.run(lambda m, p: _execute(provider, m, p), messages, profile, ProviderError)
+        async def call(m, p):
+            if standing is not None and not await asyncio.to_thread(standing):
+                raise ProviderError("withdrawn")
+            async with contextlib.aclosing(_execute(provider, m, p)) as events:
+                async for event in events:
+                    yield event
+        events = researching.run(call, messages, profile, ProviderError)
     else:
         events = _execute(provider, messages, profile)
     return events if stream else asyncio.run(_collect(events))

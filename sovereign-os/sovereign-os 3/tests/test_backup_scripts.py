@@ -18,6 +18,7 @@ import pytest
 import uvicorn
 
 from sovereign import store
+from stand_in import PYTHON
 from sovereign.app import create_app
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -26,7 +27,7 @@ SECRET = "UNIQUE-TRANSCRIPT-TEXT"
 SECRET_KEY = "synthetic-server-secret-of-40-characters"
 
 # An "image" is a tar file with the passphrase's hash in front: enough to test the scripts' own logic, no encryption.
-HDIUTIL = f"""#!{sys.executable}
+HDIUTIL = f"""#!{PYTHON}
 import hashlib, io, pathlib, shutil, sys, tarfile
 command, args = sys.argv[1], sys.argv[2:]
 def key(): return hashlib.sha256(sys.stdin.buffer.read()).digest()
@@ -49,7 +50,7 @@ elif command == "detach":
     note.unlink()
     for child in mount.iterdir(): shutil.rmtree(child) if child.is_dir() else child.unlink()
 """
-STAT = f"""#!{sys.executable}
+STAT = f"""#!{PYTHON}
 import os, sys
 assert sys.argv[1:3] == ["-f", "%Lp"]
 print(format(os.stat(sys.argv[3]).st_mode & 0o777, "o"))

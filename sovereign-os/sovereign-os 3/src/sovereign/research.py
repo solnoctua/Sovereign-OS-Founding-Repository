@@ -97,13 +97,27 @@ _LABEL = re.compile(r"\b[MECF]\d{1,3}\b")
 _STREET_LAST = re.compile(r"street|st|road|rd|avenue|ave|lane|drive|square|court|terrace|way|close|crescent|gardens|strasse|str|gasse|weg|platz|straat|laan|\w{3,}(?:strasse|str|gasse|weg|platz|straat|laan)")
 _COMPOUND = re.compile(r"\w{3,}(?:strasse|str|gasse|weg|platz|straat|laan)")
 _STREET_FIRST = re.compile(r"calle|avenue|allee|avenida|avda|plaza|paseo|carrer|ronda|camino|rue|boulevard|via|viale|piazza|rua")
+# `_homes`: more names for a street, and ones that are also everyday words and count only when written as a name.
+_TYPE_LAST = re.compile(rf"(?:{_STREET_LAST.pattern}|highway|hwy|parkway|pkwy|boulevard|blvd|bd|mews|grove|cres|circus|esplanade|sq|dr|ln|ct|cl|gdns|quay|alley|expressway|ufer|damm|allee|chaussee|\w{{3,}}(?:allee|ufer|damm|ring|gracht|kade|plein|gatan|vagen|gade|vej))")
+_TYPE_LAST_NAMED = re.compile(r"place|pl|hill|walk|park|row|view|rise|green|parade|vale|bridge|loop|path|trail|circle|cir|wharf|end|house|villas?|yard|gate|mount|dene|croft|fields?|corner|court|plaza|broadway|strand|lodge|cottage|tower|heights|broadwalk")
+_TYPE_FIRST = re.compile(rf"(?:{_STREET_FIRST.pattern}|av|avd|pza|plaza|placa|pg|passeig|cami|travessera|travessia|travesia|glorieta|carretera|ctra|rambla|corso|strada|piazzale|vicolo|praca|travessa|alameda|estrada|quai|impasse|chemin|bd|blvd|apartado|postfach|box)")
+_TYPE_FIRST_NAMED = re.compile(r"place|am|im|an|auf|unter|zum|zur|largo|cours|passage|square|gran|broadway|c|pl|gta|urb|urbanizacion|poligono|pol")
+_ALIASES = frozenset("street st road rd avenue ave av avd avda avenida lane ln drive dr square sq court ct terrace way close cl crescent cres gardens gdns strasse str calle c plaza pza place pl paseo boulevard blvd bd highway hwy parkway pkwy".split())
+_ARTICLES = frozenset("the de la del las los el of der den dem des du di da do dos das y i a an am im auf unter zum zur".split())
+_CUE = re.compile(r"address|adress|lives?|living|lived|located|location|home|house|direccion|domicilio|vive|vivo|vivimos|adresse|anschrift|wohnt|wohne|wohnen|habite|habitons|indirizzo|abita|abito|morada|moro|mora|residence|residing|deliver|delivery|pickup")
+_INSIDE = frozenset("flat apartment apt unit floor room suite piso planta puerta bajo escalera nr no num numero number".split())
+_MONTHS = frozenset("january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec "
+                    "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre januar februar marz mai juni juli oktober dezember "
+                    "janvier fevrier mars avril juin juillet aout septembre octobre novembre decembre".split())
+_COUNTED = frozenset("adults adult people persons person nights night guests children child travellers travelers passengers stars star percent euros eur usd dollars pounds "
+                     "personas noches adultos ninos estrellas hotels hotel restaurants best top".split())
+_POSTCODE = re.compile(r"(?<![^\W_])([A-Za-z]{1,2}\d[A-Za-z\d]?) ?(\d[A-Za-z]{2})(?![^\W_])|(?<![^\W_])([A-Za-z]\d[A-Za-z]) ?(\d[A-Za-z]\d)(?![^\W_])")    # British, Canadian
 _UNITS = frozenset("wheel tb gb hour hours minute minutes min km mile miles metre metres meter meters day days week weeks by".split())
 _COMMON = frozenset(
     "a an and are as at be been best but by can could do does for from get good had has have he her his how i if in is it its many me more most much my "
     "no not of on one or our she should so some than that the their them then there these they this to up us was way we were what when where which "
     "who why will with would you your all any about into also "
     "de la el los las un una unos unas y o que en es son por para con del al se su sus lo le les mi tu como cual donde cuando mejor mas muy no si".split())
-QUERIES_SHOWN = 60      # per task: every change sends the whole list to the page again
 RUN, REPLY_RUN, LONG = 5, 8, 7      # words; words or characters of a script without spaces; digits
 
 
@@ -156,6 +170,95 @@ def _streets(words: list[str]) -> set[tuple[str, ...]]:
     return out
 
 
+_TOKEN = re.compile(r"[^\W_]+")
+
+
+def _tokens(text: str) -> list[tuple[str, bool, str]]:
+    """Every word of a text: its plain form, whether it is written as a name, and what stands between it and the next."""
+    text = re.sub(r"\b[Cc]/\s?|\bC\.\s?(?=[^\W\d_])", "Calle ", _visible(text).replace("\u00ba", " ").replace("\u00aa", " "))
+    found = list(_TOKEN.finditer(text))
+    plain = lambda w: "".join(c for c in unicodedata.normalize("NFKD", w) if unicodedata.category(c)[0] != "M").casefold()     # noqa: E731
+    return [(plain(m[0]), m[0][0].isupper(), text[m.end():after.start() if after else len(text)]) for m, after in zip(found, [*found[1:], None])]
+
+
+def _house(word: str) -> str | None:
+    """The digits of a house number: 14, 14b."""
+    m = re.fullmatch(r"(\d{1,5})[a-z]?", word)
+    return m[1].lstrip("0") or None if m else None
+
+
+def _homes(text: str) -> set[tuple[str, frozenset]]:
+    """The addresses a text holds, as a house number and the words that name the street, whatever the order, the article and
+    the kind of street: 14 The Crescent, Calle de la Princesa 14, 9 Station Place, Princesa 14 after "I live at"."""
+    words, out = _tokens(text), set()
+
+    def named(part):
+        return frozenset(w for w, *_ in part if w not in _ALIASES and w not in _ARTICLES) or frozenset(w for w, *_ in part if w not in _ARTICLES)
+
+    def street(part, close):
+        """Whether these words name a street. `close`: nothing but spaces or a comma parts them from the number."""
+        (first, first_named, _), (last, last_named, _) = part[0], part[-1]
+        inner = [w for w, *_ in part[1:-1]]
+        if any(w.isdigit() or w in _UNITS or w in _MONTHS for w, *_ in part) or any(w in _COMMON - _ARTICLES for w in inner):
+            return False
+        if len(part) == 1:
+            return close and first in ("box", "apartado", "postfach") or bool(_COMPOUND.fullmatch(first) or len(first) > 6 and re.search(r"(?:allee|ufer|damm|gracht|kade|plein|gatan|vagen|gade)$", first))
+        if (_TYPE_LAST.fullmatch(last) or last_named and _TYPE_LAST_NAMED.fullmatch(last)) and (first not in _COMMON or first == "the") \
+                and [w for w, *_ in part] != ["the", "way"] and (last_named or _STREET_LAST.fullmatch(last) or first not in _COMMON):
+            return close
+        return bool((_TYPE_FIRST.fullmatch(first) or first_named and _TYPE_FIRST_NAMED.fullmatch(first)) and last not in _COMMON and close
+                    and (last_named or _STREET_FIRST.fullmatch(first) or first in ("box", "apartado", "postfach")))
+
+    def near(gap):
+        return bool(re.fullmatch(r"[\s,.#]{0,3}", gap)) and "\n" not in gap
+    for i, (word, _, gap) in enumerate(words):
+        number = _house(word)
+        if number is None or i + 1 < len(words) and (words[i + 1][0] in _UNITS or words[i + 1][0] in _MONTHS or words[i + 1][0] in _COUNTED):
+            continue
+        back = i
+        while back and words[back - 1][0] in ("no", "n", "nr", "num", "numero", "number"):
+            back -= 1
+        for size in range(1, 6):
+            for part, close in ((words[i + 1:i + 1 + size], near(gap)), (words[max(back - size, 0):back], back > 0 and near(words[back - 1][2]))):
+                if len(part) == size and street(part, close):
+                    out.add((number, named(part)))
+        if _YEAR.fullmatch(word) or not any(_CUE.fullmatch(w) for w, *_ in words[max(i - 8, 0):i]):
+            continue
+        # After "I live at" a name next to a number is an address, also without a word for the kind of street.
+        before, after = [], []
+        for w in reversed(words[max(back - 3, 0):back]):
+            if not w[1] or w[0] in _COMMON or _CUE.fullmatch(w[0]) or w[0] in _INSIDE or w[0].isdigit() or not near(w[2]):
+                break
+            before.insert(0, w)
+        for w in words[i + 1:i + 4]:
+            if not w[1] or w[0] in _COMMON or w[0] in _INSIDE or w[0].isdigit() or not (after or near(gap)):
+                break
+            after.append(w)
+            if not re.fullmatch(r"\s*", w[2]):
+                break
+        if before and (not gap.strip(" ") or not gap.startswith(" ")) and (i + 1 == len(words) or gap.strip(" ") or _house(words[i + 1][0]) or len(words[i + 1][0]) == 1):
+            out.add((number, named(before)))
+        elif after:
+            out.add((number, named(after)))
+    return out
+
+
+def _at_home(words: list[tuple[str, bool, str]], home: tuple[str, frozenset]) -> bool:
+    """Whether a text names this address: its number with all the words of its street close by."""
+    number, name = home
+    for i, (word, *_) in enumerate(words):
+        if _house(word) == number and not (i + 1 < len(words) and (words[i + 1][0] in _UNITS or words[i + 1][0] in _MONTHS or words[i + 1][0] in _COUNTED)) \
+                and not (i and words[i - 1][0] in _MONTHS):
+            reach = len(name) + 4
+            if name <= {w for w, *_ in words[max(i - reach, 0):i + reach + 1]}:
+                return True
+    return False
+
+
+def _postcodes(text: str) -> set[str]:
+    return {"".join(filter(None, m.groups())).casefold() for m in _POSTCODE.finditer(_visible(text))}
+
+
 class _Figures:
     """The numbers of one text. `exact` are written numbers (True: with a currency); `long` are pieces of long ones, such as
     telephone, card, account and identity numbers and full dates, however their digits are grouped."""
@@ -173,8 +276,13 @@ class _Figures:
             groups = re.findall(r"\d+", m[0])
             digits, shown = "".join(groups), " ".join(groups)
             date_like = len(groups) == 3 and bool(_DATE.fullmatch(shown))
-            if not date_like and any(map(_YEAR.fullmatch, groups)) and sum(len(g) for g in groups if not _YEAR.fullmatch(g)) < LONG:
-                continue                       # years and what stands beside them: 14 2027, 2025-2026, Regulation 2016/679
+            # Years and what stands beside them: 14 2027, 2025-2026, Regulation 2016/679. A telephone number can hold such a
+            # group too, 000-555-2027 or 555-2027, so a group of three digits or more is let go only as the second of two.
+            beside = [g for g in groups if not _YEAR.fullmatch(g)]
+            local = len(groups) == 2 and len(groups[0]) == 3 and re.fullmatch(r"\d{3}[-.\u2010-\u2015]\d{4}", m[0])
+            if not date_like and len(beside) < len(groups) and sum(map(len, beside)) < LONG and not local and (
+                    len(groups) <= 2 or max(map(len, beside), default=0) <= 2):
+                continue
             for i in range(len(digits) - LONG + 1):
                 self.long[digits[i:i + LONG]] = shown
             if len(digits) == LONG - 1 and (date_like or len(groups) == 1):
@@ -245,6 +353,9 @@ class Guard:
             self.long.update(found.long)
         self.figures = {n: m for n, m in self.figures.items() if n not in self.own.exact}
         self.long = {n: m for n, m in self.long.items() if n not in self.own.long and n not in self.own.loose}
+        own_tokens = _tokens(own)
+        self.homes = {h for h in _homes(private) | _homes(uncited) if not _at_home(own_tokens, h)}
+        self.postcodes = (_postcodes(private) | _postcodes(uncited)) - _postcodes(own)
         self.addresses = self._addresses(private + "\n" + replies) - self._addresses(own)
 
     @staticmethod
@@ -277,6 +388,12 @@ class Guard:
         for part in _streets(words):
             if part in self.streets:
                 return f"it repeats the street address {' '.join(part)}"
+        written = _tokens(task)
+        for home in self.homes:
+            if _at_home(written, home):
+                return f"it repeats the street address with number {home[0]}"
+        if found := _postcodes(task) & self.postcodes:
+            return f"it repeats the postcode {min(found).upper()}"
         for size, runs in _runs(words).items():
             if copied := next((" ".join(words[i:i + size]) for i in range(len(words) - size + 1)
                                if tuple(words[i:i + size]) in runs and tuple(words[i:i + size]) in self.runs[size]), None):
@@ -427,7 +544,9 @@ async def _search(call, tasks: list[dict], profile: dict, spend, trail, error, f
                             text.append(event["text"])
                         elif event["type"] == "tool":
                             query = event.get("query")
-                            if query and query not in task["queries"] and len(task["queries"]) < QUERIES_SHOWN:
+                            if query and query not in task["queries"]:
+                                if len(task["queries"]) >= websearch.MAX_TOOL_CALLS:        # a route without a limit of its own
+                                    raise error("search_limit")
                                 task["queries"].append(websearch.line(query, 490))
                                 changed.put_nowait(None)
                         else:
