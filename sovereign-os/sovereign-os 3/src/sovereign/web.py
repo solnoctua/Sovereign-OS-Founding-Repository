@@ -13,13 +13,13 @@ import re
 # destination or a tool loop, and a local model must never reach the internet through a search.
 PROVIDERS = frozenset({"anthropic", "openai", "claude-subscription", "chatgpt-subscription"})
 # Ceilings for one searcher (ADR-0031). A question that needs more is split between several.
-MAX_SEARCHES = 12
-MAX_TOOL_CALLS = 3 * MAX_SEARCHES    # OpenAI counts opening a page as a call too
+MAX_SEARCHES = 12                    # asked of every searcher, and enforced by the program on the Claude plan
+MAX_TOOL_CALLS = 3 * MAX_SEARCHES    # enforced on OpenAI's API, which counts opening a page as a call too, and here for every route
 API_SEARCHES = 10                    # Claude API: a longer search can be paused by the provider, which ends it here
 OUTPUT_TOKENS = 32_000               # reasoning and queries count against the reply's limit on the two API routes
 TIMEOUT_SECONDS = 900                # one searcher from start to end
 READ_TIMEOUT_SECONDS = 300           # silence between two chunks while pages are read
-MAX_QUERIES, MAX_SOURCES, MAX_SEEN = 300, 40, 2000
+MAX_QUERIES, MAX_SOURCES, MAX_SEEN = 360, 40, 2000       # 360 lines: nine tasks with every query of each
 
 # When a search is worth making. Told to the model that decides (research.LEAD).
 WHEN = (

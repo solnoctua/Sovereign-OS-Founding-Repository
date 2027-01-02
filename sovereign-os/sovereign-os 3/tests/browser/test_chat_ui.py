@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import sqlite3
 import threading
 import time
 
@@ -19,7 +20,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 uvicorn = pytest.importorskip("uvicorn")
 expect = sync_api.expect
 
-from sovereign import access, context, providers, store   # noqa: E402
+from sovereign import access, context, providers, replies, store   # noqa: E402
 from sovereign.app import create_app   # noqa: E402
 
 PORT = int(os.environ.get("SOVEREIGN_TEST_PORT", "8765"))
@@ -93,6 +94,7 @@ def server(tmp_path, monkeypatch):
         {"id": "kimi", "name": "Kimi", "cloud": True, "ready": True},
         {"id": "openai", "name": "Openai", "cloud": True, "ready": True}])
     monkeypatch.setattr(providers, "generate", fake_generate(calls, provider_gate))
+    monkeypatch.setattr(replies, "END_WAIT", .2)     # a stand-in held by its gate cannot be stopped as a real call can
     compile_context = context.compile_context
 
     def gated_compile(*args, **kwargs):           # the bundle is computed now; its response is held by the gate
@@ -558,7 +560,7 @@ def test_a_tab_that_missed_a_forget_reloads_the_conversation_before_anything_is_
     """GPT audit F-02/F-04: a tab that was never told (another browser) cannot send the forgotten text as history."""
     cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
     other = second_tab(page, server)
-    other.evaluate("vaultChannel.onmessage = null")
+    other.evaluate("vaultChannel.onmessage = null; seenChanges.known = null")         # nor can it find out by itself
     forget(page, "Lantern stores readings")
     expect(other.locator("#messages")).to_contain_text("SQLite on the device")        # stale, and not told
     say(other, "And what about Harbor?", "kimi")
@@ -1491,7 +1493,8 @@ def unreadable(body):
         if route.request.method not in ("DELETE", "POST"):
             return route.continue_()
         response = route.fetch()
-        return route.fulfill(status=response.status, headers={"content-type": "application/json"}, body=body)
+        return route.fulfill(status=response.status, body=body, headers={
+            "content-type": "application/json", "x-sovereign-changes": response.headers.get("x-sovereign-changes", "")})
     return handle
 
 
@@ -2217,17 +2220,18 @@ def test_forget_and_claim_deletion_keep_related_exchanges_unless_the_person_says
             page.locator(".chat-open", has_text=name).click()
         expect(page.locator("#messages")).to_contain_text(f"USED-{n}")
         page.click("button[data-view=memory]")
-        seen = []
-
-        def answer(dialog):
-            seen.append(dialog.message)
-            dialog.accept() if len(seen) == 1 or also else dialog.dismiss()
-        page.on("dialog", answer)
         row, name = (page.locator(".record", has_text=STORAGE), "Forget") if n == 0 else (page.locator(".claim", has_text="about two weeks"), "Delete")
+        choice = page.locator(".choice-dialog")
         row.get_by_role("button", name=name, exact=True).click()
+        expect(choice).to_contain_text("fewer than five digits can stay even when it matches exactly")
+        assert all(x in choice.inner_text() for x in ("1 saved exchange(s) will be deleted", "In all, 1 conversation(s) will change", "2 other exchange(s)"))
+        choice.get_by_role("button", name="Cancel, delete nothing").click()                     # cancelling deletes nothing
+        expect(choice).to_have_count(0)
+        expect(row).to_have_count(1)
+        assert [t["id"] for t in vault.get_conversation(f"a{n}")["turns"]] == [f"a{n}1", f"a{n}2"]
+        row.get_by_role("button", name=name, exact=True).click()
+        choice.locator(f"[data-answer={'all' if also else 'keep'}]").click()
         expect(row).to_have_count(0)
-        page.remove_listener("dialog", answer)
-        assert "1 saved exchange(s) will be deleted" in seen[0] and "In all, 1 conversation(s) will change" in seen[0] and "2 other exchange(s)" in seen[0] and len(seen) == 2
         page.click("button[data-view=chat]")
         expect(page.locator(".msg.cleared")).to_contain_text("2 messages were" if also else "1 message was")
         expect(page.locator("#messages .msg.user")).to_have_count(0 if also else 1)
@@ -2256,25 +2260,20 @@ def test_after_a_forget_no_title_failed_reading_or_later_change_goes_unnoticed(p
     page.locator(".msg.assistant").last.get_by_role("button", name="Regenerate").click()
     expect(page.locator(".msg.review")).to_be_visible()
     page.click("button[data-view=memory]")
-    row, seen = page.locator(".record", has_text=STORAGE), []
+    row = page.locator(".record", has_text=STORAGE)
 
-    def forget(answers, during=None):
-        seen.clear()
-
-        def answer(dialog):
-            seen.append(dialog.message)
-            if during and len(seen) == 2:
-                during()
-            dialog.accept() if answers[len(seen) - 1] else dialog.dismiss()
-        page.on("dialog", answer)
+    def forget(answer, during=None):
         row.get_by_role("button", name="Forget", exact=True).click()
+        expect(page.locator(".choice-dialog")).to_be_visible()
+        if during:
+            during()
+        page.locator(f".choice-dialog [data-answer={answer}]").click()
         page.wait_for_timeout(600)
-        page.remove_listener("dialog", answer)
-    forget([True, True], lambda: vault.record_turn("z", "z1", message="New one", reply="Kept text.", items=used, **turn))
+    forget("all", lambda: vault.record_turn("z", "z1", message="New one", reply="Kept text.", items=used, **turn))
     expect(page.get_by_text("changed since the preview; review it again")).to_be_visible()
-    assert len(seen) == 2 and [t["id"] for t in vault.get_conversation("z")["turns"]] == ["z1"] and vault.get(source)
+    assert [t["id"] for t in vault.get_conversation("z")["turns"]] == ["z1"] and vault.get(source)
     page.route("**/api/conversations/a", lambda route: route.abort())
-    forget([True, False])
+    forget("keep")
     expect(row).to_have_count(0)
     assert "SECRETWORD" not in held_state(page) and "SQLite?" not in held_state(page)
     page.unroute("**/api/conversations/a")
@@ -2326,25 +2325,143 @@ def test_a_late_answer_from_before_a_forget_never_brings_anything_back(page, ser
     page.route(re.compile(r"/api/conversations/[at]$"), hold)
     page.click("button[data-view=memory]")
     for text in (STORAGE, "Harbor syncs"):
-        asked = []
-
-        def answer(dialog):
-            asked.append(dialog)
-            dialog.accept() if len(asked) == 1 else dialog.dismiss()
-        page.on("dialog", answer)
         row = page.locator(".record", has_text=text)
         row.get_by_role("button", name="Forget", exact=True).click()
+        page.locator(".choice-dialog [data-answer=keep]").click()
         expect(row).to_have_count(0)
         page.wait_for_timeout(300)
-        page.remove_listener("dialog", answer)
     assert len(held) == 2
     for route, response in held:
         route.fulfill(response=response)
     gate.release()
     page.click("button[data-view=chat]")
-    expect(page.locator("#messages")).to_contain_text("1 message from here on was cleared")
+    expect(page.locator("#messages")).to_contain_text("was forgotten, removed or restricted to this device meanwhile")
     page.wait_for_timeout(600)
     held_now = held_state(page) + page.content()
     assert "Reply 1" not in held_now and "Reply 1" not in json.dumps(vault.export())
     assert not [word for word in ("USED-ONE", "USED-TWO", "HARBOR title", "SECRETWORD") if word in held_now]
     assert "Kept." in held_now and page.errors == []
+
+
+# --- third round, 31 December 2026: what stays in a tab, and what covers an approval ----------------------------------
+
+def test_after_a_restore_the_next_message_still_carries_the_conversation_and_follows_a_forget(page, server):
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    other = other_tab(page, server)
+    restore_now(page, server)
+    page.locator(".chat-open").first.click()
+    page.evaluate("activeChat().loaded=false; activeChat().turns=[]; drawChat()")           # as a failed reading leaves it
+    say(page, "And what follows?", "kimi")
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from")
+    assert [m["role"] for m in server["calls"][1]["messages"]] == ["system", "user", "assistant", "user"]
+    forget(other, "Lantern stores readings")
+    told(page)
+    expect(page.locator("#messages")).not_to_contain_text("SQLite")
+
+
+def test_an_open_provenance_view_goes_with_what_was_forgotten_elsewhere(page, server):
+    other = other_tab(page, server)
+    page.click("button[data-view=memory]")
+    page.evaluate("id => openProvenance('record', id)", server["storage"]["id"])
+    expect(page.locator("#prov-body")).to_contain_text("SQLite")
+    forget(other, "Lantern stores readings")
+    told(page)
+    expect(page.locator("#prov-dialog")).not_to_be_visible()
+    assert "SQLite" not in page.locator("#prov-body").text_content()
+
+
+def test_a_conversation_that_opens_late_does_not_replace_the_new_one(page, server):
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    page.reload()
+    held = []
+    page.route("**/api/conversations/*", lambda route: held.append(route))
+    page.locator(".chat-open").first.click()
+    until(page, "openSeq > 0")
+    page.wait_for_timeout(200)
+    page.click("#new-chat")
+    page.fill("#message", "A new subject")
+    with page.expect_response("**/api/conversations/*"):
+        held[0].continue_()
+    page.wait_for_timeout(200)
+    assert page.evaluate("activeChat().saved") is not True
+    expect(page.locator("#messages")).not_to_contain_text("Harbor")
+    assert page.evaluate("state.chats.filter(c => c.saved).map(c => c.loaded)") == [True]    # what was read is kept
+
+
+def test_the_correction_editor_stays_open_when_another_record_is_forgotten(page, server):
+    """The library may be filtered, so a record that it does not list is not yet a record that is gone."""
+    other = other_tab(page, server)
+    page.click("button[data-view=memory]")
+    page.locator(".record", has_text="Lantern stores readings").get_by_role("button", name="Correct").click()
+    page.fill("#edit-text", "My half written correction")
+    page.evaluate("document.querySelector('#search').value='Harbor'")
+    forget(other, "Harbor syncs")
+    told(page)
+    page.wait_for_timeout(500)
+    expect(page.locator("#edit-dialog")).to_be_visible()
+    expect(page.locator("#edit-text")).to_have_value("My half written correction")
+
+
+def test_deleting_a_conversation_reaches_the_other_tab(page, server):
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    other = second_tab(page, server)
+    page.evaluate("window.confirm = () => true")
+    page.evaluate("deleteChat(activeChat())")
+    told(other)
+    expect(other.locator("#messages")).not_to_contain_text("Harbor", timeout=5000)
+    expect(other.locator("#chat-list")).not_to_contain_text("Harbor")
+
+
+def test_a_formula_in_a_reply_cannot_lie_over_the_next_review(page, server, monkeypatch):
+    shifted = "\\rule{20em}{9em}"
+    for _ in range(3):
+        shifted = "\\smash{\\raisebox{-9em}{$%s$}}" % shifted
+    monkeypatch.setattr(providers, "generate", lambda *args, **kwargs: "Here is the answer.\n\n\\(" + shifted + "\\)")
+    say(page, "Tell me about Harbor sync.", "kimi")
+    approve(page)
+    expect(page.locator(".reply-actions")).to_have_count(1)
+    expect(page.locator(".mixed-response .katex")).not_to_have_count(0)
+    say(page, "How does Lantern store readings?")
+    expect(page.locator(".msg.review")).to_be_visible()
+    page.locator(".msg.review").scroll_into_view_if_needed()
+    covered = """() => { const r = document.querySelector('.msg.review').getBoundingClientRect(); let n = 0;
+      for (let y = r.top + 2; y < Math.min(r.bottom, innerHeight); y += 8) for (let x = r.left + 4; x < r.right; x += 40)
+        if (document.elementFromPoint(x, y)?.closest('.mixed-response')) n++;
+      return n; }"""
+    assert page.evaluate(covered) == 0
+    page.add_style_tag(content=".mixed-response{contain:none !important}")                # the formula would reach it
+    assert page.evaluate(covered) > 0
+
+
+def test_regenerating_a_reply_that_was_never_saved_keeps_the_new_one(page, server, monkeypatch):
+    vault = server["app"].state.vault
+    real = vault.record_turn
+
+    def full(*args, **kwargs):
+        raise sqlite3.OperationalError("disk is full")
+    monkeypatch.setattr(vault, "record_turn", full)
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    expect(page.locator("#messages")).to_contain_text("This exchange was not saved")
+    monkeypatch.setattr(vault, "record_turn", real)
+    page.get_by_role("button", name="Regenerate").click()
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 2 from")
+    page.wait_for_timeout(300)
+    expect(page.locator("#messages")).to_contain_text("Reply 2 from")
+    expect(page.locator("#messages")).not_to_contain_text("Reply 1 from")
+    assert len(vault.get_conversation(vault.list_conversations()[0]["id"])["turns"]) == 1
+
+
+def test_what_is_typed_while_the_conversation_is_read_again_is_what_is_sent(page, server):
+    cloud_turn(page, "Tell me about Harbor sync.", 1, "kimi")
+    page.evaluate("activeChat().loaded=false; activeChat().turns=[]; drawChat()")
+    held = []
+    page.route("**/api/conversations/*", lambda route: held.append(route))
+    page.fill("#message", "And what")
+    page.press("#message", "Enter")
+    page.wait_for_timeout(200)
+    page.fill("#message", "And what follows from it?")
+    held[0].continue_()
+    expect(page.locator(".msg.review")).to_be_visible()
+    assert page.evaluate("activeChat().turns.at(-1).message") == "And what follows from it?"

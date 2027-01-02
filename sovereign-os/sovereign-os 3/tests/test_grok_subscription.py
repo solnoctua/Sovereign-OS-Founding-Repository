@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from sovereign import grok, providers, usage
+from stand_in import PYTHON
 from sovereign.app import create_app
 
 ROUTE = "grok-subscription"
@@ -77,7 +78,7 @@ def signed_in(monkeypatch, tmp_path):
 def play(monkeypatch, tmp_path, signed_in):
     folder = tmp_path / "bin"
     folder.mkdir()
-    (folder / "grok").write_text(PROGRAM % sys.executable)
+    (folder / "grok").write_text(PROGRAM % PYTHON)
     (folder / "grok").chmod(0o755)
     monkeypatch.setattr(grok, "program", lambda: str(folder / "grok"))
 

@@ -75,6 +75,9 @@ def redirected() -> str | None:
             settings = json.loads(text) if text.strip() else {}
         except ValueError:
             settings = None
+        if isinstance(settings, dict) and settings.get("primaryApiKey"):
+            return ("Claude Code is signed in with a paid API key, not with your plan, so a message would be billed. "
+                    "Run `claude`, enter /logout, then /login with your Claude plan.")
         if not isinstance(settings, dict) or settings.get("env"):
             return ("Claude Code's own settings file sets environment variables (or is damaged), which can change where a "
                     f"message goes. Remove its \"env\" block: {path}")
@@ -161,6 +164,7 @@ async def execute(profile: dict, body: dict, error, delta):
     trail = websearch.Trail() if body["tools"] else None
     reply, gap = [], False          # `gap`: text written before a search is a separate paragraph from what follows it
     chars, streamed, model, usage, reason, finished, credential, failed = 0, False, None, None, None, False, None, None
+    started = False                 # the runtime has said what it holds; nothing it sends before that is accepted
     try:
         async with contextlib.aclosing(sdk.query(prompt=prompt, options=options)) as messages:
             async for message in messages:
@@ -169,12 +173,17 @@ async def execute(profile: dict, body: dict, error, delta):
                 if isinstance(message, SystemMessage):
                     if message.subtype == "init":
                         # Fail closed before the request is made: the runtime itself must report that it holds no
-                        # tool but the approved one and no MCP server. What it signed in with is reported back, never
-                        # trusted.
+                        # tool but the approved one and no MCP server, and that it holds no API key ("none" is what it says
+                        # for a plan): a key would be billed.
                         if (message.data.get("tools") or []) != body["tools"] or message.data.get("mcp_servers"):
                             raise error("protocol")
                         source = message.data.get("apiKeySource")
-                        credential = source if isinstance(source, str) and len(source) <= 40 else None
+                        if source not in ("none", "oauth"):         # missing too: then nothing says who pays
+                            raise error("authentication")
+                        credential, started = source, True
+                elif not started and isinstance(message, (StreamEvent, AssistantMessage, ResultMessage)) and not (
+                        getattr(message, "error", None) or getattr(message, "is_error", False)):
+                    raise error("protocol")
                 elif isinstance(message, StreamEvent):
                     event = message.event
                     if (message.parent_tool_use_id is None and event.get("type") == "content_block_delta"

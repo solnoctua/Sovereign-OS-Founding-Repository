@@ -6,9 +6,10 @@ import sys
 import pytest
 
 from sovereign import __main__ as launcher, phone, private_files, service, tailnet
+from stand_in import PYTHON
 
 HOST = "synthetic-mac.example-net.ts.net"
-TAILSCALE = f"""#!{sys.executable}
+TAILSCALE = f"""#!{PYTHON}
 import json, os, sys
 home = os.path.dirname(os.path.abspath(__file__))
 def read(name): return json.load(open(os.path.join(home, name)))

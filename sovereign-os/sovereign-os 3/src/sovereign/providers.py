@@ -8,6 +8,8 @@ search, only in a request whose approved profile says so (ADR-0025).
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from contextvars import ContextVar
 import hashlib
 import json
 import os
@@ -80,6 +82,7 @@ RUNTIME_CREDENTIALS = ("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_B
 PROVIDERS["grok-subscription"] = {"name": "Grok (your subscription)", "api_key": "SOVEREIGN_GROK_SUBSCRIPTION",
     "model": "GROK_SUBSCRIPTION_MODEL", "models": "GROK_SUBSCRIPTION_MODELS", "transport": grok.TRANSPORT,
     "endpoint": grok.ENDPOINT, "defaults": ("grok-4.7", "grok-4.6", "grok-4.5")}
+remove_leftovers = grok.remove_leftovers
 RUNTIMES = {subscription.TRANSPORT: subscription, grok.TRANSPORT: grok}      # vendor programs run on this computer
 SUBSCRIPTIONS = frozenset({"claude-subscription", "chatgpt-subscription", "grok-subscription"})
 FLAG_ENABLED = frozenset({"ollama"}) | SUBSCRIPTIONS              # enabled with "1"; there is no API key to hold
@@ -241,6 +244,8 @@ async def discover(provider):
 
 KIMI_MODELS = frozenset({"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"})
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
+LOCAL_UNIDENTIFIED = ("Ollama did not say which version of this model is installed, so it cannot be approved. Check that Ollama is "
+                      "running, then refresh the model list.")
 MESSAGES = {
     "configuration": "Provider configuration is missing or invalid. Review the local setup guide.",
     "configuration_changed": "Provider configuration changed. Preview and approve the request again.",
@@ -252,6 +257,8 @@ MESSAGES = {
     "incomplete": "Generation ended before a complete reply. Any partial reply is excluded from history.",
     "refusal": "The provider declined to complete this reply. Partial text was discarded and excluded from history.",
     "output_limit": "Generation exceeded the local output limit. Partial text is excluded from history.",
+    "search_limit": "A searcher made more searches than Sovereign allows, so it was ended.",
+    "withdrawn": "Something this reply was written from was forgotten, removed or restricted to this device meanwhile, so nothing more was sent and the reply ended.",
     "local_only": local.REFUSED,
     "local_unavailable": "Ollama is not running on this computer. Open the Ollama app, or run: ollama serve. No other provider was called.",
     "local_model_missing": "This model is not installed on this computer. Install it with: ollama pull, or choose another model.",
@@ -316,8 +323,6 @@ def _configuration(provider: str):
     config = PROVIDERS[provider]
     default = os.getenv(config["model"], "").strip()
     models = list(dict.fromkeys([s.strip() for s in os.getenv(config["models"], "").split(",") if s.strip()]))
-    if provider == "openrouter" and any(m.endswith(":online") for m in (default, *models)):
-        raise ValueError("OpenRouter models ending in :online search the web and are excluded.")
     if not default and not models:
         if provider == "chatgpt-subscription":      # the account's own list, read only when the route is on
             models = chatgpt.models() if os.getenv(config["api_key"]) == "1" else []
@@ -327,8 +332,12 @@ def _configuration(provider: str):
         models.insert(0, default)
     if not default and models:
         default = models[0]
+    if provider == "openrouter" and any("online" in m.lower().split(":")[1:] for m in models):
+        raise ValueError("OpenRouter models ending in :online search the web and are excluded.")
     discovered=cached(provider).get("models",{})
     models=list(dict.fromkeys([*models,*discovered]))
+    if provider == "openrouter":            # discovered names too: this suffix searches the web
+        models = [m for m in models if "online" not in m.lower().split(":")[1:]]
     if len(models)>2500 or any(not registry.MODEL_ID.fullmatch(m) for m in models):
         raise ValueError("Invalid model configuration")
     if provider=="ollama" and any(re.search(r"[-:]cloud(?:$|:)",m) for m in models):
@@ -364,6 +373,8 @@ def resolve_profile(provider: str, model: str | None = None, stream: bool = Fals
         bounds["max_output_tokens"] = max(MAX_OUTPUT_TOKENS, websearch.OUTPUT_TOKENS)
     if provider == "ollama":
         context_tokens = _local_context(metadata)
+        if not isinstance((metadata or {}).get("digest"), str) or not metadata["digest"]:
+            raise ValueError(LOCAL_UNIDENTIFIED)         # an approval names exact weights, and nothing says which these are
         bounds = {"max_output_tokens": min(MAX_OUTPUT_TOKENS, context_tokens // 2), "timeout_seconds": LOCAL_TIMEOUT_SECONDS,
                   "context_tokens": context_tokens, "local_only": local.active(), "model_digest": (metadata or {}).get("digest")}
     return {"version": VERSION, "provider": provider, "model": selected, "transport": config["transport"],
@@ -562,9 +573,8 @@ async def _sse(response, factor: int = 1) -> AsyncIterator[dict | str]:
         total += len(chunk)
         if total > max_stream:
             raise ProviderError("output_limit")
-        buffer += chunk
-        while b"\n" in buffer:
-            line, buffer = buffer.split(b"\n", 1)
+        *whole, buffer = (buffer + chunk).split(b"\n")
+        for line in whole:
             line = line.rstrip(b"\r")
             size += len(line)
             if size > max_event:
@@ -795,9 +805,8 @@ async def _local_events(response, model: str):
             total += len(chunk)
             if total > MAX_LOCAL_STREAM_BYTES:
                 raise ProviderError("output_limit")
-            buffer += chunk
-            while b"\n" in buffer:
-                line, buffer = buffer.split(b"\n", 1)
+            *whole, buffer = (buffer + chunk).split(b"\n")
+            for line in whole:
                 if line.strip():
                     yield line
             if len(buffer) > MAX_EVENT_BYTES * 4:
@@ -835,14 +844,13 @@ async def _execute_local(profile: dict, body: dict):
                 if local.active() and not await _cloud_disabled(client):
                     raise ProviderError("local_cloud_on")
                 # The approval names exact weights. The list may be older than a model replaced under the same name.
-                if profile["model_digest"]:
-                    rows = (await _small_json(client, "GET", "/api/tags")).get("models")
-                    now = {r.get("name"): r.get("digest") for r in rows if isinstance(r, dict)} if isinstance(rows, list) else {}
-                    if profile["model"] not in now:
-                        raise ProviderError("local_model_missing")
-                    if now[profile["model"]] != profile["model_digest"]:
-                        await _discover_local()          # so that the next preview shows the new weights
-                        raise ProviderError("configuration_changed")
+                rows = (await _small_json(client, "GET", "/api/tags")).get("models")
+                now = {r.get("name"): r.get("digest") for r in rows if isinstance(r, dict)} if isinstance(rows, list) else {}
+                if profile["model"] not in now:
+                    raise ProviderError("local_model_missing")
+                if not profile["model_digest"] or now[profile["model"]] != profile["model_digest"]:
+                    await _discover_local()              # so that the next preview shows the new weights
+                    raise ProviderError("configuration_changed")
                 async with client.stream("POST", profile["endpoint"], json=body) as response:
                     if response.status_code != 200:
                         raise ProviderError(await _local_refusal(response))
@@ -913,7 +921,7 @@ async def _execute(provider: str, messages: list[dict], profile: dict):
         if key != "1":
             raise ProviderError("configuration")
         try:
-            key = chatgpt.access_token()        # renewed first when about to expire; never an API key
+            key = await asyncio.to_thread(chatgpt.access_token)        # renewed first when about to expire; never an API key
         except chatgpt.SignInError:
             raise ProviderError("authentication") from None
         parser = "openai"                       # the same Responses stream
@@ -987,6 +995,10 @@ class Completion(str):
         return obj
 
 
+# What runs a reply returned in one piece, if its caller wants to be able to end it (`replies.Whole.run`).
+RUNNER: ContextVar = ContextVar("runner", default=None)
+
+
 async def _collect(events):
     pieces, metadata = [], None
     try:
@@ -1002,8 +1014,9 @@ async def _collect(events):
     return Completion("".join(pieces), metadata)
 
 
-def generate(provider: str, messages: list[dict], *, profile: dict, stream: bool = False):
-    """The one reviewed dispatch. Caller supplies only approved messages and the bound profile.
+def generate(provider: str, messages: list[dict], *, profile: dict, stream: bool = False, standing=None):
+    """The one reviewed dispatch. Caller supplies only approved messages and the bound profile. `standing`, if given, says
+    whether what the request was written from is still in the vault; it is asked before each call of a researched reply.
 
     Streaming returns an async generator that must be closed by the caller on cancellation.
     Legacy /api/ask runs this synchronous collector in FastAPI's worker thread.
@@ -1011,7 +1024,13 @@ def generate(provider: str, messages: list[dict], *, profile: dict, stream: bool
     if profile.get("provider") != provider or profile.get("stream") is not stream:
         raise ProviderError("configuration_changed")
     if profile.get("research"):         # several calls for one approved message, all to this provider and model (ADR-0031)
-        events = researching.run(lambda m, p: _execute(provider, m, p), messages, profile, ProviderError)
+        async def call(m, p):
+            if standing is not None and not await asyncio.to_thread(standing):
+                raise ProviderError("withdrawn")
+            async with contextlib.aclosing(_execute(provider, m, p)) as events:
+                async for event in events:
+                    yield event
+        events = researching.run(call, messages, profile, ProviderError)
     else:
         events = _execute(provider, messages, profile)
-    return events if stream else asyncio.run(_collect(events))
+    return events if stream else (RUNNER.get() or asyncio.run)(_collect(events))

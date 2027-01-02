@@ -198,6 +198,16 @@ const SovereignAccess=(()=>{
       await response.body?.cancel();
     }
   }
+  // The number that grows with every removal in the vault, or null. The page asks for it every second, so
+  // it goes without the proof: the request carries nothing but the session, as the proof itself does, and the answer
+  // is only a reason to ask again in the usual way. The server does not count it as use of the session.
+  async function changes(){
+    if(!token)return null;
+    const used=token,response=await fetch("/api/changes",{headers:{Authorization:`Bearer ${used}`},cache:"no-store"});
+    if(response.status===401){await response.body?.cancel();if(token===used)lock("This session ended.");return null}
+    const found=response.ok?(await response.json())?.changes:null;
+    return Number.isSafeInteger(found)?found:null;
+  }
   async function download(path,filename){
     const response=await request(path);
     if(!response.ok){let data=null;try{data=await response.json()}catch{}throw new Error(typeof data?.detail==="string"?data.detail:`HTTP ${response.status}`)}
@@ -206,5 +216,5 @@ const SovereignAccess=(()=>{
   }
   window.addEventListener("hashchange",takeCode);   // the link pasted into this tab's address bar unlocks it in place
   takeCode();
-  return Object.freeze({fetch:request,download,phone:PHONE});
+  return Object.freeze({fetch:request,download,changes,phone:PHONE});
 })();

@@ -70,3 +70,13 @@ The second independent audit of PR 36 (findings R2 and R3) showed two ways the f
 
 Evidence: `test_approving_one_passage_of_an_earlier_exchange_does_not_cover_another_passage`,
 `test_a_conversation_approval_names_every_setting_sent_with_the_model`.
+
+## Addendum 3, 2026-12-31: attached files, and a comparison
+
+1. **A conversation approval covers the files attached in that conversation, as the review card says.** From a file too
+   long to send whole, Sovereign chooses passages for each question. Later messages under the approval can therefore send
+   passages of that file that no review showed. This differs from decision 1 of addendum 2 on purpose: the person attached
+   the file to this conversation. Whoever wants to see each choice uses **Approve & send**.
+2. **Compare models** shows, before its approval button, the memory items and earlier exchanges it sends. Before, they
+   were only inside the closed exact request.
+3. A reply draws only inside its own box, so a formula cannot cover a review card.

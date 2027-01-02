@@ -14,6 +14,7 @@ import pytest
 sdk = pytest.importorskip("claude_agent_sdk")
 
 from sovereign import providers, subscription   # noqa: E402
+from stand_in import PYTHON
 from sovereign.app import create_app   # noqa: E402
 
 MESSAGES = [{"role": "system", "content": "SYSTEM-FROM-COMPILER"}, {"role": "user", "content": "first question"},
@@ -181,7 +182,7 @@ def test_only_the_allowlisted_environment_reaches_the_program(monkeypatch, enabl
     """F-1. The SDK's real transport starts a stand-in program that writes down what it was given."""
     from claude_agent_sdk._internal.transport import subprocess_cli
     seen, program = tmp_path / "seen.json", tmp_path / "program"
-    program.write_text(f"#!{sys.executable}\nimport json, os, sys\n"
+    program.write_text(f"#!{PYTHON}\nimport json, os, sys\n"
                        f"if '-v' in sys.argv: print('9.9.9 (Claude Code)'); sys.exit()\n"
                        f"json.dump(dict(os.environ), open({str(seen)!r}, 'w'))\n"
                        "asked = json.loads(sys.stdin.readline())['request_id']\n"
@@ -309,7 +310,7 @@ def test_the_real_runtime_searches_through_a_stand_in_and_sends_the_search_only_
     real = sdk.ClaudeAgentOptions
 
     def options(**kwargs):
-        kwargs["env"] = {**kwargs["env"], "ANTHROPIC_API_KEY": "synthetic", "CLAUDE_CONFIG_DIR": str(tmp_path),
+        kwargs["env"] = {**kwargs["env"], "CLAUDE_CODE_OAUTH_TOKEN": "synthetic", "CLAUDE_CONFIG_DIR": str(tmp_path),
                          "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}", "NO_PROXY": "127.0.0.1"}
         return real(**kwargs)
     monkeypatch.setattr(sdk, "ClaudeAgentOptions", options)
@@ -355,3 +356,11 @@ def test_a_model_setting_used_by_the_api_route_does_not_refuse_the_subscription_
     profile, events = run()
     assert events[-1]["type"] == "done" and seen["options"].model == profile["model"]
     assert seen["options"].env["ANTHROPIC_MODEL"] == "" and seen["options"].env["ANTHROPIC_DEFAULT_OPUS_MODEL"] == ""
+
+
+def test_a_reply_paid_with_an_api_key_is_refused_before_any_text(monkeypatch, enabled):
+    for source in ("/login managed key", "ANTHROPIC_API_KEY", "apiKeyHelper", "user"):
+        scripted(monkeypatch, [init(apiKeySource=source), text("Hello"), result()], {})
+        with pytest.raises(providers.ProviderError) as refused:
+            run()
+        assert refused.value.code == "authentication", source

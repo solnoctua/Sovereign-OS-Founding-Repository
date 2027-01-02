@@ -125,6 +125,7 @@ def attach(page, *files):
 
 def send(page, text):
     page.fill("#message", text)
+    expect(page.locator("#draft-files")).not_to_contain_text("Reading ")      # nothing is sent while a file is still being read
     page.press("#message", "Enter")
 
 

@@ -48,6 +48,8 @@ was not re-tested. The acceptable use policy forbids using output to build produ
 
 ## Known limits
 
+- A stopped server ends the program and removes its files. One that is killed cannot: the prompt then stays in an owner-only
+  temporary folder until Sovereign starts again, which removes it unless another program has taken the old process number by then, and the program may finish its request.
 - Not verified with a signed-in plan. The program's guide says signed-in runs may use a background service with different
   tool names; if a tool were offered there, the start-up check refuses the reply, but the prompt has been sent by then.
 - Whether prepaid credit on the account is used after the weekly pool runs out is xAI's setting, not Sovereign's.

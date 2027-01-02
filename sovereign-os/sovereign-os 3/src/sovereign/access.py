@@ -26,6 +26,7 @@ PHONE_MAX_SECONDS = 12 * 60 * 60
 MAX_SESSIONS = 32                       # the least recently used one is dropped, so open pages cannot grow memory
 SESSION_PATH = "/api/session"           # the only exempt route, and only for POST
 PROOF_PATH = "/api/session/proof"
+CHANGES_PATH = "/api/changes"           # a page on screen asks this by itself: that is not use, so it keeps no session open
 NONCE_HEADER, PROOF_HEADER = "x-sovereign-nonce", "x-sovereign-proof"
 
 # A picked file (ADR-0025) arrives as base64, and a message can carry the pictures of up to 200 file pages of 1.5 MB.
@@ -127,8 +128,11 @@ class Access:
     def open(self, phone: str | None = None) -> str:
         now = self._clock()
         token = secrets.token_urlsafe(32)
-        if len(self._sessions) >= MAX_SESSIONS:
-            self._end(min(self._sessions, key=self._sessions.get))
+        for old in [t for t in self._sessions if self._over(t, now)]:
+            self._end(old)
+        same = [t for t in self._sessions if (t in self._phone_of) == (phone is not None)]
+        if len(same) >= MAX_SESSIONS:       # each kind has its own places: a phone never ends the computer's session
+            self._end(min(same, key=self._sessions.get))
         self._sessions[token] = now
         if phone is not None:
             self._phone_of[token] = (phone, now)
@@ -153,9 +157,9 @@ class Access:
         return (now - self._sessions[token] > PHONE_IDLE_SECONDS or now - opened > PHONE_MAX_SECONDS
                 or self.phones is None or self.phones.device(phone) is None)
 
-    def allows(self, authorization: str | None, phone: bool = False) -> bool:
+    def allows(self, authorization: str | None, phone: bool = False, use: bool = True) -> bool:
         """A session works only where it was opened: the computer's on its own address, a phone's on the phone address.
-        The launcher's secret never works for a phone."""
+        The launcher's secret never works for a phone. A request that is no `use` does not put off the session's end."""
         scheme, _, token = (authorization or "").partition(" ")
         if scheme.lower() != "bearer" or not token:
             return False
@@ -166,7 +170,7 @@ class Access:
         for known in self._sessions:    # every session is compared; no early exit
             if _same(token, known) and (known in self._phone_of) == phone:
                 match = known
-        if match is not None:
+        if match is not None and use:
             self._sessions[match] = now
         return (not phone and _same(token, self.secret)) or match is not None
 
@@ -210,12 +214,14 @@ def refusal(access: Access, scope, path: str, headers, backup_bytes: int) -> tup
         own = f"http://{name}" + (f":{port}" if port != 80 else "")
     if origin and origin != own:
         return 403, "Cross-origin request denied"
+    if re.search(r"[\x00-\x1f\x7f]", path):      # some routers read a path that ends in a line break as the path before it
+        return 400, "Invalid path"
     method = scope.get("method", "GET")     # a WebSocket has none
     if not in_api(path):
         return None
     doors = access.phones.OPENING_PATHS if phone else {SESSION_PATH}
     opening = scope["type"] == "http" and path in doors and method == "POST"
-    if not opening and not access.allows(headers.get("authorization"), phone):
+    if not opening and not access.allows(headers.get("authorization"), phone, use=path != CHANGES_PATH):
         return 401, PHONE_LOCKED if phone else LOCKED
     if phone and path in access.phones.COMPUTER_ONLY:
         return 403, "Backups, imports and restores are done on your computer."

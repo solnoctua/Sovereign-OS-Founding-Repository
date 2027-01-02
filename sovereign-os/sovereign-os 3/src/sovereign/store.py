@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -358,6 +359,7 @@ ITEMS_LOST = "(used items not recorded)"   # the same, for a turn whose own entr
 # Far above any real conversation, far below what a backup can carry (2**53). A backup may hold any number up to that:
 # such positions are numbered again and such counts are cut, so the vault can always go on and be backed up again.
 MAX_COUNTER = 2**31
+SAVE_WAIT = 180     # seconds a finished reply waits for the vault before it is given up
 HISTORY_MATCH = 1_000   # leading characters that identify a reply too long to be sent back whole as history
 
 
@@ -416,6 +418,15 @@ SCHEMA6_ADDITIONS = f"""
 # How many trusted restores this vault has had (`Vault._revision`). Part of schema 6 since 2026-12-31; a vault made by an
 # earlier draft of schema 6 gets it when it is opened. Local state: never exported.
 RESTORES_TABLE = "CREATE TABLE IF NOT EXISTS restores (id INTEGER PRIMARY KEY CHECK(id = 1), count INTEGER NOT NULL CHECK(count >= 1))"
+
+# How many times something was removed here, and for an exchange that a Forget kept although it rests on what went, which of
+# those removals it was (`Vault._fallen`, `Vault.changes`). In the vault, so that every process and every open page sees it.
+# Ids and counts only. Local state like `restores`: never exported.
+# The numbers of the removals that one request made, for its answer: the page that asked knows about those already.
+OWN_REMOVALS: ContextVar[list[int] | None] = ContextVar("own_removals", default=None)
+REMOVALS_TABLES = ("CREATE TABLE IF NOT EXISTS removals (id INTEGER PRIMARY KEY CHECK(id = 1), count INTEGER NOT NULL CHECK(count >= 1))",
+                   "CREATE TABLE IF NOT EXISTS kept_by_forget (turn_id TEXT PRIMARY KEY REFERENCES conversation_turns(id) "
+                   "ON DELETE CASCADE, removal INTEGER NOT NULL) WITHOUT ROWID")
 
 # Attached files and web sources of a saved turn (ADR-0025). Both hang off the turn, so whatever removes a turn (Forget's
 # suffix rule, Remove, deleting the conversation, a trusted restore) removes them in the same statement, by cascade.
@@ -1006,6 +1017,38 @@ class _Lineage:
         return found
 
 
+def _unfollowable(lineage: _Lineage) -> set[str]:
+    """Restricted for a reason that no reference shows: a link behind the exchange leads nowhere."""
+    return lineage.reach(lineage.broken)
+
+
+def _outdated(db: sqlite3.Connection, lineage: _Lineage) -> set[str]:
+    """Exchanges written before the correction of something they rest on, however indirectly: a record or claim that has
+    a successor made since, or a claim whose evidence has one. What they say about it is the old version. A correction of a
+    claim counts until the person rejects it."""
+    corrected = db.execute("""WITH newer AS (SELECT supersedes_id AS id, created_at FROM records WHERE supersedes_id IS NOT NULL)
+        SELECT r.turn_id, max(s.created_at) AS at FROM conversation_turn_refs r JOIN (
+            SELECT 'record' AS kind, id, created_at FROM newer
+            UNION ALL SELECT 'claim', c.claim_id, n.created_at FROM claim_sources c JOIN newer n ON n.id = c.record_id
+            UNION ALL SELECT 'claim', supersedes_id, created_at FROM claims WHERE supersedes_id IS NOT NULL AND status <> 'rejected') s
+        ON s.kind = r.item_kind AND s.id = r.item_id GROUP BY r.turn_id ORDER BY at DESC""").fetchall()
+    if not corrected:
+        return set()
+    written = dict(db.execute("SELECT id, created_at FROM conversation_turns"))
+    seen: set[str] = set()
+    found: set[str] = set()
+    for start, at in corrected:             # the newest correction first, so the first visit decides for an exchange
+        queue = [start]
+        while queue:
+            turn_id = queue.pop()
+            if turn_id not in seen:
+                seen.add(turn_id)
+                queue += lineage.dependents.get(turn_id, ())
+                if written.get(turn_id, at) <= at:
+                    found.add(turn_id)
+    return found
+
+
 def _bound_elsewhere(db: sqlite3.Connection, records: list[dict], claims: list[dict]) -> set[tuple[str, str]]:
     """The backup's items that would rest here on something the backup does not mean (F-4, F-9). Read before anything of
     the backup is added:
@@ -1071,6 +1114,12 @@ def _behind(lineage: _Lineage, refs: Mapping, bits: dict) -> dict[str, int]:
     return found
 
 
+def _decoded(address: str) -> str:
+    """A page address as a person reads it: `caf%C3%A9` is `café`. This file imports no network module, urllib included."""
+    raw = re.sub(rb"%([0-9A-Fa-f]{2})", lambda m: bytes.fromhex(m[1].decode()), address.encode("utf-8", "replace"))
+    return raw.decode("utf-8", "replace")
+
+
 def _missing_here(db: sqlite3.Connection, turn_ids: set[str], backup_turns: list[tuple], backup_refs: dict) -> dict[str, tuple[set, bool]]:
     """For these exchanges, held both here and in the backup: the references behind the backup's one that are not behind
     this one, and whether only the backup's one rests on a link that leads nowhere. Compared once for what disclosure
@@ -1090,9 +1139,10 @@ def _missing_here(db: sqlite3.Connection, turn_ids: set[str], backup_turns: list
         for turn_id in turn_ids:
             lost = there[turn_id] & ~here[turn_id]
             less[turn_id] = less.get(turn_id, 0) | (lost & ~1 if forget else lost)     # a lost link only limits disclosure
+    ref_of = {bit: ref for ref, bit in bits.items()}
     for turn_id, lost in less.items():
         if lost:
-            missing[turn_id] = {ref for ref, bit in bits.items() if lost >> bit & 1}, bool(lost & 1)
+            missing[turn_id] = {ref_of[n] for n, digit in enumerate(reversed(bin(lost)[2:])) if digit == "1" and n}, bool(lost & 1)
     return missing
 
 
@@ -1103,6 +1153,12 @@ def _restrict_for_good(db: sqlite3.Connection, turn_id: str) -> None:
         return                              # restricted for good already
     text = json.dumps(entries + [{"id": LINK_LOST, "type": "recall"}])
     if len(text) > MAX_ITEMS:               # its own items no longer show that it used them: say so
+        # Its links go too, so it takes the references behind them: Forget still reaches it.
+        turns = db.execute("SELECT id, conversation_id, kind, items FROM conversation_turns ORDER BY conversation_id, seq").fetchall()
+        behind = _walk([e["id"] for e in entries if e["type"] == "recall"], _Lineage(turns, forget=True).sources())
+        for source in behind:
+            db.execute("INSERT OR IGNORE INTO conversation_turn_refs(turn_id, item_kind, item_id) "
+                       "SELECT ?, item_kind, item_id FROM conversation_turn_refs WHERE turn_id=?", (turn_id, source))
         text = json.dumps([{"id": ITEMS_LOST, "type": "recall"}])
     db.execute("UPDATE conversation_turns SET items=? WHERE id=?", (text, turn_id))
 
@@ -1123,6 +1179,8 @@ def _merge_conversations(db: sqlite3.Connection, conversations: list[dict], else
     """
     turns_in = [(turn["id"], conv["id"], turn["kind"], turn["items"]) for conv in conversations for turn in conv["turns"]]
     lineage = _Lineage(turns_in, forget=True)
+    # An exchange that is here already is judged by what is known here, not by what the backup lacks.
+    unfollowable = _unfollowable(Vault._lineage(db)) | (_unfollowable(_Lineage(turns_in)) - Vault._lineage(db).ids)
     refs_of, existing, replaced = {turn["id"]: turn["refs"] for conv in conversations for turn in conv["turns"]}, set(), set()
     for turn in (turn for conv in conversations for turn in conv["turns"]):
         row = db.execute("SELECT message, reply FROM conversation_turns WHERE id=?", (turn["id"],)).fetchone()
@@ -1176,12 +1234,20 @@ def _merge_conversations(db: sqlite3.Connection, conversations: list[dict], else
     absent = lineage.ids - existing - {turn["id"] for turn in restored}
     behind: dict[str, set] = {}
     sources = lineage.sources() if absent else {}
+    disclosed = _Lineage(turns_in) if absent else None
+    lost = disclosed.reach(disclosed.broken) if absent else set()       # restricted there for a reason no reference shows
     for turn in restored if absent else ():
         for name in absent.intersection(_recall_links(turn["items"]) or ()):
             if name not in behind:
                 behind[name] = set().union(*(refs_of[t] for t in _walk([name], sources) if t in refs_of))
             db.executemany("INSERT OR IGNORE INTO conversation_turn_refs(turn_id, item_kind, item_id) VALUES (?,?,?)",
                            [(turn["id"], *ref) for ref in sorted(behind[name])])
+            if name in lost:                # the link may lead somewhere again after a later restore
+                _restrict_for_good(db, turn["id"])
+    # A restore never frees an exchange. One that was restricted, here or in the backup, because something behind it could
+    # not be followed stays restricted when that link now leads to an exchange of the same id.
+    for turn_id in sorted((unfollowable & Vault._lineage(db).ids) - _unfollowable(Vault._lineage(db))):
+        _restrict_for_good(db, turn_id)
     return counts
 
 
@@ -1189,9 +1255,6 @@ class Vault:
     def __init__(self, path: str):
         self.path = path
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        # In memory only, as ids: which Forget last kept an exchange that rests on what it removed (`_fallen`).
-        # `_marked` is raised inside the transaction, `_forgets` once it is committed: until then a request reads the old vault.
-        self._marked, self._forgets, self._kept_by = 0, 0, {}
         self._migrate()
 
     def _migrate(self) -> None:
@@ -1225,7 +1288,8 @@ class Vault:
                 if version < 8:
                     self._migrate_to_8(db)                                                      # 7 -> 8
                 db.execute(LINEAGE_INDEX)                       # a test vault of a draft of schema 8 may lack only this
-                db.execute(RESTORES_TABLE)
+                for statement in (RESTORES_TABLE, *REMOVALS_TABLES):
+                    db.execute(statement)
                 # Only a backup restored by an earlier draft can have left numbers no later backup could carry.
                 db.execute("UPDATE conversations SET cleared=? WHERE cleared>?", (MAX_COUNTER, MAX_COUNTER))
                 for (conversation,) in db.execute("SELECT DISTINCT conversation_id FROM conversation_turns WHERE seq>?",
@@ -1282,7 +1346,8 @@ class Vault:
             raise RuntimeError("Vault reports an older schema but already holds conversation tables; refusing rather than guessing.")
         for statement in _statements(SCHEMA6_ADDITIONS):
             db.execute(statement)
-        db.execute(RESTORES_TABLE)
+        for statement in (RESTORES_TABLE, *REMOVALS_TABLES):
+            db.execute(statement)
         db.execute("PRAGMA user_version = 6")
 
     @staticmethod
@@ -1308,14 +1373,15 @@ class Vault:
         db.execute("PRAGMA user_version = 8")
 
     @contextmanager
-    def connection(self, write: bool = False) -> Iterator[sqlite3.Connection]:
+    def connection(self, write: bool = False, wait: float = 10) -> Iterator[sqlite3.Connection]:
         """One SQLite transaction per operation.
 
         Writes take the write lock up front (BEGIN IMMEDIATE) so read-check-write is atomic
         across processes; reads run in one read transaction, so a multi-query read such as an
-        export observes a single consistent snapshot rather than a mixture of states.
+        export observes a single consistent snapshot rather than a mixture of states. `wait` is how many seconds a
+        write waits for one that is already running.
         """
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        db = sqlite3.connect(self.path, timeout=wait, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.text_factory = _decode_text
         db.execute("PRAGMA secure_delete=ON")
@@ -1323,9 +1389,7 @@ class Vault:
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         try:
             yield db
-            marked = self._marked if write else 0                             # read while this holds the write lock
             db.execute("COMMIT")
-            self._forgets = max(self._forgets, marked)
         except BaseException:
             if db.in_transaction:
                 db.execute("ROLLBACK")
@@ -1577,7 +1641,8 @@ class Vault:
                    JOIN conversations c ON c.id = t.conversation_id WHERE t.id=?""", (turn_id,)).fetchone()
             # What the person attached and what was searched for belong to the exchange as much as its words (ADR-0025).
             held = [f"{r[0]}\n{r[1]}" for r in db.execute("SELECT name, text FROM conversation_turn_files WHERE turn_id=?", (turn_id,))]
-            held += [r[0] for r in db.execute("SELECT title FROM conversation_turn_web WHERE turn_id=?", (turn_id,))]
+            lines = [r[0] for r in db.execute("SELECT title || ' ' || coalesce(url, '') FROM conversation_turn_web WHERE turn_id=?", (turn_id,))]
+            held += [*lines, *(_decoded(line) for line in lines if '%' in line)]     # as written, and as an address reads
             candidates[turn_id, None] = "\n".join([message, reply, *held])
             if title:
                 candidates[None, conversation] = str(title)
@@ -1617,8 +1682,9 @@ class Vault:
             return 0
         if kept:
             # A reply being written from one of these may repeat the item, and only saved ones were compared (`_fallen`).
-            self._marked += 1
-            self._kept_by.update(dict.fromkeys(kept, self._marked))
+            removal = self._removal(db)
+            db.executemany("INSERT INTO kept_by_forget(turn_id, removal) VALUES (?,?) ON CONFLICT(turn_id) DO UPDATE SET removal = excluded.removal",
+                           [(t, removal) for t in sorted(kept)])
         restricted = self._restricted(db, context.POLICY.max_lineage_depth) & kept if kept else set()
         conversations: dict[str, set[str]] = {}
         for turn_id in gone:
@@ -1657,6 +1723,7 @@ class Vault:
                 return db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             claims_before, turns_before = held("claims"), held("conversation_turns")
             ids = [r["id"] for r in plan["records"]]
+            self._removal(db)
             self._forget_exchanges(db, [("record", i) for i in ids] + [("claim", c["id"]) for c in plan["claims"]], effect)
             # The storage trigger removes each record and forgets every claim citing it.
             db.executemany("INSERT INTO tombstones (id,deleted_at) VALUES (?,?)", [(rid, stamp()) for rid in ids])
@@ -1919,6 +1986,7 @@ class Vault:
                 return False
             if expected_impact is not None and expected_impact != plan["impact_token"]:
                 raise ForgetImpactChanged("What this deletion would remove changed since the preview; review it again.")
+            self._removal(db)
             self._forget_exchanges(db, [("claim", claim_id)], effect)
             db.execute("INSERT INTO claim_tombstones(id,deleted_at) VALUES (?,?)", (claim_id, stamp()))
             return True
@@ -1937,17 +2005,16 @@ class Vault:
                     model: str | None, reported_model: str | None, usage: dict | None, items: list[dict],
                     replaces: str | None = None, recalled: list[dict] | None = None,
                     rests_on: tuple[str, ...] | list[str] = (), files: list[dict] | None = None, web: dict | None = None,
-                    revision: str | None = None) -> dict:
+                    revision: str | None = None, wanted=lambda: True) -> dict:
         """Store one completed turn. Refused, storing nothing, when something it was written from no longer exists
         (forgotten or removed while the reply was being written): the fence of ADR-0008 §6.2. It covers:
         - every item it was compiled with and every earlier exchange it quotes (`recalled`, ADR-0015);
         - the conversation: `revision` is `conversation_revision` as read before anything was compiled, so a Forget that
           cleared part of it, its deletion, or a trusted restore refuses the save even when nothing travelled as history;
         - every exchange of it that did travel as history (`rests_on`, from `history_state`), which also covers one
-          removed alone. A saved exchange's text never changes.
-
-        `files` are the files attached with this message (never those of earlier turns, which keep their own) and `web`
-        the searches and pages the reply used (ADR-0025). Both are deleted with the exchange.
+          removed alone. A saved exchange's text never changes;
+        - the exchange it `replaces`: one removed meanwhile must not come back as its own regeneration;
+        - `wanted`, asked once this holds the write lock: a reply stopped while it waited is not saved.
 
         It keeps references to its own items only. What it rests on otherwise (the exchanges before it and those it quotes)
         is followed through `_Lineage`, for disclosure and for Forget alike.
@@ -1959,13 +2026,18 @@ class Vault:
         kept = [{k: i.get(k) for k in ("id", "type", "role", "label", "pinned")} for i in items]
         kept += [{"id": r["turn_id"], "type": "recall", "label": r["label"]} for r in recalled]
         at = stamp()
-        with self.connection(write=True) as db:
+        # A large Forget can hold the vault for longer than other writes wait, and this reply exists nowhere else.
+        with self.connection(write=True, wait=SAVE_WAIT) as db:
+            if not wanted():
+                return {"stored": False, "reason": "stopped"}
             reason = self._fallen(db, conversation_id, items, recalled, rests_on, revision)
             if reason:
                 return {"stored": False, "reason": reason}
             refs = sorted(refs)
             if self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", turn_id):
                 return {"stored": False, "reason": "duplicate"}
+            if replaces and not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=? AND conversation_id=?", replaces, conversation_id):
+                return {"stored": False, "reason": "history_changed"}
             if not self._exists(db, "SELECT 1 FROM conversations WHERE id=?", conversation_id):
                 db.execute("INSERT INTO conversations(id, created_at, updated_at) VALUES (?,?,?)", (conversation_id, at, at))
             if replaces:
@@ -2002,17 +2074,25 @@ class Vault:
                 return "forgotten"
             # Written from an exchange that a Forget has kept since: the text is gone, so nothing can tell whether the
             # reply repeats it.
-            if any(self._kept_by.get(t, 0) > int(forgets) for t in [*rests_on, *(r["turn_id"] for r in recalled)]):
+            if any(self._exists(db, "SELECT 1 FROM kept_by_forget WHERE turn_id=? AND removal>?", t, int(forgets))
+                   for t in [*rests_on, *(r["turn_id"] for r in recalled)]):
                 return "forgotten"
         if any(not self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=? AND conversation_id=?", t, conversation_id)
                for t in rests_on):
             return "history_changed"
         return None
 
-    def reply_stands(self, *, conversation_id: str, items, recalled, rests_on, revision: str | None) -> bool:
-        """Whether a reply still being written may be shown to a page that asks for it again: the rule of its save."""
+    def has_turn(self, turn_id: str) -> bool:
         with self.connection() as db:
-            return self._fallen(db, conversation_id, items, recalled, rests_on, revision) is None
+            return self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", turn_id)
+
+    def reply_stands(self, *, conversation_id: str, items, recalled, rests_on, revision: str | None) -> bool:
+        """Whether a reply of a cloud model that is still being written may go on, be sent more or be shown: the rule of its
+        save, and nothing it was written from may have become restricted to this device since."""
+        earlier = [*rests_on, *(r["turn_id"] for r in recalled)]
+        with self.connection() as db:
+            return (self._fallen(db, conversation_id, items, recalled, rests_on, revision) is None
+                    and not (earlier and self._restricted(db, context.POLICY.max_lineage_depth).intersection(earlier)))
 
     def without_forgotten(self, described: dict) -> dict:
         """A bundle's description for a page that asks for it again. What was considered but not used does not decide
@@ -2042,9 +2122,25 @@ class Vault:
         """Changes whenever Forget clears any of this conversation, the conversation is deleted or created, or a
         trusted restore runs. A reply is saved only if this is what it was when the reply was requested, and no Forget
         since (the number after the @) kept an exchange it was written from."""
-        forgets = self._forgets                                               # before the vault is read, never after
         with self.connection() as db:
-            return f"{self._revision(db, conversation_id)}@{forgets}"
+            return f"{self._revision(db, conversation_id)}@{self._removals(db)}"
+
+    @staticmethod
+    def _removals(db) -> int:
+        return db.execute("SELECT coalesce(max(count), 0) FROM removals").fetchone()[0]
+
+    def _removal(self, db) -> int:
+        """Count one removal, in the transaction that makes it."""
+        db.execute("INSERT INTO removals(id, count) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET count = count + 1")
+        count = self._removals(db)
+        if (noted := OWN_REMOVALS.get()) is not None:
+            noted.append(count)
+        return count
+
+    def changes(self) -> int:
+        """Grows whenever something a page may be showing was removed, by any page or process."""
+        with self.connection() as db:
+            return self._removals(db)
 
     def usage_rows(self, since: str) -> list[tuple]:
         """Route, token counts, time, model and conversation id of saved model turns since `since`. No message, reply,
@@ -2167,7 +2263,8 @@ class Vault:
                                   ORDER BY t.created_at DESC, t.id LIMIT ?""",
                               (index_version, exclude_conversation or "", limit)).fetchall()
             restricted = self._restricted(db, lineage_limit) if rows else set()
-            found = [{**dict(row), "restricted": row["id"] in restricted} for row in rows]
+            outdated = _outdated(db, self._lineage(db)) if rows else set()
+            found = [{**dict(row), "restricted": row["id"] in restricted, "outdated": row["id"] in outdated} for row in rows]
             if refs and found:
                 sources = self._lineage(db).sources()
                 for row in found:
@@ -2180,7 +2277,8 @@ class Vault:
             return {turn_id: self._turn_refs(db, turn_id) for turn_id in turn_ids}
 
     def history_state(self, history: list[dict], conversation_id: str | None = None,
-                      lineage_limit: int = context.POLICY.max_lineage_depth, files: list[dict] | None = None) -> dict:
+                      lineage_limit: int = context.POLICY.max_lineage_depth, files: list[dict] | None = None,
+                      replaces: str | None = None) -> dict:
         """What the saved conversations say about the earlier exchanges a request would send again as history.
 
         The client sends them as text, so they are matched to saved cloud exchanges by the exact message and reply (by
@@ -2190,14 +2288,20 @@ class Vault:
         - `unsaved`: True if some exchange is not a saved one of the conversation named (removed, forgotten, altered or
           never saved), so nothing is known about what it was written from; and always without a `conversation_id`,
           because then nothing says whose history it is.
+        - `outdated`: for each exchange sent, whether it was written before a correction of something it rests on.
+
+        A file sent as new is not new when an exchange of this conversation that may not leave the device holds it: it
+        would leave again through a regeneration or an edit, so that exchange counts as `restricted`. `replaces` names
+        the exchange a regeneration takes the place of, which must still be saved here and counts in the same way.
 
         `files` marked `earlier` travel even when their exchange no longer fits the history, so each is matched by name
         and text to a saved exchange of the conversation in the same way."""
         again = [f for f in files or [] if f["earlier"]]
+        fresh = [f for f in files or [] if not f["earlier"]] if conversation_id else []
         whole = context.CONVERSATION.max_message_chars
         sent = [(history[n]["content"], history[n + 1]["content"]) for n in range(0, len(history) - 1, 2)]
-        if not sent and not again:
-            return {"rests_on": [], "restricted": [], "unsaved": False}
+        if not sent and not again and not fresh and not replaces:
+            return {"rests_on": [], "restricted": [], "unsaved": False, "outdated": []}
         with self.connection() as db:
             messages = sorted({message for message, _ in sent})
             where, args = (" AND conversation_id = ?", [conversation_id]) if conversation_id else ("", [])
@@ -2211,15 +2315,29 @@ class Vault:
                     stored == reply or (len(stored) > whole and stored[:HISTORY_MATCH] == reply[:HISTORY_MATCH]))
             found = [[t["id"] for t in saved if same(t, *exchange)] for exchange in sent]
             rests_on = list(dict.fromkeys(i for ids in found for i in ids))
-            brought = [[r[0] for r in db.execute(
-                """SELECT t.id FROM conversation_turns t JOIN conversation_turn_files f ON f.turn_id = t.id
-                   WHERE t.conversation_id=? AND t.kind = 'cloud' AND f.name=? AND f.text=?""",
-                (conversation_id, f["name"], f["text"]))] for f in again]
+            # Every picture has the same text, so its bytes are compared: one removed is not another of the same name.
+            def pictures_held(turn_id, position, pages):
+                held = {p["page"]: p["image"] for p in db.execute(
+                    "SELECT page, image FROM conversation_turn_file_pages WHERE turn_id=? AND position=?", (turn_id, position))}
+                return all(held.get(p["page"]) == attachments.picture(p["data"]) for p in pages or [])
+            def holding(f):
+                return [r[0] for r in db.execute(
+                    """SELECT t.id, f.position FROM conversation_turns t JOIN conversation_turn_files f ON f.turn_id = t.id
+                       WHERE t.conversation_id=? AND t.kind = 'cloud' AND f.name=? AND f.text=?""",
+                    (conversation_id, f["name"], f["text"])) if pictures_held(r[0], r[1], f.get("pages"))]
+            brought, attached = [holding(f) for f in again], [i for f in fresh for i in holding(f)]
             found += brought
             rests_on = list(dict.fromkeys(rests_on + [i for ids in brought for i in ids]))
-            restricted = self._restricted(db, lineage_limit) if rests_on else set()
-        return {"rests_on": rests_on, "restricted": [i for i in rests_on if i in restricted],
-                "unsaved": not conversation_id or not all(found)}
+            # Written again by a cloud model, a reply that may not leave this device would lose that restriction.
+            attached += [r[0] for r in db.execute("SELECT id FROM conversation_turns WHERE id=? AND conversation_id=? AND kind='cloud'",
+                                                  (replaces, conversation_id))] if replaces else []
+            restricted = self._restricted(db, lineage_limit) if rests_on or attached else set()
+            outdated = _outdated(db, self._lineage(db)) if sent else set()
+            gone = replaces is not None and not self._exists(
+                db, "SELECT 1 FROM conversation_turns WHERE id=? AND conversation_id=?", replaces, conversation_id)
+        return {"rests_on": rests_on, "restricted": [i for i in dict.fromkeys([*rests_on, *attached]) if i in restricted],
+                "outdated": [bool(outdated.intersection(ids)) for ids in found[:len(sent)]],
+                "unsaved": gone or bool(sent or again) and (not conversation_id or not all(found))}
 
     def get_conversation(self, conversation_id: str) -> dict | None:
         with self.connection() as db:
@@ -2356,15 +2474,24 @@ class Vault:
         with self.connection(write=True) as db:
             self._remove_turns(db, {conversation_id: {r[0] for r in db.execute(
                 "SELECT id FROM conversation_turns WHERE conversation_id=?", (conversation_id,))}})
-            return db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,)).rowcount == 1
+            gone = db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,)).rowcount == 1
+            if gone:
+                self._removal(db)
+            return gone
 
     def delete_turn(self, conversation_id: str, turn_id: str) -> bool:
         """Remove one exchange. A manual title can repeat it, so the title goes too (founder decision 2026-12-04)."""
+        return self.take_out_turn(conversation_id, turn_id) is not None
+
+    def take_out_turn(self, conversation_id: str, turn_id: str) -> dict | None:
+        """The same, saying whether the exchange was one that may not leave this device: nothing remembers that afterwards."""
         with self.connection(write=True) as db:
+            restricted = turn_id in self._restricted(db, context.POLICY.max_lineage_depth)
             gone = self._remove_turns(db, {conversation_id: {turn_id}}) == 1
             if gone:
+                self._removal(db)
                 db.execute("UPDATE conversations SET custom_title=NULL WHERE id=?", (conversation_id,))
-            return gone
+            return {"restricted": restricted} if gone else None
 
     # --- Portability ----------------------------------------------------------
 
@@ -2753,6 +2880,7 @@ class Vault:
         restored = approved = existing = conflicts = 0
         with self.connection(write=True) as db:
             db.execute("INSERT INTO restores(id, count) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET count = count + 1")
+            self._removal(db)
             turns_before = db.execute("SELECT count(*) FROM conversation_turns").fetchone()[0]
             live_before = db.execute("SELECT count(*) FROM claims").fetchone()[0]
             items = [("record", t["id"]) for t in tombs] + [("claim", t["id"]) for t in claim_tombs]

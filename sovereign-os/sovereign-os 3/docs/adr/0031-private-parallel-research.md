@@ -27,11 +27,13 @@ queries, and only an instruction kept private details out of them. It also searc
    quoted conversations:
    - eight words in a row, or five to seven of which at least three are not everyday words (for scripts without spaces, eight
      characters);
-   - an amount of money of three digits or more, or another figure of four digits or more. Plain years, and round numbers
+   - an amount of money of three digits or more, also when it is shortened (`€48.2k`, `1.2M EUR`), or another figure of four digits or more. Plain years, and round numbers
      (one or two digits, then zeros) without a currency, are allowed. Common currency signs, codes and names are known;
    - seven digits in a row of a longer number or full numeric date, however they are grouped: telephone, card, account, identity;
    - a house number with its street, for the English, Spanish, French, Italian, Portuguese, German and Dutch street words in
-     `research.py`; or an e-mail address.
+     `research.py` (also written together, as in `Bergstrasse`, and with a sign such as `nº` before the number); or an e-mail address;
+   - since 2027-01-02 also: an address after words such as "my house is at" without a street word, a British or Canadian postcode, and a telephone
+     number of any grouping after a word such as `tel` or `call`.
 
    Of the model's own earlier replies it checks the same figures, numbers and street addresses, eight words in a row and e-mail
    addresses. Figures on a line that links to a web page and cites no record are public. Anything the person wrote themselves in this
@@ -39,14 +41,28 @@ queries, and only an instruction kept private details out of them. It also searc
    person's words nor a finding is held back. A held task is never sent to a searcher. The lead is told why, and the person can
    put the task in their own next message with one button, change it and send it.
 5. **Everything is shown.** Each task appears while it runs with its state and latest query. All tasks, held ones
-   included, and all queries are listed with the reply and saved with it, also shown when a reply is stopped.
+   included, and the queries the provider reports are listed with the reply and saved with it, also shown when a reply is stopped.
+   **Stopping and saving.** Stop ends the searchers and the lead, and what was listed so far stays on the page. A reply that is
+   stopped is not saved. Stop is not a promise about a save that has begun: then the reply is saved, and the page says so.
+   When something the reply was written from is forgotten, deleted or restricted to this device while it runs, the server ends it, makes no
+   further call and refuses to save it (ADR-0007 §20).
 6. **What the approval covers.** The preview shows the lead's first request exactly, and the token binds it with the
    searchers' whole profile, the number of rounds and tasks, the version of this contract and a hash of the lead's and searchers' instructions. A reply still running at midnight goes on. The tasks and the findings
    do not exist yet at that moment, so they cannot be previewed; the review says that search tasks and the same payload with
    the findings may follow. A conversation approval covers this only if the approved review showed it.
 7. **Findings are untrusted.** They travel as JSON strings after the message. An address in the reply becomes a link only
    if a search returned it (ADR-0025 decision 6). A hostile page can steer a searcher, which holds nothing private.
-8. **Limits:** 12 searches a searcher (10 on the Claude API), 15 minutes a searcher, 14,000 characters of findings a task. One failed
+8. **Limits:** 15 minutes a searcher, 14,000 characters of findings a task, and at most nine tasks in a reply. Searches, by route:
+
+   | Route | Asked of the searcher | Enforced |
+   | --- | --- | --- |
+   | Claude API | 12 | 10, by Anthropic |
+   | OpenAI API | 12 | 36 tool calls, by OpenAI; opening a page counts as one |
+   | Claude plan | 12 | 12, by the local program |
+   | ChatGPT plan | 12 | 36 reported queries, by Sovereign, which then ends that searcher |
+
+   Sovereign counts to 36 on every route. It can count only what the provider reports, and after the fact, so a provider could run a
+   few more or leave some out of its report. The saved list holds up to 360 lines, which is nine tasks with every counted query. One failed
    searcher is reported to the lead; if no search of the whole reply succeeds, the reply ends with the provider's reason. Stopping the reply stops
    every searcher.
 
@@ -58,8 +74,9 @@ queries, and only an instruction kept private details out of them. It also searc
 
 ## What this does not prevent
 
-- **A private detail in other words, a name, a phrase of fewer than five words (such as a diagnosis), a date in words, a figure of
-  one to three digits without a currency, or words copied from a picture.** The guard finds copies, not meaning. The lead is told to leave such
+- **A private detail in other words, a name, a phrase of fewer than five words (such as a diagnosis), a date in words, a number in words, a street written in lower case
+  without a street word ("9 station place"), a street name without its number, "M3 8GB" as a postcode on a line that does not speak of
+  a place, a figure of one to three digits without a currency, or words copied from a picture.** The guard finds copies, not meaning. The lead is told to leave such
   details out, and that is an instruction, not a control. The remaining path from private context to the web is the text of
   at most nine short tasks, all visible afterwards.
 - **A hostile file, or a page in the first round's findings, steering the lead** into such a task. The same guard applies.

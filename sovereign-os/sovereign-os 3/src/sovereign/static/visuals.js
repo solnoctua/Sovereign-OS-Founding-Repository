@@ -152,7 +152,7 @@
   function paint(){body.replaceChildren(...spec.blocks.map(block));}paint();return root;
  }
  function mixed(text,cite,states=new Map()){
-  const root=n('div','mixed-response'),re=/```sovereign-ui\s*\n([\s\S]*?)\n```/g;let cursor=0,match,index=0;const used=new Set();
+  const root=n('div','mixed-response'),re=/```sovereign-ui[^\S\n]*\n([\s\S]*?)\n```/g;let cursor=0,match,index=0;const used=new Set();
   while((match=re.exec(text))){
    const prose=text.slice(cursor,match.index);if(prose.trim())root.append(renderMarkdown(prose,cite));
    try{const key=index+':'+match[1];used.add(key);const local=states.get(key)||{};root.append(render(JSON.parse(match[1]),local,cite));states.set(key,local);}

@@ -98,8 +98,11 @@ def test_an_ended_session_locks_in_place_and_keeps_the_draft(browser, server):
 def test_export_downloads_with_the_token_and_reports_a_refusal(browser, server, monkeypatch):
     page = open_page(browser, server)
     page.evaluate("showView('memory')")
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
     with page.expect_download() as download:
         page.click("#export")
+    assert "not the pictures" in asked[0]
     assert download.value.suggested_filename == "sovereign-export.json"
     assert len(json.loads(Path(download.value.path()).read_text("utf-8"))["records"]) == 3
     from sovereign import store
