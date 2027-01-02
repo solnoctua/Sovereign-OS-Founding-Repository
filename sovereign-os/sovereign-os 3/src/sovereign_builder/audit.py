@@ -155,7 +155,7 @@ CONFIRMED FINDINGS
 
 # --- processes -------------------------------------------------------------------------------------------------------
 
-_live, _lock = set(), threading.Lock()
+_live, _lock, _stopping = set(), threading.Lock(), threading.Event()
 
 
 def execute(command, *, cwd, env, timeout, stdin=None):
@@ -163,9 +163,10 @@ def execute(command, *, cwd, env, timeout, stdin=None):
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as given:
         given.write((stdin or "").encode())
         given.seek(0)
-        process = subprocess.Popen(command, cwd=cwd, env=env, stdin=given, stdout=out, stderr=subprocess.STDOUT,
-                                   start_new_session=True)
         with _lock:
+            require(not _stopping.is_set(), "stopped")
+            process = subprocess.Popen(command, cwd=cwd, env=env, stdin=given, stdout=out, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
             _live.add(process.pid)
         try:
             code = process.wait(timeout=timeout)
@@ -179,6 +180,14 @@ def execute(command, *, cwd, env, timeout, stdin=None):
         size = out.seek(0, 2)
         out.seek(max(0, size - MAX_OUTPUT))
         return code, out.read().decode("utf-8", "replace")
+
+
+def stop_all():
+    """Kill what is running; nothing new starts until `_stopping` is cleared."""
+    with _lock:
+        _stopping.set()
+        for pid in _live:
+            _kill(pid)
 
 
 def _kill(pid):
@@ -464,7 +473,14 @@ class Audit:
     def parallel(self, jobs):
         with ThreadPoolExecutor(max_workers=max(1, len(jobs))) as pool:
             futures = [pool.submit(job) for job in jobs]
-            return [f.result() for f in futures]
+            try:
+                return [f.result() for f in futures]
+            except KeyboardInterrupt:       # the pool waits for its jobs on the way out, so end them first
+                stop_all()
+                pool.shutdown(cancel_futures=True)
+                raise
+            finally:
+                _stopping.clear()
 
     def passes(self):
         """What each reviewer is asked to do, one fresh session each. A deep review divides a large change into small
@@ -1078,8 +1094,6 @@ def main(argv=None):
         print(f"{state['verdict']}\n{folder / 'report.md'}")
         return 0 if state["verdict"].startswith("READY") else 1
     except KeyboardInterrupt:
-        for pid in list(_live):
-            _kill(pid)
         print("Stopped.", file=sys.stderr)
         return 130
     except (Refused, ValueError, OSError, subprocess.SubprocessError) as problem:

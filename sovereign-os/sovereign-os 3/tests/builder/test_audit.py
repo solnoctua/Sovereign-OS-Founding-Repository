@@ -1,9 +1,13 @@
 """The cross-model audit loop (ADR-0034). Every model here is a scripted fixture: no model is called."""
 import json
+import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
@@ -402,3 +406,20 @@ def test_a_failed_session_is_still_timed(tmp_path, repo):
     audit = make(tmp_path, repo, Models({"codex": A.Refused("limit reached")}))
     audit.run()
     assert {s["model"]: s["finished"] for s in audit.sessions} == {"codex": False, "claude": True}
+
+
+def test_ctrl_c_stops_the_running_sessions_at_once_and_starts_no_more(tmp_path, repo):
+    audit, begun, marker = make(tmp_path, repo, Models()), time.monotonic(), tmp_path / "late"
+    run = lambda *command: A.execute(command, cwd=tmp_path, env={"PATH": os.environ["PATH"]}, timeout=30)        # noqa: E731
+    def two_steps():
+        run("sleep", "20")
+        run("touch", str(marker))
+    def interrupt():
+        while not A._live:
+            time.sleep(0.01)
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+    threading.Thread(target=interrupt).start()
+    with pytest.raises(KeyboardInterrupt):
+        audit.parallel([two_steps, two_steps])
+    assert time.monotonic() - begun < 10 and not marker.exists() and not A._live
+    assert run("true")[0] == 0        # a later run is not affected
