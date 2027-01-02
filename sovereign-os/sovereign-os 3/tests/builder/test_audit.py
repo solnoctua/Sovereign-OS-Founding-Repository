@@ -266,3 +266,28 @@ def test_nothing_is_sent_without_a_yes(tmp_path, repo, monkeypatch, capsys):
 def test_the_audit_never_imports_the_personal_application():
     source = Path(A.__file__).read_text()
     assert "from sovereign " not in source and "import sovereign\n" not in source and '"push"' not in source
+
+
+@pytest.mark.parametrize("name", ["test_é.py", 'test_"quoted".py', "test_tab\t.py"])
+def test_the_repair_gate_protects_test_files_whatever_their_name(tmp_path, repo, name):
+    (repo / "tests" / name).write_text("assert True\n")
+    subprocess.run(["git", "-C", str(repo), "add", "tests"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "more"], check=True)
+    def repair(tree):
+        (tree / "app.py").write_text(GOOD)
+        (tree / "tests" / name).write_text("pass\n")
+    state = make(tmp_path, repo, Models({"codex": [finding()]}, repair=repair)).run(rounds=2, fixer="claude")
+    assert state["head"] == state["start"] and "existing test file" in str(state["rounds"][0]["repair"]["why"])
+
+
+def test_an_unproved_finding_stays_open_until_every_reviewer_has_answered(tmp_path, repo):
+    first = make(tmp_path, repo, Models({"codex": [finding(probe=None)]}))
+    first.run()
+    models = Models(previous="fixed")
+    def silent(agent, *args, **kwargs):
+        answer = models(agent, *args, **kwargs)
+        return {**answer, "previous": []} if agent == "codex" else answer
+    for asker, expected in ((silent, "open"), (models, "fixed")):
+        again = make(tmp_path, repo, asker)
+        again.findings, again.earlier_rounds = json.loads(json.dumps(first.findings)), 1
+        assert again.run()["findings"][0]["state"] == expected

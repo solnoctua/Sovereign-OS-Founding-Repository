@@ -164,7 +164,7 @@ def _kill(pid):
 
 def git(*args, store=None, tree=None, stdin=None, extra=None):
     """Git with no hooks, no filters' configuration and no user settings. `store` is always the harness's own."""
-    command = ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false"]
+    command = ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"]
     command += ["--git-dir=" + str(store)] if store else []
     command += ["--work-tree=" + str(tree)] if tree else []
     env = {**clean_env(), "PATH": os.environ.get("PATH", "/usr/bin:/bin"), **(extra or {})}
@@ -483,7 +483,8 @@ class Audit:
                 f["now"] = now["result"]
                 fixed = fixed and now["result"] == "holds"
             else:
-                fixed = fixed and any(family(by) != f.get("repaired_by") for by, _, _ in votes)
+                fixed = (fixed and {by for by, _, _ in votes} == set(self.reviewers)
+                         and any(family(by) != f.get("repaired_by") for by, _, _ in votes))
             if fixed:
                 f["state"] = "fixed"
 
@@ -529,8 +530,9 @@ class Audit:
     def gate(self, candidate, repaired):
         """Keep a repair only if nothing got worse."""
         broken = []
-        rows = [line.split("\t") for line in git("diff", "--name-status", "--no-renames", self.head, candidate, store=self.store).splitlines()]
-        for status, path in rows:
+        # NUL-separated: Git's display form quotes unusual names, which would hide a test file from the rules below.
+        rows = git("diff", "--name-status", "--no-renames", "-z", self.head, candidate, store=self.store).split("\0")
+        for status, path in zip(rows[::2], rows[1::2]):
             if PROTECTED.search(path):
                 broken.append("it changed the protected file " + path)
             elif TEST_FILE.search(path) and status != "A":
