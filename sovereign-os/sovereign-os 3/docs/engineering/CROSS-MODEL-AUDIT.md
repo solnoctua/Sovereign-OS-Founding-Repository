@@ -36,6 +36,60 @@ It names the companies that will receive the files and the most sessions it can 
 On macOS a test that opens a local server fails in the sandbox unless you pass `--allow-localhost`. The tests can then
 also reach services already running on the computer.
 
+## When to audit: small checks always, one deep audit before merge
+
+Neither "audit everything" nor "build fast and audit at the end". Match the check to the step, and keep building while it
+runs. The tiers are those in [DEVELOPMENT.md](../DEVELOPMENT.md), which stays the rule.
+
+| Moment | Check | Wait for it? |
+| --- | --- | --- |
+| Every step | the tests that cover it, then a small commit | yes, seconds to minutes |
+| Every push to a pull request | the full tests, and one quick review by another company's model (Codex on GitHub does this now) | no: keep building, and fix what it finds next |
+| A step that later work will stand on: storage, deletion, permissions, disclosure, sign-in, running programs (Tier 2) | `run` on that step alone | yes, before building on top of it |
+| End of a milestone, before merge | `run --deep` on the whole change, once, then `--previous` on the fixes | yes |
+| Wording, styling, small refactors (Tier 0) | tests only | no audit |
+
+Two habits matter more than the schedule. **Keep a change small enough to review**, a few hundred lines when possible.
+And **plan before a large step**: `files plan.md` costs a few sessions, and a wrong plan costs the whole build.
+
+Why this, and how sure it is:
+
+- **Review gets weaker as the change grows.** In [one test](https://arxiv.org/html/2606.15689v1) of 150 changes, a small model
+  scored 0.66 to 0.80 on changes under 50 lines and under 0.10 above that. The groups were uneven and only that model was
+  measured by size, so trust the direction and not the number. This is the case against only auditing at the end.
+- **Mistakes pile up when an agent builds on its own work.** In [SlopCodeBench](https://arxiv.org/html/2603.24755) (15 models), the
+  core tests passed fell from 65% to 36% between early and late steps, and the cost of a step grew 2.2 times. Better
+  instructions helped at the start and did not stop it. The study did not test audits as a remedy.
+- **Small batches are what reduce failures**, in a [2026 simulation](https://arxiv.org/pdf/2609.32414) of AI-assisted teams, together with
+  automated tests. Review that could not keep up made delivery slower. It is a model, not field data.
+- **A full audit of every step is not worth it.** [Anthropic](https://anthropic.com/engineering/harness-design-long-running-apps) first
+  had an evaluator check every sprint. With a stronger model it moved to one check after each long build: three checks
+  of 7 to 10 minutes against 3 hours 20 minutes of building, about 8% of the cost. It calls a separate evaluator worth
+  its cost where the work is beyond what the model does reliably alone.
+- **"Later fixes cost 100 times more" is not a reason.** A [study of 171 projects](https://arxiv.org/pdf/1609.04886) found no such general
+  effect. The reason to check early is what gets built on top, which is why foundations wait and styling does not.
+
+No study found compares these schedules directly. The log below is how this project finds out for itself.
+
+## The log: learning which audits are worth it
+
+Every run adds one line to `history.jsonl` beside the run folders, readable only by you: the commit, its size, the
+models, how long each session took, and each finding's severity and outcome. It holds no text of the findings. It also
+records a fingerprint of the instructions, so results from before and after a change to them are not mixed up unseen.
+
+Two things only you can add, and they are worth the most:
+
+```bash
+python -m sovereign_builder.audit decide RUN real 1A1 1B2          # these were real problems
+python -m sovereign_builder.audit decide RUN wrong 1A3             # this one was not
+python -m sovereign_builder.audit decide RUN missed --note "…"     # found later; that audit should have caught it
+python -m sovereign_builder.audit history                          # each reviewer so far
+```
+
+Look at it after about ten audits. A reviewer whose findings are mostly wrong can be replaced, a missed defect becomes a
+new question in the prompt, and a kind of step whose audits never find anything can be audited less. Change one thing
+at a time, and use `calibrate` with the same `--seed` before and after.
+
 ## Which models
 
 `--reviewer` can be given up to four times. The default is `codex` and `claude`. `:MODEL` after a name picks a model.

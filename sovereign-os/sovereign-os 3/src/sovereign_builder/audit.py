@@ -18,6 +18,7 @@ import ast
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -25,10 +26,12 @@ import random
 import re
 import shutil
 import signal
+import statistics
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 from .ledger import Refused, require
 from .runtime import clean_env
@@ -43,6 +46,7 @@ MAX_ROUNDS = 3                  # unattended repair gets worse with more rounds 
 MAX_FINDINGS = 40               # one cross-check session can do justice to no more
 UNIT = 12                       # changed files that one session of a deep review reads completely
 MAX_UNITS = 8
+STATE = "~/.local/state/sovereign-audits"
 MAX_OUTPUT = 8 * 1024 * 1024
 BLOCKING = ("P0", "P1", "P2")
 # An open review first, then named questions: naming the kind of defect makes models find what they otherwise pass over
@@ -390,9 +394,22 @@ class Audit:
         self.folder, self.base, self.head = Path(folder), base, head
         self.reviewers, self.test, self.brief = reviewers, test, brief
         self.subdir, self.pythonpath, self.timeout, self.test_timeout = subdir, pythonpath, timeout, test_timeout
-        self.ask, self.say, self.localhost, self.deep = asker, say, localhost, deep
+        self.say, self.localhost, self.deep = say, localhost, deep
+        self.asker, self.sessions = asker, []
         self.store = self.folder / "store.git"
         self.start, self.findings, self.rounds, self.earlier_rounds = head, [], [], 0
+
+    def ask(self, agent, prompt, schema, space, **how):
+        """One session, timed for the history."""
+        step = {id(REVIEW): "review", id(VERIFY): "cross-check"}.get(id(schema), "repair")
+        session, begun = {"model": agent, "step": step, "finished": False}, time.monotonic()
+        try:
+            answer = self.asker(agent, prompt, schema, space, **how)
+            session["finished"] = True
+            return answer
+        finally:
+            session["minutes"] = round((time.monotonic() - begun) / 60, 1)
+            self.sessions.append(session)
 
     @contextmanager
     def space(self, commit):
@@ -846,6 +863,72 @@ def calibrate(audit, count=5, seed=1):
     return result
 
 
+# --- history --------------------------------------------------------------------------------------------------------
+# One line per run and per later decision, kept beside the runs on this computer. It holds counts and ids, not the text of
+# findings. Two things no model can know come from the person: whether a finding was real, and what an audit missed.
+
+def method():
+    """Runs are comparable only when the instructions were the same."""
+    return hashlib.sha256("".join((REVIEW_PROMPT, VERIFY_PROMPT, REPAIR_PROMPT, PROBE_RULES, QUESTIONS, LIFECYCLE, BOUNDARY)).encode()).hexdigest()[:10]
+
+
+def remember(root, entry):
+    line = json.dumps({"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), **entry}) + "\n"
+    with os.fdopen(os.open(Path(root) / "history.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as log:
+        log.write(line)
+
+
+def summary(audit, kind, effort, minutes, result):
+    size = git("diff", "--shortstat", audit.base, audit.start, store=audit.store) if audit.base else ""
+    count = lambda word: int((re.search(rf"(\d+) {word}", size) or [0, 0])[1])       # noqa: E731
+    entry = {"kind": kind, "run": audit.folder.name, "commit": audit.start, "method": method(), "effort": effort, "deep": audit.deep,
+             "files": count("file"), "lines": count("insertion") + count("deletion"), "minutes": round(minutes, 1), "sessions": audit.sessions}
+    if kind == "calibrate":
+        return {**entry, "planted": len(result["planted"]), "caught": result["caught"], "caught_by_any": result["caught_by_any"]}
+    return {**entry, "verdict": result["verdict"], "rounds": len(audit.rounds),
+            "repairs": [{"by": x["repair"].get("by"), "kept": x["repair"]["kept"]} for x in audit.rounds if x["repair"]],
+            "findings": [{k: f.get(k) for k in ("id", "reviewer", "severity", "standing", "state", "before", "same_as")}
+                         for f in audit.findings if f["round"] > audit.earlier_rounds],        # those of an earlier run are in its own line
+            "rechecked": {f["id"]: f["state"] for f in audit.findings if f["round"] <= audit.earlier_rounds}}
+
+
+def read_history(root):
+    path = Path(root) / "history.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()] if path.is_file() else []
+
+
+def history(entries):
+    """What the record says about each reviewer so far. Small numbers are shown as counts, never as a score."""
+    decided = {(e["run"], e["finding"]): e["decision"] for e in entries if e["kind"] == "decide"}      # the last decision counts
+    runs = [e for e in entries if e["kind"] in ("run", "files")]
+    lines = [f"{len(runs)} audits, {sum(e['kind'] == 'calibrate' for e in entries)} calibrations, {sum(e['kind'] == 'missed' for e in entries)} "
+             f"defects found later that an audit had missed. Versions of the instructions: {len({e['method'] for e in entries if 'method' in e})}.", "",
+             "| Reviewer | Reported | Confirmed | Refuted | You said real | You said wrong | Planted faults caught | Typical review |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    timed = [s for e in entries for s in e.get("sessions", [])]
+    for who in sorted({s["model"] for s in timed if s["step"] == "review"}):
+        found = [(e["run"], f) for e in runs for f in e["findings"] if f["reviewer"] == who]
+        said = [decided.get((run, f["id"])) for run, f in found]
+        tried = [e for e in entries if e["kind"] == "calibrate" and who in e["caught"]]
+        spent = [s["minutes"] for s in timed if s["model"] == who and s["step"] == "review" and s["finished"]]
+        lines.append(f"| {who} | {len(found)} | {sum(f['standing'] == 'confirmed' for _, f in found)} | {sum(f['standing'] == 'refuted' for _, f in found)} "
+                     f"| {said.count('real')} | {said.count('wrong')} | {sum(e['caught'][who] for e in tried)} of {sum(e['planted'] for e in tried)} "
+                     f"| {f'{statistics.median(spent):g} min' if spent else '-'} |")
+    open_ = sum(f["standing"] != "refuted" and (e["run"], f["id"]) not in decided for e in runs for f in e["findings"])
+    missed = [f"- {e['run']}: {e['note']}" for e in entries if e["kind"] == "missed"]
+    return "\n".join(lines + ["", f"{open_} findings still wait for your decision (`decide`)."] + (["", "Missed by an audit:", *missed] if missed else []))
+
+
+def note_decision(root, run, finding, decision, note):
+    known = {e["run"]: e for e in read_history(root) if e["kind"] in ("run", "files")}
+    require(run in known, f"there is no audit called {run} in the history")
+    if decision == "missed":
+        require(note, "say in --note what the audit missed")
+        return remember(root, {"kind": "missed", "run": run, "note": note})
+    require(finding in {f["id"] for f in known[run]["findings"]}, f"{run} has no finding {finding}")
+    remember(root, {"kind": "decide", "run": run, "finding": finding, "decision": decision, "note": note})
+
+
 # --- command line -----------------------------------------------------------------------------------------------------
 
 def today():
@@ -931,10 +1014,27 @@ def main(argv=None):
             p.add_argument("--deep", action="store_true", help="divide the work into small parts and look across them; many more sessions")
         p.add_argument("--minutes", type=int, default=60, help="limit for each model session")
         p.add_argument("--effort", default="high", choices=["medium", "high", "xhigh"], help="how long the models think")
-        p.add_argument("--state", default="~/.local/state/sovereign-audits")
+        p.add_argument("--state", default=STATE)
         p.add_argument("--yes", action="store_true", help="send without asking")
+    p = sub.add_parser("history", help="what past audits show about each reviewer")
+    p.add_argument("--state", default=STATE)
+    p = sub.add_parser("decide", help="record whether a finding was real, or what an audit missed")
+    p.add_argument("run", help="name of the run's folder")
+    p.add_argument("decision", choices=["real", "wrong", "missed"])
+    p.add_argument("finding", nargs="*", help="ids, such as 1A2")
+    p.add_argument("--note", default="")
+    p.add_argument("--state", default=STATE)
     args = parser.parse_args(argv)
     try:
+        root = Path(args.state).expanduser()
+        if args.command == "history":
+            print(history(read_history(root)))
+            return 0
+        if args.command == "decide":
+            require(bool(args.finding) == (args.decision != "missed"), "name the findings that were real or wrong; `missed` takes only --note")
+            for finding in args.finding or [None]:
+                note_decision(root, args.run, finding, args.decision, args.note)
+            return 0
         reviewers = args.reviewer or ["codex", "claude"]
         fixer = getattr(args, "fix", None)
         for agent in [*reviewers, *([fixer] if fixer else [])]:
@@ -966,10 +1066,15 @@ def main(argv=None):
             require(sys.stdin.isatty() and input("Send it? [y/N] ").strip().lower() == "y", "not sent")
         with audit.space(head) as space:
             preflight(space)
+        begun, spent = time.monotonic(), lambda: (time.monotonic() - begun) / 60
         if args.command == "calibrate":
-            print(json.dumps(calibrate(audit, args.faults, args.seed), indent=2))
+            result = calibrate(audit, args.faults, args.seed)
+            audit.start = head
+            remember(root, summary(audit, "calibrate", effort, spent(), result))
+            print(json.dumps(result, indent=2))
             return 0
         state = audit.run(rounds, fixer)
+        remember(root, summary(audit, args.command, effort, spent(), state))
         print(f"{state['verdict']}\n{folder / 'report.md'}")
         return 0 if state["verdict"].startswith("READY") else 1
     except KeyboardInterrupt:

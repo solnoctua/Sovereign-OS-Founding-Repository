@@ -30,6 +30,9 @@
 7. **No authority.** There is no push, merge or comment. The best result is "ready for the founder's decision".
    `DEVELOPMENT.md` still decides which changes need a review, and the reviewer-owned files follow `FINDINGS-FORMAT.md`.
 
+8. **Runs are logged on this computer.** One line per run with sizes, times, counts and outcomes, without the text of findings.
+   The person can record which findings were real and what was missed. Nothing changes the prompts by itself.
+
 ## Consequences
 
 - It uses plan allowance: a full run with repair is up to 16 sessions, and `--deep` more; the limit is shown first. There is no record of cost.

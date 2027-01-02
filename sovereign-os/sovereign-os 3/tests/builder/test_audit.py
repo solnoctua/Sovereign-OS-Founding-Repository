@@ -365,3 +365,40 @@ def test_openrouter_needs_a_key_from_the_environment_and_never_writes_it(tmp_pat
     with pytest.raises(A.Refused):
         A.ask("codex", "TASK", A.REVIEW, space)
     assert "OPENROUTER_API_KEY" not in seen["env"]
+
+
+def test_every_run_leaves_a_line_without_the_findings_text_and_decisions_build_on_it(tmp_path, repo, monkeypatch, capsys):
+    models = Models({"codex": [finding(title="PRIVATE TITLE"), finding(probe=None)]})
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/true")
+    monkeypatch.setattr(A, "preflight", lambda space: None)
+    monkeypatch.setattr(A, "ask", lambda *a, effort, **k: models(*a, **k))
+    state = tmp_path / "s"
+    send = ["--repo", str(repo), "--base", "HEAD~1", "--state", str(state), "--yes"]
+    assert A.main(["run", *send]) == 1 and A.main(["calibrate", *send, "--faults", "1"]) == 0
+    log = state / "history.jsonl"
+    run, tried = A.read_history(state)
+    assert log.stat().st_mode & 0o777 == 0o600 and "PRIVATE TITLE" not in log.read_text()
+    assert (run["verdict"], run["files"], run["lines"], len(run["findings"])) == ("NOT READY", 1, 2, 2)
+    assert sorted(s["step"] for s in run["sessions"]) == ["cross-check", "review", "review"] and tried["planted"] == 1
+    decide = lambda *words: A.main(["decide", run["run"], *words, "--state", str(state)])        # noqa: E731
+    assert decide("real", "1A1", "1A2") == 0 and decide("wrong", "1A2") == 0 and decide("missed", "--note", "a race on restart") == 0
+    assert decide("real", "9Z9") == 2 and decide("missed") == 2 and decide("real") == 2
+    capsys.readouterr()
+    assert A.main(["history", "--state", str(state)]) == 0
+    told = capsys.readouterr().out
+    assert "| codex | 2 | 1 | 0 | 1 | 1 |" in told and "a race on restart" in told and "0 findings still wait" in told
+
+
+def test_a_follow_up_run_does_not_count_an_earlier_finding_twice(tmp_path, repo):
+    audit = make(tmp_path, repo, Models({"codex": [finding()]}))
+    state = audit.run()
+    audit.earlier_rounds, audit.rounds = 1, []
+    state = audit.run()
+    entry = A.summary(audit, "run", "high", 1, state)
+    assert entry["findings"] == [] and entry["rechecked"] == {"1A1": "open"}
+
+
+def test_a_failed_session_is_still_timed(tmp_path, repo):
+    audit = make(tmp_path, repo, Models({"codex": A.Refused("limit reached")}))
+    audit.run()
+    assert {s["model"]: s["finished"] for s in audit.sessions} == {"codex": False, "claude": True}
