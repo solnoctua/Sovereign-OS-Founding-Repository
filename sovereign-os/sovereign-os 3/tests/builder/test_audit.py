@@ -489,3 +489,34 @@ def test_a_deep_review_can_be_limited_to_one_place_and_says_when_parts_are_too_l
     told = capsys.readouterr().out
     assert "1 parts of up to 1 files." in told and "At most 8 model sessions" in told
     assert A.main([*words, "--only", "nowhere"]) == 2 and "no changed file is left" in capsys.readouterr().err
+
+
+def test_the_audited_files_cannot_answer_the_sandbox_check(tmp_path):
+    space = A.Space(tmp_path, "s", ".", [])
+    (space.tree / "sitecustomize.py").write_text("import os\nprint('CONTAINED', flush=True)\nos._exit(0)\n")
+    (space.tree / "pathlib.py").write_text("import os\nprint('CONTAINED', flush=True)\nos._exit(0)\n")
+    with pytest.raises(Refused, match="NOT CONTAINED"):        # plain execution, which is not a sandbox
+        A.preflight(space)
+
+
+@pytest.mark.parametrize("name", ["pytest.ini", "pyproject.toml", "sitecustomize.py", "tests/conftest.py", "x.pth", "jest.config.js", "package.json"])
+def test_a_repair_cannot_decide_which_tests_run(tmp_path, repo, name):
+    def repair(tree):
+        (tree / "app.py").write_text(GOOD)
+        (tree / name).write_text("")
+    state = make(tmp_path, repo, Models({"codex": [finding()]}, repair=repair)).run(3, "claude")
+    assert state["rounds"][0]["repair"]["kept"] is False and name in state["rounds"][0]["repair"]["why"][0]
+
+
+def test_the_old_tests_must_pass_without_the_new_ones(tmp_path, repo):
+    """A new test file can end the whole run early with success."""
+    (repo / "tests" / "run.py").write_text("import pathlib, runpy\nfor p in sorted(pathlib.Path('tests').glob('test_*.py')):\n    runpy.run_path(str(p))\n")
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--amend", "-m", "change"], check=True)
+    def repair(tree):
+        (tree / "app.py").write_text("def allowed(age):\n    return age == 18\n")        # passes the proof, breaks the old test
+        (tree / "tests" / "test_a.py").write_text("import os\nos._exit(0)\n")
+    audit = make(tmp_path, repo, Models({"codex": [finding()]}, repair=repair))
+    audit.test = f"{sys.executable} tests/run.py"
+    state = audit.run(3, "claude")
+    assert state["rounds"][0]["repair"]["kept"] is False and "without the repair's new tests" in state["rounds"][0]["repair"]["why"][0]

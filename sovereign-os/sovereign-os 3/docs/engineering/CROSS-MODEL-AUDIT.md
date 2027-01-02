@@ -157,7 +157,8 @@ answer about 60% of the time, more often when they came from one company.
    old one to tell a new defect from an old one. A crash or an import error proves nothing.
 4. **Cross-check.** A model of another company tries to refute each finding.
 5. **Repair**, if asked for, on a private copy. It is thrown away if a proof still fails, any test fails, or it touches an
-   existing test, a governing file or CI. One retry.
+   existing test, a file that decides which tests run, a governing file or CI. The old tests must also pass without the
+   repair's new ones. One retry.
 6. **Next round** on the repaired commit. A finding closes only when its proof now passes and no reviewer says it remains.
 
 | Standing | Meaning |
