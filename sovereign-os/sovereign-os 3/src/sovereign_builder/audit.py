@@ -290,6 +290,48 @@ def preflight(space):
     require(code == 0 and "\nCONTAINED" in "\n" + output, "the sandbox check failed, so nothing was sent or run: " + output.strip()[-400:])
 
 
+def signed_in(name):
+    """(ready, what to say), from the program's own status command. Account details it prints are not repeated."""
+    program = shutil.which(name)
+    if not program:
+        return False, "not installed, or not on PATH"
+    if name == "grok":
+        found = (Path(os.environ.get("GROK_HOME") or Path.home() / ".grok") / "auth.json").is_file()
+        return found, "a sign-in file is there; only a real session can prove it works" if found else "not signed in: run `grok login`"
+    code, output = execute([program, *(["login", "status"] if name == "codex" else ["auth", "status"])], cwd=Path.home(), env=agent_env(), timeout=60)
+    if name == "codex":
+        plan, known = "ChatGPT" in output, code == 0
+    else:
+        try:
+            state = json.loads(output[output.index("{"):])
+        except ValueError:
+            state = {}
+        plan, known = state.get("authMethod") in ("claude.ai", "oauth_token"), state.get("loggedIn") is True
+    if not known:
+        return False, "not signed in: run `" + ("codex login" if name == "codex" else "claude auth login") + "`"
+    return True, "signed in with your plan" if plan else "signed in, but maybe not with your plan: check what it bills"
+
+
+def check(space, reviewers, test=None):
+    """Is this computer ready? Nothing is sent to a model. Returns rows of (ready, name, detail)."""
+    rows = [(sys.version_info >= (3, 11), "Python", sys.version.split()[0]), (bool(shutil.which("git")), "Git", shutil.which("git") or "not installed")]
+    for name in dict.fromkeys(PROGRAMS[a.partition(":")[0]] for a in ["codex", *reviewers]):
+        if name == "codex" and not any(a.startswith("codex") for a in reviewers):
+            rows.append((bool(shutil.which("codex")), "codex", "needed for the sandbox, no sign-in needed"))
+        else:
+            ready, detail = signed_in(name)
+            rows.append((ready, name, detail))
+    try:
+        preflight(space)
+        rows.append((True, "Sandbox", "holds: no home folder, no writing outside the copy, no network"))
+    except (Refused, OSError, subprocess.SubprocessError) as problem:
+        return [*rows, (False, "Sandbox", str(problem))]
+    if test:
+        code, output = space.contained(["/bin/sh", "-c", test], 1800)
+        rows.append((code == 0, "Tests in the sandbox", output.strip()[-1500:] if code else output.strip().splitlines()[-1] if output.strip() else "passed"))
+    return rows
+
+
 # --- the two vendor programs -----------------------------------------------------------------------------------------
 
 def ask(agent, prompt, schema, space, *, write=False, timeout=3600, effort="high"):
@@ -1001,7 +1043,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m sovereign_builder.audit", description="Check one model's work with other models.")
     sub = parser.add_subparsers(dest="command", required=True)
     for name, text in (("run", "audit a change in a Git repository"), ("files", "audit documents or a folder"),
-                       ("calibrate", "plant faults in a copy and measure what each reviewer catches")):
+                       ("calibrate", "plant faults in a copy and measure what each reviewer catches"),
+                       ("check", "see whether this computer is ready; sends nothing to a model")):
         p = sub.add_parser(name, help=text)
         if name == "files":
             p.add_argument("paths", nargs="+")
@@ -1014,8 +1057,9 @@ def main(argv=None):
             p.add_argument("--remote", default="origin")
             p.add_argument("--dir", default=".", help="folder inside the repository to work from")
             p.add_argument("--pythonpath", action="append", default=[], help="folder, inside --dir, to import from")
-        if name == "run":
+        if name in ("run", "check"):
             p.add_argument("--test", help="test command, run in the sandbox")
+        if name == "run":
             p.add_argument("--fix", metavar="MODEL", help="let this model repair confirmed findings on a private copy")
             p.add_argument("--rounds", type=int, help=f"1 to {MAX_ROUNDS}; default 1, or 3 with --fix")
             p.add_argument("--previous", help="folder of an earlier run whose open findings must be checked again")
@@ -1026,7 +1070,7 @@ def main(argv=None):
                        help="codex, claude or grok, each with an optional :model; openrouter:company/model; local:model (Ollama). Default: codex and claude")
         p.add_argument("--allow-localhost", action="store_true", help="macOS: let tests open local servers; they can then also reach yours")
         p.add_argument("--brief", help="file saying what the work must do and which limits are accepted")
-        if name != "calibrate":
+        if name in ("run", "files"):
             p.add_argument("--deep", action="store_true", help="divide the work into small parts and look across them; many more sessions")
         p.add_argument("--minutes", type=int, default=60, help="limit for each model session")
         p.add_argument("--effort", default="high", choices=["medium", "high", "xhigh"], help="how long the models think")
@@ -1056,9 +1100,19 @@ def main(argv=None):
         for agent in [*reviewers, *([fixer] if fixer else [])]:
             require(AGENT.fullmatch(agent), f"unknown model: {agent}")
             program = PROGRAMS[agent.partition(":")[0]]
-            require(shutil.which(program), f"{program} is not installed or not on PATH")
+            require(args.command == "check" or shutil.which(program), f"{program} is not installed or not on PATH")
         require(not fixer or not fixer.startswith("grok"), "grok reviews only; choose another model to repair")
         require(len(set(reviewers)) == len(reviewers) <= 4, "one to four different reviewers")
+        if args.command == "check":
+            with tempfile.TemporaryDirectory() as scratch:
+                _, head = load_commits(new_folder(Path(scratch).resolve(), "check"), args.repo, None, args.head, args.pr, args.remote)
+                audit = Audit(next(Path(scratch).resolve().iterdir()), base=None, head=head, reviewers=reviewers, subdir=args.dir, pythonpath=args.pythonpath,
+                              localhost=args.allow_localhost)
+                with audit.space(head) as space:
+                    rows = check(space, reviewers, args.test)
+            print("\n".join(f"{'ok ' if ready else 'NO '} {name}: {detail}" for ready, name, detail in rows))
+            print("Ready. Nothing was sent." if all(row[0] for row in rows) else "Not ready. Nothing was sent.")
+            return 0 if all(row[0] for row in rows) else 1
         brief = Path(args.brief).read_text(encoding="utf-8")[:60_000] if args.brief else ""
         rounds = (getattr(args, "rounds", None) or (MAX_ROUNDS if fixer else 1))
         folder = new_folder(args.state, f"pr{args.pr}" if getattr(args, "pr", None) else args.command)

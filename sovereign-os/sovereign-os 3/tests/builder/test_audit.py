@@ -423,3 +423,21 @@ def test_ctrl_c_stops_the_running_sessions_at_once_and_starts_no_more(tmp_path, 
         audit.parallel([two_steps, two_steps])
     assert time.monotonic() - begun < 10 and not marker.exists() and not A._live
     assert run("true")[0] == 0        # a later run is not affected
+
+
+def test_check_reports_what_is_missing_without_account_details_and_sends_nothing(tmp_path, repo, monkeypatch, capsys):
+    status = {"codex": (0, "Logged in using ChatGPT"), "claude": (0, json.dumps({"loggedIn": False, "email": "someone@example.com"}))}
+    real = A.execute
+    monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(A, "preflight", lambda space: None)
+    monkeypatch.setattr(A, "ask", lambda *a, **k: pytest.fail("sent"))
+    monkeypatch.setattr(A, "execute", lambda command, **how: status.get(Path(command[0]).name) or real(command, **how))
+    words = ["check", "--repo", str(repo), "--test", f"{sys.executable} tests/test_app.py"]
+    assert A.main(words) == 1
+    told = capsys.readouterr().out
+    assert "ok  codex: signed in with your plan" in told and "NO  claude: not signed in: run `claude auth login`" in told
+    assert "ok  Tests in the sandbox" in told and "someone@" not in told
+    status["claude"] = (0, json.dumps({"loggedIn": True, "authMethod": "claude.ai", "email": "someone@example.com"}))
+    assert A.main(words) == 0 and "Ready. Nothing was sent." in capsys.readouterr().out
+    monkeypatch.setattr(A, "preflight", lambda space: A.require(False, "the sandbox check failed"))
+    assert A.main(words) == 1
