@@ -1,0 +1,39 @@
+# Temporary trial for PR 51: does the audit sandbox hold on macOS? No secrets, no sign-in, no model. Removed afterwards.
+name: Audit sandbox on macOS (temporary)
+on:
+  push:
+    branches: [claude/project-thread-cy2kem]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [homebrew]
+    defaults:
+      run:
+        working-directory: "sovereign-os/sovereign-os 3"
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - if: matrix.python == 'hosted'
+        uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Prepare
+        run: |
+          [ "${{ matrix.python }}" = hosted ] && PY=python3 || { brew install python@3.12 >/dev/null 2>&1; PY="$(brew --prefix)/bin/python3.12"; }
+          "$PY" -m venv "$HOME/audit-venv"
+          "$HOME/audit-venv/bin/pip" install -q -e '.[dev]'
+          npm install -g --silent @openai/codex@0.180.0 @anthropic-ai/claude-code@2.1.358
+          echo "$HOME/audit-venv/bin" >> "$GITHUB_PATH"
+          sw_vers; uname -m; codex --version; claude --version
+      - name: Git and the Builder tests in the sandbox
+        timeout-minutes: 8
+        run: |
+          xcode-select -p
+          C='python -m sovereign_builder.audit check --repo ../.. --pythonpath src --allow-localhost'
+          $C --dir "sovereign-os/sovereign-os 3" --test "python -m pytest -q -p no:cacheprovider --durations=3 -o faulthandler_timeout=60 -o faulthandler_exit_on_timeout=true tests/builder 2>&1 | tail -12; time /usr/bin/git --version" || true
+          $C --dir "sovereign-os/sovereign-os 3" --test "sh -c 'time /usr/bin/git --version; /usr/bin/xcrun --find git' 2>&1; exit 1" || true

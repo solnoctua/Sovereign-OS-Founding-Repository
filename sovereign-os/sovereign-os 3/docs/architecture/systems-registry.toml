@@ -336,6 +336,24 @@ exit_test = "remove sovereign_builder and its separate development ledger; perso
 documentation = "docs/engineering/BUILDER-CAPABILITY-MATRIX.md; docs/engineering/BUILDER-RUN.md"
 
 [[system]]
+id = "cross-model-audit"
+role = "Development audits: several vendors' models review, refute and optionally repair an exact commit or document in disposable copies; the harness runs tests and proofs"
+status = "implemented"
+trust_class = "restricted"
+canonical_write = false
+personal_data = "none (committed source and documents only; no vault path)"
+credentials = "none held; the codex, claude and grok programs use their own sign-ins; OPENROUTER_API_KEY is passed on only when an OpenRouter model is chosen; GitHub tokens are not passed on"
+egress = "committed files of the audited commit to the companies chosen (OpenAI and Anthropic by default; xAI, OpenRouter optional; none for a local model), after an explicit yes; tests and proofs have no network host allowed"
+persistent_state = "one owner-only folder per run outside Git: report, findings, private object store and repair patch; one owner-only history.jsonl of counts, times and outcomes"
+upstream = "native src/sovereign_builder/audit.py (standard library); OpenAI Codex, Anthropic Claude Code and optional xAI Grok programs"
+code = ["src/sovereign_builder/audit.py"]
+version_or_commit = "ADR-0034 candidate; exercised with Codex 0.180.0, Claude Code 2.1.358 and Grok 1.0.122 against a stand-in server only"
+license = "project; vendor programs under their own terms"
+boundary = "No push, merge or GitHub credential. Codex's OS sandbox, proved before each run, holds tests, proofs and GPT's commands; Claude has confined file tools and no shell. The vendor programs themselves run as the person. Not tested signed in or on macOS"
+exit_test = "remove audit.py and its run folders; the Builder ledger, application and vault remain intact"
+documentation = "docs/adr/0034-cross-model-audit.md; docs/engineering/CROSS-MODEL-AUDIT.md"
+
+[[system]]
 id = "generative-ui-model-registry-candidate"
 role = "Separate feature candidate: model metadata/discovery/reasoning preferences, interactive visuals and executable-artifact prototype"
 status = "evaluating"
