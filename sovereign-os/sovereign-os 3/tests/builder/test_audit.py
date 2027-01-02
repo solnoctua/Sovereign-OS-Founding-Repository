@@ -441,3 +441,51 @@ def test_check_reports_what_is_missing_without_account_details_and_sends_nothing
     assert A.main(words) == 0 and "Ready. Nothing was sent." in capsys.readouterr().out
     monkeypatch.setattr(A, "preflight", lambda space: A.require(False, "the sandbox check failed"))
     assert A.main(words) == 1
+
+
+def test_a_reviewer_without_a_shell_can_read_the_exact_change_and_it_never_enters_the_work(tmp_path, repo):
+    audit = make(tmp_path, repo, Models())
+    with audit.space(audit.head) as space:
+        assert "+    return age > 18" in (space.tree / ".git" / A.CHANGE).read_text() and A.CHANGE in audit.context()
+        (space.tree / "app.py").write_text(GOOD)
+        candidate = audit.commit(space.tree, "x")
+    assert A.git("diff", "--name-only", audit.head, candidate, store=audit.store) == "app.py"
+
+
+def test_a_serious_finding_refuted_without_a_run_is_pointed_out(tmp_path, repo):
+    state = make(tmp_path, repo, Models({"codex": [finding(probe=None)]}, judgement="refuted")).run()
+    assert state["verdict"].startswith("READY") and "**Read these yourself:** 1A1." in A.report(state)
+
+
+def test_closing_the_window_ends_the_audit(tmp_path, repo, monkeypatch):
+    before = signal.getsignal(signal.SIGHUP), signal.getsignal(signal.SIGTERM)
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/true")
+    monkeypatch.setattr(A, "preflight", lambda space: os.kill(os.getpid(), signal.SIGHUP))
+    try:
+        assert A.main(["run", "--repo", str(repo), "--base", "HEAD~1", "--state", str(tmp_path / "s"), "--yes"]) == 130
+    finally:
+        signal.signal(signal.SIGHUP, before[0]); signal.signal(signal.SIGTERM, before[1])
+
+
+def test_one_endless_output_cannot_fill_the_disk(tmp_path):
+    small = [w.replace("4194304", "8") for w in A._limited(["/bin/sh", "-c", "yes"])]
+    begun = time.monotonic()
+    code, output = A.execute(small, cwd=tmp_path, env={"PATH": "/usr/bin:/bin"}, timeout=20)
+    assert code not in (0, None) and len(output) <= 8192 and time.monotonic() - begun < 10
+
+
+def test_a_deep_review_can_be_limited_to_one_place_and_says_when_parts_are_too_large(tmp_path, repo, monkeypatch, capsys):
+    for n in range(300):
+        (repo / f"m{n}.py").write_text("x = 1\n")
+    (repo / "src").mkdir(); (repo / "src" / "one.py").write_text("x = 1\n"); (repo / "src" / "logo.png").write_text("x")
+    (repo / "srcery.py").write_text("x = 1\n")
+    subprocess.run(["git", "-C", str(repo), "add", "m*.py", "src", "srcery.py"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "more"], check=True)
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/true")
+    monkeypatch.setattr(A.sys, "stdin", open("/dev/null"))
+    words = ["run", "--repo", str(repo), "--base", "HEAD~1", "--state", str(tmp_path / "s"), "--deep"]
+    assert A.main(words) == 2 and "more than a session can read well" in capsys.readouterr().out
+    assert A.main([*words, "--only", "src"]) == 2
+    told = capsys.readouterr().out
+    assert "1 parts of up to 1 files." in told and "At most 8 model sessions" in told
+    assert A.main([*words, "--only", "nowhere"]) == 2 and "no changed file is left" in capsys.readouterr().err

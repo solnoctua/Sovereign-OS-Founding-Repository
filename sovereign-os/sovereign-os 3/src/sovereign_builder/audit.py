@@ -48,6 +48,7 @@ UNIT = 12                       # changed files that one session of a deep revie
 MAX_UNITS = 8
 STATE = "~/.local/state/sovereign-audits"
 MAX_OUTPUT = 8 * 1024 * 1024
+CHANGE = "audit-change.diff"    # inside the copy's .git, so that it is never part of the work
 BLOCKING = ("P0", "P1", "P2")
 # An open review first, then named questions: naming the kind of defect makes models find what they otherwise pass over
 # (deletion that leaves something behind above all), and also makes them over-report, which the proofs and the
@@ -66,6 +67,7 @@ LIFECYCLE = ("Do not review file by file. List every kind of thing that is store
 BOUNDARY = ("Do not review file by file. List every way in and every way out: requests, files, programs started, network calls, "
             "text shown. For each, find the check that guards it, and compare it with its peers.")
 TEST_FILE = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)(test_[^/]*|conftest)\.py$|[._-](test|spec)\.[a-z]+$")
+NOT_SOURCE = re.compile(r"(^|/)(vendor|node_modules)/|\.(lock|min\.js|png|jpe?g|gif|ico|pdf|woff2?|ttf|zip|whl)$", re.I)
 PROTECTED = re.compile(r"(^|/)(\.github|\.git|\.codex|\.claude)(/|$)|(^|/)(AGENTS|CLAUDE|CONSTITUTION)\.md$")
 
 
@@ -182,6 +184,10 @@ def execute(command, *, cwd, env, timeout, stdin=None):
         return code, out.read().decode("utf-8", "replace")
 
 
+def _interrupted(*_):
+    raise KeyboardInterrupt
+
+
 def stop_all():
     """Kill what is running; nothing new starts until `_stopping` is cleared."""
     with _lock:
@@ -268,8 +274,14 @@ class Space:
         require(codex, "the codex program provides the sandbox; without it nothing is run")
         if not proxy:       # the sandbox points every program at its own proxy, which breaks tests of local requests
             command = ["/usr/bin/env", "-i", *(f"{k}={v}" for k, v in inner_env(self).items()), *command]
+        command = _limited(command)
         return execute([codex, "sandbox", *profile(self.writable, self.localhost), "-P", "audit", "-C", str(self.cwd), "--", *command],
                        cwd=self.cwd, env=inner_env(self), timeout=timeout)
+
+
+def _limited(command):
+    """No single file, the captured output included, may grow past a few gigabytes and fill the disk."""
+    return ["/bin/sh", "-c", 'ulimit -f 4194304; exec "$@"', "sh", *command]
 
 
 def preflight(space):
@@ -441,12 +453,12 @@ def shell_note(agent):
 
 class Audit:
     def __init__(self, folder, *, base, head, reviewers, test=None, brief="", subdir=".", pythonpath=(), timeout=3600,
-                 test_timeout=1800, localhost=False, deep=False, asker=ask, say=print):
+                 test_timeout=1800, localhost=False, deep=False, only=(), asker=ask, say=print):
         self.folder, self.base, self.head = Path(folder), base, head
         self.reviewers, self.test, self.brief = reviewers, test, brief
         self.subdir, self.pythonpath, self.timeout, self.test_timeout = subdir, pythonpath, timeout, test_timeout
         self.say, self.localhost, self.deep = say, localhost, deep
-        self.asker, self.sessions = asker, []
+        self.asker, self.sessions, self.only = asker, [], only
         self.store = self.folder / "store.git"
         self.start, self.findings, self.rounds, self.earlier_rounds = head, [], [], 0
 
@@ -476,6 +488,7 @@ class Audit:
             git("fetch", "-q", "--no-tags", "--depth=1", str(self.store), *wanted, store=inner, extra=allow)
             if self.base:
                 git("update-ref", "refs/heads/audit-base", self.base, store=inner)
+                git("diff", "--no-color", "--output=" + str(inner / CHANGE), self.base, commit, store=self.store)
             git("checkout", "-q", "--detach", commit, store=inner, tree=space.tree)
             require(space.cwd.is_dir(), f"there is no folder {self.subdir} in this commit")
             yield space
@@ -505,7 +518,7 @@ class Audit:
         return {"result": "shown" if shown else "holds" if code == 0 else "inconclusive", "tail": output[-1500:]}
 
     def context(self):
-        change = (f"See the change with `git diff audit-base`; it starts from {self.base}." if self.base
+        change = (f"See the change with `git diff audit-base`, or read `.git/{CHANGE}` at the top of the repository; it starts from {self.base}." if self.base
                   else "Review all of it; there is no earlier version.")
         listing = ""
         if self.base:       # a reviewer without a shell still has to know where the change is
@@ -531,7 +544,9 @@ class Audit:
             return [(OPEN, QUESTIONS)]
         names = git("ls-tree", "-r", "--name-only", "-z", self.head, store=self.store) if not self.base else git(
             "diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", self.base, self.head, store=self.store)
-        names = sorted(n for n in names.split("\0") if n and not TEST_FILE.search(n) and not re.search(r"(^|/)(vendor|node_modules)/|\.lock$", n))
+        names = sorted(n for n in names.split("\0") if n and not TEST_FILE.search(n) and not NOT_SOURCE.search(n)
+                       and (not self.only or any((n + "/").startswith(f"{self.subdir}/{o}".removeprefix("./").rstrip("/") + "/") for o in self.only)))
+        require(names, "no changed file is left for a deep review")
         size = max(UNIT, -(-len(names) // MAX_UNITS))
         units = [names[i:i + size] for i in range(0, len(names), size)]
         return [("Your part is these files, named from the top of the repository. Read each of them completely, and whatever they call:\n" + "\n".join(u), QUESTIONS) for u in units] + [
@@ -818,6 +833,9 @@ def report(state):
     tests = last["tests"]
     lines += ["Tests: " + ("not run." if not tests else f"`{tests['command']}` " + ("passed." if tests["passed"] else f"FAILED (exit {tests['exit']}).")),
               "", "This is a recommendation with its evidence. It approves and merges nothing.", ""]
+    dropped = [f["id"] for f in state["findings"] if f["state"] == "closed" and f["severity"] in ("P0", "P1")]
+    if dropped:
+        lines.append(f"- **Read these yourself:** {', '.join(dropped)}. One model called them serious, another refuted them, and nothing was run to settle it.")
     for failure in last["failed"]:
         lines.append(f"- **Did not finish:** {failure['reviewer']}: {cell(failure['why'])}")
     for title, rows in (("Open", [f for f in state["findings"] if f["state"] == "open"]), ("Fixed", [f for f in state["findings"] if f["state"] == "fixed"]),
@@ -1072,6 +1090,7 @@ def main(argv=None):
         p.add_argument("--brief", help="file saying what the work must do and which limits are accepted")
         if name in ("run", "files"):
             p.add_argument("--deep", action="store_true", help="divide the work into small parts and look across them; many more sessions")
+            p.add_argument("--only", action="append", default=[], metavar="PATH", help="with --deep: give parts only to files under this path, inside --dir")
         p.add_argument("--minutes", type=int, default=60, help="limit for each model session")
         p.add_argument("--effort", default="high", choices=["medium", "high", "xhigh"], help="how long the models think")
         p.add_argument("--state", default=STATE)
@@ -1085,6 +1104,9 @@ def main(argv=None):
     p.add_argument("--note", default="")
     p.add_argument("--state", default=STATE)
     args = parser.parse_args(argv)
+    if threading.current_thread() is threading.main_thread():
+        for number in (signal.SIGTERM, signal.SIGHUP):      # a closed window must end the sessions too: they have their own groups
+            signal.signal(number, _interrupted)
     try:
         root = Path(args.state).expanduser()
         if args.command == "history":
@@ -1122,7 +1144,8 @@ def main(argv=None):
             base, head = load_commits(folder, args.repo, args.base, args.head, args.pr, args.remote)
             place, imports = args.dir, args.pythonpath
         effort = args.effort
-        audit = Audit(folder, asker=lambda *a, **k: ask(*a, effort=effort, **k), base=base, head=head, reviewers=reviewers, test=getattr(args, "test", None), subdir=place, pythonpath=imports, localhost=args.allow_localhost, deep=getattr(args, "deep", False),
+        require(not getattr(args, "only", None) or args.deep, "--only goes with --deep")
+        audit = Audit(folder, asker=lambda *a, **k: ask(*a, effort=effort, **k), base=base, head=head, reviewers=reviewers, test=getattr(args, "test", None), subdir=place, pythonpath=imports, localhost=args.allow_localhost, deep=getattr(args, "deep", False), only=getattr(args, "only", []),
                       brief="\nThe owner's brief:\n" + brief + "\n" if brief else "", timeout=args.minutes * 60)
         if getattr(args, "previous", None):
             before = json.loads((Path(args.previous).expanduser() / "audit.json").read_text())
@@ -1130,6 +1153,10 @@ def main(argv=None):
         names = receivers([*reviewers, *([fixer] if fixer else [])])
         sessions = len(reviewers) if args.command == "calibrate" else (
             rounds * len(reviewers) * (len(audit.passes()) + 1) + (2 * (rounds - 1) if fixer else 0))
+        if audit.deep:
+            units = audit.passes()[:-2]
+            most = max(len(focus.splitlines()) - 1 for focus, _ in units)
+            print(f"Deep: {len(units)} parts of up to {most} files." + (" That is more than a session can read well: use --only, or audit in steps." if most > 2 * UNIT else ""))
         print(f"Commit {head}. Every committed file in it can be read by {' and '.join(names)}, through the sign-ins on this\n"
               f"computer. At most {sessions} model sessions. Nothing is pushed or merged.")
         if not args.yes:
@@ -1145,7 +1172,7 @@ def main(argv=None):
             return 0
         state = audit.run(rounds, fixer)
         remember(root, summary(audit, args.command, effort, spent(), state))
-        print(f"{state['verdict']}\n{folder / 'report.md'}")
+        print(f"{state['verdict']}{'' if state['rounds'][-1]['tests'] else ' (no tests were run)'}\n{folder / 'report.md'}")
         return 0 if state["verdict"].startswith("READY") else 1
     except KeyboardInterrupt:
         print("Stopped.", file=sys.stderr)

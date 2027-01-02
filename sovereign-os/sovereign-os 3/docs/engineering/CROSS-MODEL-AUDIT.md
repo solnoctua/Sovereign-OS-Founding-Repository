@@ -4,10 +4,44 @@
 audit prompts and reports between assistants. It recommends; it approves and merges nothing. The Security Gate stays
 **NOT PASSED**, and only code and made-up data belong in an audit.
 
+## The first run on a computer
+
+About ten minutes of your time, then waiting. Use a fresh copy of the code, so nothing you are working on is touched.
+
+1. Install the two programs and sign in with your own plans: `npm install -g @openai/codex @anthropic-ai/claude-code`, then
+   `codex login` and `claude auth login`.
+2. Get the code:
+
+   ```bash
+   git clone https://github.com/solnoctua/sovereign-os-founding-repository ~/sovereign-audit
+   cd ~/sovereign-audit && git checkout claude/project-thread-cy2kem        # `main` once PR 51 is merged
+   cd "sovereign-os/sovereign-os 3" && python3.12 -m venv ~/sovereign-audit-venv && source ~/sovereign-audit-venv/bin/activate
+   pip install -e '.[dev]'
+   ```
+3. **Check the computer.** This sends nothing. Go on only when it says Ready.
+
+   ```bash
+   python -m sovereign_builder.audit check --dir "sovereign-os/sovereign-os 3" --pythonpath src --repo ../.. \
+     --allow-localhost --test "python -m pytest -q tests/builder"
+   ```
+4. **Measure the reviewers** on five planted faults (2 sessions). `caffeinate -i` keeps a Mac awake; a sleeping one ends the run.
+
+   ```bash
+   caffeinate -i python -m sovereign_builder.audit calibrate --repo ../.. --base fdcc9d7 --dir "sovereign-os/sovereign-os 3" --pythonpath src
+   ```
+5. **Audit for real**, starting with this tool (4 sessions):
+
+   ```bash
+   caffeinate -i python -m sovereign_builder.audit run --repo ../.. --base fdcc9d7 --dir "sovereign-os/sovereign-os 3" --pythonpath src \
+     --allow-localhost --test "python -m pytest -q tests/builder" --brief docs/engineering/audit-briefs/pr-51.md
+   ```
+
+Then read `report.md`, and record what was real with `decide` (below). For the application, use the
+[Sovereign brief](audit-briefs/sovereign.md) with `--deep --only src`.
+
 ## Run one
 
-Once: install the two programs and sign in with your own plans (`codex login`, and `claude` then `/login`). From the
-Python environment you run the tests with:
+From the Python environment you run the tests with:
 
 ```bash
 # Audit a pull request with GPT and Claude. An existing audit prompt works as the brief.
@@ -21,7 +55,7 @@ python -m sovereign_builder.audit run ... --fix claude
 python -m sovereign_builder.audit run ... --previous ~/.local/state/sovereign-audits/<run>
 
 # Large or high-risk work: small parts, each read completely, then two looks across all of them.
-python -m sovereign_builder.audit run ... --deep
+python -m sovereign_builder.audit run ... --deep --only src
 
 # Any document or folder, not only code. Checking a plan before it is built is the cheapest audit there is.
 python -m sovereign_builder.audit files plan.md --brief what-it-must-do.md
@@ -189,6 +223,8 @@ Nothing found does this whole loop with evidence, so the loop stays native and s
 - Two programs written by other companies do the reviewing, and their options can change. A run refuses to start if the
   sandbox check fails on your computer, and a model that does not finish makes the result INCOMPLETE, never a pass.
 - Claude and Grok review without a shell: they read, and write proofs for the harness to run.
+- A deep review has at most eight parts. In a very large change each part holds more files than a session reads well. The run
+  says so before asking; `--only` narrows it.
 - One reviewer's findings beyond 40 are kept and stay open, but only the 40 most severe are cross-checked, and the
   result is INCOMPLETE. `--deep` reads changed source and documents; test files and deleted files get no part of their own.
 - The combination used here has not been measured as a whole. The studies tested its pieces, on other code.
