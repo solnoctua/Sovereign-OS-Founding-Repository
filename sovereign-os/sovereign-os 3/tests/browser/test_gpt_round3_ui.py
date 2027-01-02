@@ -1,6 +1,8 @@
 """The independent GPT audit's own cases for the page (round 3, PR 36 at `fdcc9d7`), kept as it wrote them apart from their
 layout; the others are in `tests/adversarial/test_pr36_audit_gpt_round3.py`. Synthetic data only."""
-from sovereign import providers
+import pytest
+
+from sovereign import providers, replies
 from test_chat_ui import approve, browser, cloud_turn, expect, forget, open_page, page, say, second_tab, server  # noqa: F401
 
 actual_available = providers.available
@@ -150,3 +152,59 @@ def test_the_forget_question_shows_its_three_answers(page, server):
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
     assert vault.get(used) and len(vault.get_conversation("a")["turns"]) == 2
+
+
+@pytest.mark.parametrize("how", ["lost", "late"])
+def test_files_of_an_edited_message_wait_for_the_vaults_word(page, server, how):
+    """The deletion happens, but its answer is lost or still on its way when the person presses Send."""
+    vault = server["app"].state.vault
+    note = vault.add("indigo tulip private", "sensitive")["id"]
+    turn(vault, "orchard", "local1", used=[note], kind="local")
+    vault.record_turn("orchard", "orig", kind="cloud", message="Please summarize the agenda", reply="new agenda", provider="kimi",
+                      model="m", reported_model=None, usage=None, items=[],
+                      files=[dict(name="agenda.txt", text="morrow agenda fieldtrip", kind="text", number=1, note="")])
+    vault.delete_turn("orchard", "local1")
+    page.reload()
+    page.locator(".chat-item").first.click()
+    page.on("dialog", lambda d: d.accept())
+    page.select_option("#provider", "kimi")
+    held = []
+
+    def answer(route):
+        if route.request.method != "DELETE":
+            return route.continue_()
+        held.append((route, route.fetch()))
+        if how == "lost":
+            route.abort()
+    page.route("**/api/conversations/orchard/turns/orig", answer)
+    page.get_by_role("button", name="Edit").first.click()
+    page.wait_for_timeout(600)
+    page.press("#message", "Enter")
+    expect(page.locator(".msg.review")).to_be_visible()
+    if how == "late":
+        held[0][0].fulfill(response=held[0][1])
+    page.wait_for_timeout(300)
+    approve(page)
+    expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from")
+    assert "morrow agenda fieldtrip" not in str(server["calls"]) and page.evaluate("state.draftFiles.length") == 0
+    page.errors.clear()
+
+
+def test_a_page_waiting_for_a_reply_in_one_piece_still_hears_of_a_forget(browser, page, server, monkeypatch):
+    monkeypatch.setattr(replies, "END_WAIT", .2)                 # the stand-in cannot be stopped as a real call can
+    cloud_turn(page, "How does Lantern store readings?", 1, "kimi")
+    other = open_page(browser, server)
+    try:
+        other.locator(".chat-item").first.click()
+        expect(other.locator("#messages")).to_contain_text("SQLite on the device")
+        say(other, "And the battery?", "kimi")
+        expect(other.locator(".msg.review")).to_be_visible()
+        gate = server["provider_gate"]
+        gate.arm()
+        approve(other)
+        assert gate.entered.wait(5)
+        forget(page, "Lantern stores readings")
+        expect(other.locator("#messages")).not_to_contain_text("SQLite on the device", timeout=3000)
+        gate.release()
+    finally:
+        other.context.close()

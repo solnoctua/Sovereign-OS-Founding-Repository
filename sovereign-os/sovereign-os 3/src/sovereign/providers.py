@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from contextvars import ContextVar
 import hashlib
 import json
 import os
@@ -257,7 +258,7 @@ MESSAGES = {
     "refusal": "The provider declined to complete this reply. Partial text was discarded and excluded from history.",
     "output_limit": "Generation exceeded the local output limit. Partial text is excluded from history.",
     "search_limit": "A searcher made more searches than Sovereign allows, so it was ended.",
-    "withdrawn": "Something this reply was written from was forgotten or removed meanwhile, so nothing more was sent and the reply ended.",
+    "withdrawn": "Something this reply was written from was forgotten, removed or restricted to this device meanwhile, so nothing more was sent and the reply ended.",
     "local_only": local.REFUSED,
     "local_unavailable": "Ollama is not running on this computer. Open the Ollama app, or run: ollama serve. No other provider was called.",
     "local_model_missing": "This model is not installed on this computer. Install it with: ollama pull, or choose another model.",
@@ -994,6 +995,10 @@ class Completion(str):
         return obj
 
 
+# What runs a reply returned in one piece, if its caller wants to be able to end it (`replies.Whole.run`).
+RUNNER: ContextVar = ContextVar("runner", default=None)
+
+
 async def _collect(events):
     pieces, metadata = [], None
     try:
@@ -1028,4 +1033,4 @@ def generate(provider: str, messages: list[dict], *, profile: dict, stream: bool
         events = researching.run(call, messages, profile, ProviderError)
     else:
         events = _execute(provider, messages, profile)
-    return events if stream else asyncio.run(_collect(events))
+    return events if stream else (RUNNER.get() or asyncio.run)(_collect(events))

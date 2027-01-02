@@ -390,7 +390,7 @@ def test_ordinary_words_and_dates_are_not_taken_for_an_address(task):
 
 
 def test_research_that_ended_makes_no_further_call_and_says_so(tmp_path):
-    with pytest.raises(providers.ProviderError, match="forgotten or removed"):
+    with pytest.raises(providers.ProviderError, match="was forgotten, removed"):
         asyncio.run(providers._collect(providers.generate(
             "openai", [{"role": "user", "content": "x"}], stream=True, standing=lambda: False,
             profile={"provider": "openai", "stream": True, "research": {"searcher": {}, "rounds": (1,)}, "model": "m"})))

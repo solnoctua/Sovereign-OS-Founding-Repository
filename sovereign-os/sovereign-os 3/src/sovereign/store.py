@@ -1024,10 +1024,13 @@ def _unfollowable(lineage: _Lineage) -> set[str]:
 
 def _outdated(db: sqlite3.Connection, lineage: _Lineage) -> set[str]:
     """Exchanges written before the correction of something they rest on, however indirectly: a record or claim that has
-    a successor made since. What they say about it is the old version."""
-    corrected = db.execute("""SELECT r.turn_id, max(s.created_at) AS at FROM conversation_turn_refs r JOIN (
-            SELECT 'record' AS kind, supersedes_id AS id, created_at FROM records WHERE supersedes_id IS NOT NULL
-            UNION ALL SELECT 'claim', supersedes_id, created_at FROM claims WHERE supersedes_id IS NOT NULL) s
+    a successor made since, or a claim whose evidence has one. What they say about it is the old version. A correction of a
+    claim counts until the person rejects it."""
+    corrected = db.execute("""WITH newer AS (SELECT supersedes_id AS id, created_at FROM records WHERE supersedes_id IS NOT NULL)
+        SELECT r.turn_id, max(s.created_at) AS at FROM conversation_turn_refs r JOIN (
+            SELECT 'record' AS kind, id, created_at FROM newer
+            UNION ALL SELECT 'claim', c.claim_id, n.created_at FROM claim_sources c JOIN newer n ON n.id = c.record_id
+            UNION ALL SELECT 'claim', supersedes_id, created_at FROM claims WHERE supersedes_id IS NOT NULL AND status <> 'rejected') s
         ON s.kind = r.item_kind AND s.id = r.item_id GROUP BY r.turn_id ORDER BY at DESC""").fetchall()
     if not corrected:
         return set()
@@ -2084,9 +2087,12 @@ class Vault:
             return self._exists(db, "SELECT 1 FROM conversation_turns WHERE id=?", turn_id)
 
     def reply_stands(self, *, conversation_id: str, items, recalled, rests_on, revision: str | None) -> bool:
-        """Whether a reply still being written may be shown to a page that asks for it again: the rule of its save."""
+        """Whether a reply of a cloud model that is still being written may go on, be sent more or be shown: the rule of its
+        save, and nothing it was written from may have become restricted to this device since."""
+        earlier = [*rests_on, *(r["turn_id"] for r in recalled)]
         with self.connection() as db:
-            return self._fallen(db, conversation_id, items, recalled, rests_on, revision) is None
+            return (self._fallen(db, conversation_id, items, recalled, rests_on, revision) is None
+                    and not (earlier and self._restricted(db, context.POLICY.max_lineage_depth).intersection(earlier)))
 
     def without_forgotten(self, described: dict) -> dict:
         """A bundle's description for a page that asks for it again. What was considered but not used does not decide
@@ -2468,8 +2474,10 @@ class Vault:
         with self.connection(write=True) as db:
             self._remove_turns(db, {conversation_id: {r[0] for r in db.execute(
                 "SELECT id FROM conversation_turns WHERE conversation_id=?", (conversation_id,))}})
-            self._removal(db)
-            return db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,)).rowcount == 1
+            gone = db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,)).rowcount == 1
+            if gone:
+                self._removal(db)
+            return gone
 
     def delete_turn(self, conversation_id: str, turn_id: str) -> bool:
         """Remove one exchange. A manual title can repeat it, so the title goes too (founder decision 2026-12-04)."""

@@ -13,7 +13,7 @@ const onThisComputer=id=>!!state.providers.find(p=>p.id===id)?.local_inference; 
 const s=n=>n===1?"":"s";
 function setStatus(message, bad=false){const p=$("capture-status");p.textContent=message;p.style.color=bad?"#e6a9a2":"#9ebda7"}
 async function api(url, options={}){
-  const writes=options.method&&options.method!=="GET";
+  const writes=options.method&&options.method!=="GET"&&!/^\/api\/(ask|context|files)/.test(url);     // those remove nothing and can take minutes
   if(writes)seenChanges.writing++;
   try{return await call(url,options)}finally{if(writes){seenChanges.writing--;seenChanges.writes++}}
 }
@@ -809,20 +809,24 @@ function regenerate(chat,turn){
 async function editLast(chat,turn){
   if(["done","local"].includes(turn.status)&&!confirm("Edit this message? Its reply is removed from this conversation."))return;
   if(!await mayDrop(chat,turn))return;
+  // An exchange that may not leave this device takes its files with it: as new ones they would be free to go. So they come
+  // back only once the vault has said that it was not such an exchange, or if it was never saved.
+  const saved=turn.stored||(["done","local"].includes(turn.status)&&!turn.unsaved),again=turn.files?.length&&saved;
   retire(turn);chat.turns=chat.turns.filter(t=>t!==turn);
-  const files=restoreFiles(turn);
   $("message").value=turn.message;autosize();draw(chat);$("message").focus();
-  // An exchange that may not leave this device takes its files with it: as new ones they would be free to go.
-  if((await discard(chat,turn))?.restricted&&files.length){
-    state.draftFiles=state.draftFiles.filter(f=>!files.includes(f));drawDraftFiles();
-    fileNotice("The files of this message were not put back, because the exchange rested on something that may not leave this device. Attach them again to send them.");
+  const gone=discard(chat,turn);
+  if(!again)restoreFiles(turn);
+  else{
+    const answer=await gone;
+    if(answer?.restricted===false)restoreFiles(turn);
+    else fileNotice(answer?"The files of this message were not put back, because the exchange rested on something that may not leave this device. Attach them again to send them."
+      :"The files of this message were not put back, because the vault did not confirm that they may be sent. Attach them again to send them.");
   }
 }
 function restoreFiles(turn){
   // The message returns with its own files; ones attached to the draft meanwhile stay, visibly, after them.
-  if(!turn.files?.length)return [];
-  const files=turn.files.map(({number,...file})=>({id:uid(),name:file.name,status:"ready",file}));
-  state.draftFiles=[...files,...state.draftFiles];drawDraftFiles();return files;
+  if(!turn.files?.length)return;
+  state.draftFiles=[...turn.files.map(({number,...file})=>({id:uid(),name:file.name,status:"ready",file})),...state.draftFiles];drawDraftFiles();
 }
 // --- Files and web search (ADR-0025) ------------------------------------------------------------------------------
 // The server reads a file into text on this computer and forgets it; the tab holds the text until its message is sent.

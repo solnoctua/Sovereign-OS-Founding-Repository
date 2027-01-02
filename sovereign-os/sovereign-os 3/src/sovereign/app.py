@@ -536,8 +536,11 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         """After something was removed, and before the person is told so: end every reply written from it. What it was
         sent cannot be taken back, but no further call is made with it and no more of its text is shown."""
         fallen = [turn_id for turn_id, reply in list(running.running.items()) if not standing(reply)]
+        whole = [one for one in list(running.whole) if not vault.reply_stands(**one.fence)]
         if fallen:
             anyio.from_thread.run(running.end, fallen)
+        if whole:
+            running.end_whole(whole)
 
     def claim_errors(action):
         try:
@@ -784,12 +787,12 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
     async def running_replies():
         """Replies being written now, for a page that was closed or locked meanwhile. One that rests on something
         forgotten since is not named: it will not be saved either."""
-        return {"replies": [r.about for r in list(running.running.values()) if await asyncio.to_thread(standing, r)]}
+        return {"replies": [r.about for r in list(running.running.values()) if not r.about.get("unsaved") and await asyncio.to_thread(standing, r)]}
 
     @app.get("/api/replies/{turn_id}")
     async def follow_reply(turn_id: ConversationId):
         reply = running.running.get(turn_id)
-        if reply is None or not await asyncio.to_thread(standing, reply):
+        if reply is None or reply.about.get("unsaved") or not await asyncio.to_thread(standing, reply):
             raise HTTPException(404, "This reply is not being written.")
 
         def opening(line: str) -> str:
@@ -859,26 +862,43 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                  "recalled": (bundle.recall or {}).get("included") or []}
         # Asked again before each later call of a researched reply: a Forget in between must end it (ADR-0031).
         again = {"standing": lambda: vault.reply_stands(**fence)} if bundle.provider_profile.get("research") else {}
+        # A reply in one piece is known to `end_fallen` before the vault is asked, so nothing falls between the two.
+        whole = None if question.stream else replies.Whole(fence)
+        if whole:
+            running.whole.add(whole)
+            runner = providers.RUNNER.set(whole.run)
         try:
+            if whole and not vault.reply_stands(**fence):
+                raise providers.ProviderError("withdrawn")
             # The single reviewed dispatch receives exactly the approved messages and execution profile.
             result = providers.generate(question.provider, [dict(m) for m in bundle.messages],
                                         profile=bundle.provider_profile, stream=question.stream, **again)
+            if whole and whole.ended:
+                raise providers.ProviderError("withdrawn")
+        except asyncio.CancelledError:
+            exc = providers.ProviderError("withdrawn")
+            raise HTTPException(502, {"code": exc.code, "message": str(exc)}) from None
         except providers.ProviderError as exc:
             if exc.code == "rate_limit":
                 usage.limit_reached(question.provider)
             raise HTTPException(502, {"code": exc.code, "message": str(exc)}) from None
         except Exception:
             raise HTTPException(502, "The model request failed. Review provider configuration.") from None
+        finally:
+            if whole:
+                providers.RUNNER.reset(runner)
+                running.whole.discard(whole)
+                whole.finished.set()
         if question.stream:
             async def events():
                 # A start receipt means approved/attempted disclosure, not successful generation. Only done
                 # may enter history. Stopping cancels this iterator and closes the upstream socket.
                 try:
-                    yield json.dumps({"type": "start", **common, "receipt": bundle.receipt(transmitted=False).describe(),
-                                      "disclosure_status": "approved_not_confirmed"}) + "\n"
                     if not await asyncio.to_thread(vault.reply_stands, **fence):        # forgotten since it was compiled
                         yield json.dumps({**providers.ProviderError("withdrawn").event(), "disclosure_status": "not_sent"}) + "\n"
                         return
+                    yield json.dumps({"type": "start", **common, "receipt": bundle.receipt(transmitted=False).describe(),
+                                      "disclosure_status": "approved_not_confirmed"}) + "\n"
                     completed = None
                     reply = []
                     async for event in result:
@@ -928,6 +948,11 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                          "files": [f.model_dump() for f in question.files if not f.earlier]}
                 try:
                     lines = anyio.from_thread.run(running.start, question.turn_id, lines, about, fence).read()
+                except replies.Refused as exc:
+                    raise HTTPException(429, str(exc)) from None
+            else:
+                try:
+                    lines = anyio.from_thread.run(running.once, lines, {"conversation_id": question.conversation_id}, fence)
                 except replies.Refused as exc:
                     raise HTTPException(429, str(exc)) from None
             return StreamingResponse(lines, media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
