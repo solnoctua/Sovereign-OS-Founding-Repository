@@ -20,7 +20,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 uvicorn = pytest.importorskip("uvicorn")
 expect = sync_api.expect
 
-from sovereign import access, context, providers, store   # noqa: E402
+from sovereign import access, context, providers, replies, store   # noqa: E402
 from sovereign.app import create_app   # noqa: E402
 
 PORT = int(os.environ.get("SOVEREIGN_TEST_PORT", "8765"))
@@ -94,6 +94,7 @@ def server(tmp_path, monkeypatch):
         {"id": "kimi", "name": "Kimi", "cloud": True, "ready": True},
         {"id": "openai", "name": "Openai", "cloud": True, "ready": True}])
     monkeypatch.setattr(providers, "generate", fake_generate(calls, provider_gate))
+    monkeypatch.setattr(replies, "END_WAIT", .2)     # a stand-in held by its gate cannot be stopped as a real call can
     compile_context = context.compile_context
 
     def gated_compile(*args, **kwargs):           # the bundle is computed now; its response is held by the gate
@@ -2334,7 +2335,7 @@ def test_a_late_answer_from_before_a_forget_never_brings_anything_back(page, ser
         route.fulfill(response=response)
     gate.release()
     page.click("button[data-view=chat]")
-    expect(page.locator("#messages")).to_contain_text("1 message from here on was cleared")
+    expect(page.locator("#messages")).to_contain_text("was forgotten, removed or restricted to this device meanwhile")
     page.wait_for_timeout(600)
     held_now = held_state(page) + page.content()
     assert "Reply 1" not in held_now and "Reply 1" not in json.dumps(vault.export())

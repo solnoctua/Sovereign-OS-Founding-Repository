@@ -806,6 +806,15 @@ disclosure was chosen. These additions need the same review and ratification as 
   so one failed save does not block a conversation.
 - **Saving a reply** checks, in the write transaction, that every item, quoted exchange and history exchange it was
   written from still exists. If not, nothing is saved, streamed or not (`forgotten`, `history_changed`).
+- **Invalidated meanwhile (2027-01-02).** A reply that is being written, in one piece or streamed, saved or not, must keep
+  standing by the rule of its save, and nothing it was written from may have become restricted to this device since
+  (`Vault.reply_stands`). This is asked before the first call and before each later call of a researched reply. After
+  every removal the server asks it for each running reply, before the person is told that the removal is done. One that no
+  longer stands is stopped, and what was written and not read yet is not delivered. The page then drops what it had
+  shown of it. A reply in one piece is answered with the error `withdrawn` instead of its text, also when the removal came while it was being saved. What a provider already received
+  cannot be taken back.
+- **A regeneration or an edit** takes the exchange it replaces into account: if that exchange may not leave this device, its
+  files do not leave as new ones either. A file is recognised by its name, text and pictures together.
 - **Saved conversations** showed every claim as `private`; they now show its effective sensitivity.
 - **An empty legacy record id** (`""`) made a correction a new, unlinked record, which escaped the lineage. It is refused.
 - **Residuals.**
@@ -813,7 +822,8 @@ disclosure was chosen. These additions need the same review and ratification as 
     shortened reply is not noticed.
   - Where an exchange was deleted by a version before this one: an exchange that quoted it is restricted for good,
     because what it rested on is unknown. Later exchanges of the same conversation are not, because no trace is left.
-  - Recall and history are read in their own snapshots, after the compiler's (ADR-0015 §5).
+  - Recall and history are read in their own snapshots, after the compiler's (ADR-0015 §5), so a plan as a whole is not one
+    read of the vault. The token is computed again on send, and the checks above run before the first call.
 - **Schema objects.** The 44 triggers of §4.5 are unchanged; ADR-0014 added two of its own.
 - **Benchmark 0003:** as predicted in §15, row 17, only the policy version changed.
 - **Evidence:** `tests/adversarial/test_lineage_sensitivity.py`. P2 is exercised with one shared chain, because claim

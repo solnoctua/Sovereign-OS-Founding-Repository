@@ -284,7 +284,8 @@ def test_outbound_is_the_disclosure_boundary_and_carries_no_durable_ids(id_vault
 def test_verification_is_the_execution_point_and_no_vault_lock_spans_the_call(client, poisoned, monkeypatch):
     """ADR-0004 linearization: the plan is recompiled and token-verified just before the provider call;
     that verification is its execution point. No SQLite transaction is open during the network call,
-    and a change committed during it does not alter (or retroactively revoke) the bytes already authorised."""
+    and a change committed during it does not alter (or retroactively revoke) the bytes already authorised.
+    The answer is not given any more when the change removed what it was written from (ADR-0007 §20)."""
     monkeypatch.setattr(providers, "available", lambda: [{"id": "kimi", "ready": True}])
     vault, sent = client.app.state.vault, []
 
@@ -299,7 +300,8 @@ def test_verification_is_the_execution_point_and_no_vault_lock_spans_the_call(cl
 
     monkeypatch.setattr(providers, "generate", generate)
     plan = preview(client)
-    assert ask(client, plan).status_code == 200
+    late = ask(client, plan)
+    assert late.status_code == 502 and late.json()["detail"]["code"] == "withdrawn"
     assert sent == [plan["outbound"]["messages"]]                       # exactly the verified plan, nothing more
     after = json.dumps(preview(client))
     assert "ALLOWED-EVIDENCE" not in after and "ALLOWED-MEMORY" not in after   # the next plan reflects the Forget

@@ -346,8 +346,8 @@ def test_a_conversation_deleted_while_its_reply_was_written_is_not_brought_back(
         client.app.state.vault.delete_conversation("c1")
         return providers.Completion("late", {"type": "done"})
     monkeypatch.setattr(providers, "generate", generate)
-    out = client.post("/api/ask", json={**body, "approve_cloud_disclosure": True, "context_token": plan.json()["context_token"], "turn_id": "t2"}).json()
-    assert out["saved"] == {"stored": False, "reason": "forgotten"} and counts(client) == (0, 0)
+    out = client.post("/api/ask", json={**body, "approve_cloud_disclosure": True, "context_token": plan.json()["context_token"], "turn_id": "t2"})
+    assert out.status_code == 502 and out.json()["detail"]["code"] == "withdrawn" and counts(client) == (0, 0)
 
 
 @pytest.mark.parametrize("table", ["conversation_turn_files", "conversation_turn_web"])

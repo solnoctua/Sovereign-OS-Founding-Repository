@@ -24,7 +24,7 @@ async function call(url, options){
   const r=await SovereignAccess.fetch(url,{...options,headers:{...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});
   if(!r.ok){
     let data=null;try{data=await r.json()}catch{data=null}
-    const err=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${r.status}`);err.status=r.status;throw err;
+    const err=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${r.status}`);err.status=r.status;err.code=data?.detail?.code;throw err;
   }
   for(const n of (r.headers.get("X-Sovereign-Changes")||"").split(","))if(n)seenChanges.own.add(Number(n));
   // A success whose body cannot be read is an error, never an empty result: the request may have changed the vault,
@@ -662,11 +662,14 @@ async function approve(chat,turn){
     // A refusal for stale history has no code of its own: compile again, once, and read the reason there.
     if(e.status===403&&!turn.rechecked){turn.rechecked=true;turn.sent=false;return prepare(chat,turn)}
     if(e.status===409){turn.sent=false;return prepare(chat,turn,"Your memory, model configuration or conversation changed since the preview. Review the updated context before sending.")}
-    turn.status=turn.reply?"interrupted":"error";
+    withdraw(turn,e);turn.status=turn.reply?"interrupted":"error";
     turn.error=e.status===503?`${providerName(turn.provider)} is not configured on this computer. Open Connections for setup.`:`The request was refused or interrupted: ${e.message}`;
   }finally{if(current(chat,turn,seq))turn.controller=null}
   draw(chat);
 }
+// The server ended it because something it was written from is gone or may no longer leave: what was shown of it goes, and so
+// do the passages and titles it was sent. The keys of what it used stay, so a later Forget still finds it.
+function withdraw(turn,e){if(e.code==="withdrawn")Object.assign(turn,{reply:"",plan:null,context:null,receipt:null,research:null,webUsed:null,request:null})}
 // The connection broke, which says nothing about the reply. Phones cut connections whenever they lock.
 const lost=e=>Object.assign(new Error("The connection to your computer was lost."),{lost:true,cause:e});
 async function streamReply(chat,turn,seq,ask,started){
@@ -680,7 +683,7 @@ async function streamReply(chat,turn,seq,ask,started){
 async function readReply(chat,turn,seq,ask,started,signal){
   let response;
   try{response=await ask(signal)}catch(e){throw e.status?e:lost(e)}
-  if(!response.ok){let data=null;try{data=await response.json()}catch{}const e=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${response.status}`);e.status=response.status;throw e}
+  if(!response.ok){let data=null;try{data=await response.json()}catch{}const e=new Error(typeof data?.detail==="string"?data.detail:typeof data?.detail?.message==="string"?data.detail.message:`HTTP ${response.status}`);e.status=response.status;e.code=data?.detail?.code;throw e}
   if(!response.headers.get("content-type")?.includes("application/x-ndjson")||!response.body)throw new Error("Unexpected streaming response.");
   const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let buffer="",text="",done=false,startedEvent=false,lastDraw=0;
   try{
@@ -715,7 +718,7 @@ async function readReply(chat,turn,seq,ask,started,signal){
           done=true;if(turn.stale)continue;Object.assign(turn,{usage:event.usage,webUsed:event.web||null,options:event.configuration??turn.options,reportedModel:event.reported_model,reportedUpstream:event.reported_upstream,requestId:event.request_id,finishReason:event.finish_reason,receipt:event.receipt||turn.receipt});afterSave(chat,event.saved,turn);
         }else if(event.type==="error"){
           if(event.code==="refusal")turn.reply="";
-          throw new Error(typeof event.message==="string"?event.message:"Provider interrupted the response.");
+          throw Object.assign(new Error(typeof event.message==="string"?event.message:"Provider interrupted the response."),{code:event.code});
         }
         else throw new Error("Unknown streaming event.");
       }
@@ -768,7 +771,7 @@ async function joinRunning(){
     const turn={id:r.turn_id,message:r.message,provider:r.provider,model:r.model,options:{},visuals:true,stream:true,pins:[],files:r.files||[],web:!!r.web,reply:"",status:"sending",sent:true,
       controller:new AbortController(),...(r.replaces?{replaces:r.replaces}:{})};
     chat.turns.push(turn);const seq=begin(turn);
-    rejoin(chat,turn,seq,performance.now()).catch(e=>{if(!current(chat,turn,seq))return;if(turn.stale)return settleStale(chat,turn);{turn.status=turn.reply?"interrupted":"error";turn.error=e.message}})
+    rejoin(chat,turn,seq,performance.now()).catch(e=>{if(!current(chat,turn,seq))return;if(turn.stale)return settleStale(chat,turn);{withdraw(turn,e);turn.status=turn.reply?"interrupted":"error";turn.error=e.message}})
       .finally(()=>{if(current(chat,turn,seq))turn.controller=null;draw(chat)});
   }
 }

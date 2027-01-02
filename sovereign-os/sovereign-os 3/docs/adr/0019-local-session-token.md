@@ -44,6 +44,10 @@
    `/api/session/proof`, and only the server that opened the session can answer it, with a key given to the tab once.
    A wrong answer locks the page and nothing is sent. This costs one small local request per request.
    A tab closed while a change waits for that answer asks before it closes, because the change is not sent yet.
+   One read is exempt from the challenge, not from the session token: `GET /api/changes`, which pages ask for every few
+   seconds (ADR-0014, repairs of 2027-01-02). Its answer is one number and the request carries no content. It does not count as
+   use, so an open page that nobody touches still locks after its idle time. A program that took the port could answer it
+   with a false number; the page then reads again, and that read is challenged.
 10. **One server per vault folder and state folder,** held by file locks taken before anything is copied or cleaned up, so `open` always means that one. Closing the terminal stops
     the server like Ctrl-C and removes its run files; under `nohup` it keeps running.
 

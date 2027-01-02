@@ -27,7 +27,8 @@
    `env` block. Third, when an administrator's managed settings are installed: the runtime applies both even with
    `setting_sources = []`. Fourth, when that global file holds a stored API key (`primaryApiKey`), which the runtime would use and
    bill instead of the plan. As a second check, a reply is refused before its first word when the runtime reports any key source
-   but none or the sign-in; by then the prompt has been sent. Requests from Sovereign's own HTTP clients already ignore proxy variables. A plan limit, sign-in failure or error ends the request with a fixed message; no other route is
+   but none or the sign-in, when the start-up report is missing, or when it names no key source; the prompt
+   may have been sent by then, but no word of such a reply is shown or saved. Requests from Sovereign's own HTTP clients already ignore proxy variables. A plan limit, sign-in failure or error ends the request with a fixed message; no other route is
    tried.
 4. It is a cloud route and its own disclosure destination: the review shows the exact runtime request (system prompt,
    prompt, empty tool list). Earlier turns travel as a transcript inside the single prompt the runtime accepts.

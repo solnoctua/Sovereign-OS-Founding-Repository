@@ -1049,6 +1049,8 @@ def converse(client, tid, history=(), conversation="chat", during=None, **extra)
             "conversation_id": conversation, **extra}
     plan = client.post("/api/context/compile", json=body).json()
     r = client.post("/api/ask", json={**body, "turn_id": tid, "approve_cloud_disclosure": True, "context_token": plan["context_token"]})
+    if r.status_code == 502:
+        return {"stored": False, "reason": r.json()["detail"]["code"]}, None
     if r.status_code != 200:
         return plan["disclosure"]["blocked"]["code"], None
     lines = [json.loads(line) for line in r.text.splitlines()] if extra.get("stream") else [r.json()]
@@ -1086,7 +1088,7 @@ def test_nothing_is_saved_when_the_history_a_reply_was_written_from_is_gone(clie
            "delete": lambda: vault.delete_conversation("chat"), "restore": lambda: vault.restore_trusted(vault_backup)}[change]
     slow["act"] = act
     saved, _ = converse(client, "t2", first, stream=stream, question="And then?")
-    assert saved == {"stored": False, "reason": "history_changed" if change == "remove" else "forgotten"}
+    assert saved == {"stored": False, "reason": "history_changed" if change == "remove" else "forgotten"} if stream else {"stored": False, "reason": "withdrawn"}
     assert restricted(vault) == {}
     slow["act"] = lambda: None
     assert converse(client, "t3", first, stream=stream)[0] == "unsaved_history"            # the old text does not travel either

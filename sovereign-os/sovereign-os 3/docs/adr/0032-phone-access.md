@@ -7,7 +7,7 @@
 - Decision owner: founder. On 2026-12-31 the founder asked for access from an iPhone and said yes to building this
   first stage with Tailscale.
 - Builds on [ADR-0019](0019-local-session-token.md) and changes three of its rules: the one address it answers on
-  (decision 1), the only exempt route (decision 1), and that a closed page ends its reply.
+  (decision 1), the only exempt route (decision 1), and that a closed page ends its reply. The one-number read of ADR-0019 decision 9 is the same on the phone.
 
 ## Decision
 
@@ -59,7 +59,9 @@ it cannot open. The page, which loaded no pictures before, may now load them fro
 ## Limits
 
 - **Phone and computer sessions have separate places,** so many unlocks on a phone never end the computer's session.
-- **A request made through the API without streaming** is outside decision 8: Stop and the limit of 8 do not reach it. The page always streams.
+- **A request made through the API without streaming,** or without a turn id, is not saved by decision 8 and cannot be joined. Since
+  2027-01-02 a Forget, a deletion or a new restriction ends it like any other. Stop does not reach one without streaming, and it does not
+  count towards the limit of 8. The page always streams.
 - **An unlocked phone with an open page is open** for up to 30 idle minutes.
 - **A passkey syncs** through iCloud Keychain to the owner's other Apple devices. Removing a pairing removes it for all of
   them. It is not proof of one physical phone; the Tailscale network limits which devices can connect.
@@ -72,7 +74,8 @@ it cannot open. The page, which loaded no pictures before, may now load them fro
   checked with the link's key; an unlock is not, because the phone keeps nothing to check with. A stolen answer opens
   nothing: it signs one challenge, once.
 - **The Mac must be awake and online,** and the server running. Closing the lid puts it to sleep.
-- A Forget on the computer does not reach a page already open on the phone until it reloads.
+- A Forget on the computer reaches a page open on the phone within about four seconds, if the phone is awake and connected.
+  Otherwise the old text stays on its screen until it can ask again.
 - If Stop cannot reach the server, the reply can still finish and be saved. The page says so, and Retry and Remove check
   first: a saved reply is shown instead of asked for again, and Remove deletes it (a saved
   regeneration is shown first, because it replaced the reply before it). A reply saved just before Stop arrived is

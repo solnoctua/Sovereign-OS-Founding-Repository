@@ -110,6 +110,19 @@ From the reviews of PR 35 and PR 36 and of the lineage work, each reproduced by 
 5. **The restore counter is in the vault** (table `restores`, one row, one number), so a restore by another process also
    refuses a reply in flight. It is made with schema 6 and added when a vault from an earlier draft of it is opened. It is
    not in backups, because it says something about this file only.
+
+## Repairs of 2027-01-02
+
+From the third audit by a different model and a fresh review of its repairs. The schema version stays 8.
+
+1. **Two small tables** are made when a vault is opened: `removals` (one row, a number that grows with each deletion, Forget and
+   trusted restore that removes something) and `kept_by_forget` (the exchanges that a Forget kept, each with the number of that
+   Forget). They replace marks that were only in the memory of one process, so a second process that writes to the same
+   vault cannot save a quotation that a Forget cleared. They hold no text and are not in backups.
+2. **Open pages find out by themselves.** Each page asks for that number (`GET /api/changes`, ADR-0019) every second on the
+   computer and every four on a phone. When it grew through someone else, the page drops what it shows and reads it again. A page that is
+   asleep or offline does this when it can ask again.
+3. **A finished request is not sent twice.** A turn id that is already saved is refused before any call.
 6. **Position numbers stay small.** A restored conversation whose numbers exceed 2³¹ is numbered again in the same order,
    and `cleared` is capped there, so the next reply and the next backup always work. A vault that already holds such a
    number is repaired when it is opened.

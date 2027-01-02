@@ -1,5 +1,7 @@
 """The independent GPT audit's own cases for the page (round 3, PR 36 at `fdcc9d7`), kept as it wrote them apart from their
 layout; the others are in `tests/adversarial/test_pr36_audit_gpt_round3.py`. Synthetic data only."""
+import asyncio
+
 import pytest
 
 from sovereign import providers, replies
@@ -211,3 +213,33 @@ def test_a_page_waiting_for_a_reply_in_one_piece_still_hears_of_a_forget(browser
         gate.release()
     finally:
         other.context.close()
+
+
+def test_a_reply_that_was_ended_leaves_nothing_of_itself_on_the_page(page, server, monkeypatch):
+    """It rests on an exchange a Forget keeps, so the page itself has no reason to clear it (found in the final run)."""
+    vault = server["app"].state.vault
+    record = vault.add("Zephyr kites need amber line")["id"]
+    vault.record_turn("s", "s1", kind="cloud", message="SECRETWORD kites?", reply="Amber.", provider="kimi", model="m", reported_model=None,
+                      usage=None, items=[{"id": record, "type": "source", "role": "evidence", "label": "E1", "pinned": False}])
+    vault.record_turn("s", "s2", kind="cloud", message="Garden tomatoes compost", reply="Tomatoes like compost in May.", provider="kimi",
+                      model="m", reported_model=None, usage=None, items=[])
+
+    def generate(provider, messages, *, profile, stream, **_):
+        async def events():
+            yield {"type": "delta", "text": "PARTIAL tomatoes"}
+            await asyncio.sleep(30)
+        return events()
+    monkeypatch.setattr(providers, "generate", generate)
+    page.reload()
+    say(page, "garden tomatoes compost schedule?", "kimi")
+    expect(page.locator(".msg.review")).to_be_visible()
+    page.evaluate("const t=activeChat().turns.at(-1);t.stream=true;t.model=t.plan.target.model;t.status='';prepare(activeChat(),t);0")       # as a streaming model
+    approve(page)
+    expect(page.locator("#messages")).to_contain_text("PARTIAL")
+    assert page.evaluate("async id=>{const p=await api('/api/memories/forget-preview?id='+id);"
+                         "return (await api(`/api/memories?id=${id}&expected_impact=${p.impact_token}`,{method:'DELETE'})).removed}", record)
+    expect(page.locator("#messages")).to_contain_text("was forgotten, removed or restricted")
+    held = page.evaluate("JSON.stringify(state.chats)") + page.content()
+    assert "PARTIAL" not in held and "SECRETWORD" not in page.evaluate("JSON.stringify(activeChat())") and vault.has_turn("s2")
+    page.get_by_role("button", name="Try again").click()
+    expect(page.locator(".msg.review")).to_be_visible()

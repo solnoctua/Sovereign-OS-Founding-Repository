@@ -40,7 +40,9 @@
    can also quote an exchange held here that rests on less than the same exchange does in the backup. It then takes over
    the references that are missing here, and is restricted to this device if the backup's exchange rests on a link that
    leads nowhere. So it neither becomes cloud-eligible nor escapes a Forget. When the exchange it quotes is absent here and was itself restricted
-   for good, the restriction is written on the restored turn, so it stays when that exchange returns later. If the turn
+   for good, the restriction is written on the restored turn, so it stays when that exchange returns later. **A restore never frees an exchange** (2027-01-02):
+   one that was restricted, here or in the backup, because something behind it could not be followed stays restricted when a later
+   restore brings an exchange of that id. An exchange that was here all along is judged by what this vault knows. If the turn
    id it quotes belongs to a different exchange here, it is withheld. The result reports `conversations_restored`, `conversation_turns_restored`,
    `conversations_skipped_existing`, `conversation_turns_withheld` and `conversation_turns_cleared` (local).
 5. **Untrusted import ignores conversations**, and the interface says so.
@@ -78,7 +80,7 @@
    files (name, kind, extracted text, note) and its web lines (tasks, queries, pages). They are validated like the rest, and an
    address must be one the interface would accept as a link. Format 4 still restores. **Pictures of file pages are left out**: at up
    to 1.5 MB each, a few hundred would fill the size limit and stop every backup. The restored file says so, and the person can attach
-   it again. Older software refuses a format 5 file.
+   it again. The interface says this before an export and before a restore. Older software refuses a format 5 file.
 
 ## Why there is no HMAC or signature
 

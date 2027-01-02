@@ -92,6 +92,22 @@ question. That is the single largest gap between this application and the produc
    that already quoted it: those are the person's own conversations, and unlike Forget, deletion makes no such promise. They take over the deleted
    exchange's references and links, so they stay usable, and a later Forget or restriction still reaches them.
 
+8. **Corrected memory (2027-01-02).** When an item an answer was written from, or the source behind a claim it used, was
+   corrected since, a quotation of that answer, and that answer as history, carries a note for the model that it rests on an
+   earlier version. The conversation shows the same mark. The text stays: a correction is not a Forget.
+
+### What the Forget dialog asks (2027-01-02)
+
+When related exchanges would stay, the dialog has three answers: forget and keep them, forget and delete them too, or
+cancel. It says what the comparison can miss, and that what is kept may be sent again. Three limits belong to that choice:
+
+- **Numbers.** A number of fewer than five digits that is common in the vault does not count, also when it matches exactly.
+- **Pictures.** An exchange whose file holds only a picture has no words to compare. The comparison reads the text that was
+  extracted, never the picture.
+- **Copies.** Earlier exports and backups, and other vaults, are separate copies. No choice in the dialog reaches them.
+
+Only the second answer deletes the related exchanges. The files, searches and pictures of a deleted exchange go with it.
+
 ## What this does not do (known limits)
 
 - It is keyword recall. A question that shares no words with the earlier research finds nothing, and a follow-up such
