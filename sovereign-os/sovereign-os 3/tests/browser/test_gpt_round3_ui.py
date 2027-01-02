@@ -179,11 +179,14 @@ def test_files_of_an_edited_message_wait_for_the_vaults_word(page, server, how):
     page.route("**/api/conversations/orchard/turns/orig", answer)
     page.get_by_role("button", name="Edit").first.click()
     page.wait_for_timeout(600)
+    if how == "late":                                            # it does not leave without its file either
+        expect(page.locator("#send")).to_be_disabled()
+        page.press("#message", "Enter")
+        assert page.locator(".msg.review").count() == 0
+        held[0][0].fulfill(response=held[0][1])
+    expect(page.locator("#send")).to_be_enabled()
     page.press("#message", "Enter")
     expect(page.locator(".msg.review")).to_be_visible()
-    if how == "late":
-        held[0][0].fulfill(response=held[0][1])
-    page.wait_for_timeout(300)
     approve(page)
     expect(page.locator(".msg.assistant").last).to_contain_text("Reply 1 from")
     assert "morrow agenda fieldtrip" not in str(server["calls"]) and page.evaluate("state.draftFiles.length") == 0

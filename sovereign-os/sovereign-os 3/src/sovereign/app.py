@@ -530,7 +530,8 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
                 "note": "Forgotten from active SQLite rows with dependent claims; backups/forensic copies not covered."}
 
     def standing(reply: replies.Reply) -> bool:
-        return vault.reply_stands(**reply.fence)
+        # Its own save can be what changed the conversation: a reply that is in the vault by now was not taken out.
+        return vault.reply_stands(**reply.fence) or bool(reply.about.get("turn_id")) and vault.has_turn(reply.about["turn_id"])
 
     def end_fallen() -> None:
         """After something was removed, and before the person is told so: end every reply written from it. What it was
@@ -769,7 +770,7 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
 
     @app.delete("/api/conversations/{conversation_id}/turns/{turn_id}")
     def delete_turn(conversation_id: ConversationId, turn_id: ConversationId):
-        anyio.from_thread.run_sync(running.stop, turn_id)
+        anyio.from_thread.run_sync(running.drop, turn_id)
         anyio.from_thread.run_sync(running.stop_replacing, turn_id)
         gone = vault.take_out_turn(conversation_id, turn_id)
         if gone is None:
@@ -962,6 +963,9 @@ def create_app(db_path: str | None = None, *, secret: str | None = None, phones:
         saved = save_turn(question, bundle, kind="cloud", reply=answer, provider=question.provider,
                           model=bundle.provider_profile["model"], reported_model=metadata.get("reported_model"),
                           usage=metadata.get("usage"), revision=revision, web=metadata.get("web"))
+        if not saved["stored"] and not vault.reply_stands(**fence):        # removed while it was being saved
+            exc = providers.ProviderError("withdrawn")
+            raise HTTPException(502, {"code": exc.code, "message": str(exc)})
         return {"answer": answer, **common, **{k: v for k, v in metadata.items() if k != "type"}, "saved": saved}
 
     return app

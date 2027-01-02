@@ -542,7 +542,7 @@ async function send(){
   }
   const text=$("message").value.trim();if(!text)return;
   if(overLimit(text)){updateComposer();$("message").focus();return}
-  if(state.draftFiles.some(f=>f.status==="reading"))return;
+  if(state.returning||state.draftFiles.some(f=>f.status==="reading"))return;
   const files=state.draftFiles.filter(f=>f.status==="ready").map(f=>f.file);
   if(files.length&&$("provider").value==="local"){fileNotice("Local search reads your memory only. Choose a model to use these files, or remove them.");return}
   const chat=activeChat()||newChat();
@@ -817,8 +817,10 @@ async function editLast(chat,turn){
   const gone=discard(chat,turn);
   if(!again)restoreFiles(turn);
   else{
-    const answer=await gone;
-    if(answer?.restricted===false)restoreFiles(turn);
+    state.returning=true;updateComposer();                    // the message does not leave without them, or they without it
+    const answer=await gone.finally(()=>{state.returning=false;updateComposer()});
+    if(answer?.restricted===false&&activeChat()===chat)restoreFiles(turn);
+    else if(answer?.restricted===false)fileNotice("The files of the message you were editing were not put back, because you opened another conversation. Attach them again to send them.");
     else fileNotice(answer?"The files of this message were not put back, because the exchange rested on something that may not leave this device. Attach them again to send them."
       :"The files of this message were not put back, because the vault did not confirm that they may be sent. Attach them again to send them.");
   }
@@ -1424,7 +1426,7 @@ function updateComposer(){
   const pending=pendingTurn(activeChat()),id=$("provider").value,p=state.providers.find(x=>x.id===id);
   const grant=activeChat()?.grant,granted=!pending&&!!grant&&(!webWanted()||!searchable(id)||grant.web)&&grant.provider===id&&grant.model===($("model").value||"")&&!!p?.ready;
 
-  $("send").disabled=!!pending||state.draftFiles.some(f=>f.status==="reading");
+  $("send").disabled=!!pending||state.returning||state.draftFiles.some(f=>f.status==="reading");
   drawWeb();
   for(const b of $("study-options").querySelectorAll("button"))b.disabled=!!pending;
   $("study-status").textContent=pending?"Approve or cancel the pending message before choosing a starter.":"";

@@ -116,7 +116,9 @@ _COUNTED = frozenset("adults adult people persons person nights night guests chi
                      "bedroom bedrooms bed beds room rooms personas noches adultos ninos estrellas hotels hotel restaurants best top".split())
 _POSTCODE = re.compile(r"(?<![^\W_])((?:[BEGLMNSW]|A[BL]|B[ABDHLNRSTX]|C[ABFHMORTVW]|D[ADEGHLNTY]|E[CHNX]|F[KY]|G[LUY]|H[ADGPRSUX]|I[GMPV]|JE|K[ATWY]|L[ADELNSU]|M[EKL]|N[EGNPRW]|"
                        r"O[LX]|P[AEHLOR]|R[GHM]|S[AEGKLMNOPRSTWY]|T[ADFNQRSW]|UB|W[ACDFNRSV]|YO|ZE)\d[A-Z\d]?) ?(\d[A-Z]{2})(?![^\W_])|(?<![^\W_])([A-Z]\d[A-Z]) ?(\d[A-Z]\d)(?![^\W_])", re.I)    # British, Canadian
-_CALL = re.compile(r"\b(?:tel|telf|telefono|telefon|telephone|phone|mobile|movil|call|calls|fax|whatsapp|number|numero)\b[^\d\n]{0,15}$")
+_MEMORY = re.compile(r"[a-z]\d{1,2}\d[gtm]b")
+_PLACE = re.compile(r"\b(?:address|post ?code|home|live|lives|living|house|flat|road|street|avenue|lane|manchester|sheffield|glasgow|london)\b", re.I)
+_CALL = re.compile(r"\b(?:tel|telf|telefono|telefon|telephone|phone|mobile|movil|call|calls|fax|whatsapp)\b[^\w\n]{0,4}(?:(?:me|us|at|on|is|es|al|no|nr|number|numero)\b[^\w\n]{0,4}){0,2}$")
 _UNITS = frozenset("wheel tb gb hour hours minute minutes min km mile miles metre metres meter meters day days week weeks by".split())
 _COMMON = frozenset(
     "a an and are as at be been best but by can could do does for from get good had has have he her his how i if in is it its many me more most much my "
@@ -273,8 +275,18 @@ def _at_home(numbered: dict[str, list[set[str]]], home: tuple[str, frozenset]) -
     return any(home[1] <= around for around in numbered.get(home[0], ()))
 
 
-def _postcodes(text: str) -> set[str]:
-    return {"".join(filter(None, m.groups())).casefold() for m in _POSTCODE.finditer(_visible(text))}
+def _postcodes(text: str, private: bool = False) -> set[str]:
+    """`M3 8GB` is a postcode of Manchester and the memory of a computer. In private material it counts only on a line that
+    speaks of a place."""
+    shown, out = _visible(text), set()
+    for m in _POSTCODE.finditer(shown):
+        code = "".join(filter(None, m.groups())).casefold()
+        if private and _MEMORY.fullmatch(code):
+            line = shown[shown.rfind("\n", 0, m.start()) + 1:(shown + "\n").index("\n", m.end())]
+            if not _PLACE.search(line):
+                continue
+        out.add(code)
+    return out
 
 
 class _Figures:
@@ -298,7 +310,8 @@ class _Figures:
             # group too, 000-555-2027 or 555-2027, so a group of three digits or more is let go only as the second of two.
             beside = [g for g in groups if not _YEAR.fullmatch(g)]
             local = len(groups) == 2 and len(groups[0]) == 3 and re.fullmatch(r"\d{3}[-.\u2010-\u2015]\d{4}", m[0])
-            called = len(digits) >= LONG and _CALL.search(plain, max(m.start() - 40, 0), m.start())
+            season = len(groups) == 2 and not beside and int(groups[1]) == int(groups[0]) + 1       # 2026-2027
+            called = len(digits) >= LONG and not season and _CALL.search(plain, max(m.start() - 40, 0), m.start())
             if not date_like and not called and len(beside) < len(groups) and sum(map(len, beside)) < LONG and not local and (
                     len(groups) <= 2 or max(map(len, beside), default=0) <= 2):
                 continue
@@ -374,7 +387,7 @@ class Guard:
         self.long = {n: m for n, m in self.long.items() if n not in self.own.long and n not in self.own.loose}
         own_numbered = _numbered(_tokens(own))
         self.homes = {h for h in _homes(private) | _homes(uncited) if not _at_home(own_numbered, h)}
-        self.postcodes = (_postcodes(private) | _postcodes(uncited)) - _postcodes(own)
+        self.postcodes = (_postcodes(private, True) | _postcodes(uncited, True)) - _postcodes(own)
         self.addresses = self._addresses(private + "\n" + replies) - self._addresses(own)
 
     @staticmethod

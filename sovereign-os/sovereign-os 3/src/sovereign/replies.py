@@ -17,6 +17,7 @@ from uuid import uuid4
 
 MAX_RUNNING = 8                         # one person; a page that loops cannot start unbounded paid work
 REMEMBERED_STOPS = 256
+READER_WAIT = 10                        # seconds
 END_WAIT = 5                            # seconds
 STOPPED = {"type": "error", "code": "stopped", "message": "Stopped.", "disclosure_status": "unknown"}
 DELETED = {**STOPPED, "code": "deleted", "message": "This conversation was deleted, so nothing was sent. Start a new one.",
@@ -34,7 +35,8 @@ class Reply:
     def __init__(self, about: dict, fence: dict):
         self.about, self.fence = about, fence       # what a page needs to show it, and what the vault must still hold
         self.lines: list[str] = []
-        self.ended = self.withdrawn = False
+        self.ended = False
+        self.withdrawn: dict | None = None          # the one line a reader that is behind still gets
         self.task: asyncio.Task | None = None
         self._changed = asyncio.Event()
 
@@ -59,7 +61,7 @@ class Reply:
                 yield opening(self.lines[0]) if at == 1 else self.lines[at - 1]
             if self.withdrawn:              # what was written and not read yet stays unread
                 if not self.ended or at < len(self.lines):
-                    yield json.dumps(WITHDRAWN) + "\n"
+                    yield json.dumps(self.withdrawn) + "\n"
                 return
             if self.ended:
                 return
@@ -123,10 +125,21 @@ class Replies:
 
     async def once(self, lines, about: dict, fence: dict):
         """A reply that is not saved and that no other page can join. It ends with its one reader."""
-        name = str(uuid4())
-        reply = await self.start(name, lines, {**about, "unsaved": True}, fence)
+        name, begun = str(uuid4()), asyncio.Event()
+
+        async def awaited():                # a page that left before it read anything never causes a call
+            try:
+                await asyncio.wait_for(begun.wait(), READER_WAIT)
+                async for line in lines:
+                    yield line
+            except TimeoutError:
+                return
+            finally:
+                await lines.aclose()
+        reply = await self.start(name, awaited(), {**about, "unsaved": True}, fence)
 
         async def read():
+            begun.set()
             try:
                 async for line in reply.read():
                     yield line
@@ -155,7 +168,7 @@ class Replies:
         """This saved exchange is being removed: end what is being written to take its place."""
         for running_id, reply in list(self.running.items()):
             if reply.about.get("replaces") == turn_id:
-                self.stop(running_id)
+                self.drop(running_id)
 
     async def close(self) -> None:
         """The server is stopping: end every reply and wait until each has cleaned up after itself."""
@@ -170,9 +183,7 @@ class Replies:
         tasks = [self.running[t].task for t in turn_ids if t in self.running and self.running[t].task is not None]
         for turn_id in turn_ids:
             if turn_id in self.running:
-                self.running[turn_id].withdrawn = True
-                self.running[turn_id]._wake()
-            self.stop(turn_id)
+                self.drop(turn_id, WITHDRAWN)
         if tasks:
             await asyncio.wait(tasks, timeout=END_WAIT)
 
@@ -194,12 +205,19 @@ class Replies:
         reply.task.cancel()
         return True
 
+    def drop(self, turn_id: str, ending: dict = STOPPED) -> None:
+        """Stop it because its text is being removed: a reader that is behind gets none of what it has not read."""
+        if turn_id in self.running:
+            self.running[turn_id].withdrawn = ending
+            self.running[turn_id]._wake()
+        self.stop(turn_id)
+
     def stop_conversation(self, conversation_id: str) -> None:
         """The conversation is being deleted: end what is being written for it, and what is only about to start."""
         self._remember(self._deleted, conversation_id)
         for turn_id, reply in list(self.running.items()):
             if reply.about["conversation_id"] == conversation_id:
-                self.stop(turn_id)
+                self.drop(turn_id)
 
     def kept(self, conversation_id: str) -> None:
         """The deletion failed, so the conversation is still there and must be usable."""

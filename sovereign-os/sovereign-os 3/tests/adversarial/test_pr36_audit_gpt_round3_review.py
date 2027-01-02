@@ -1,5 +1,6 @@
 """What a fresh review found in the repairs of the third GPT audit (2 January 2027), as regressions. Synthetic data only."""
 import asyncio
+import json
 from pathlib import Path
 import sys
 import threading
@@ -153,7 +154,7 @@ def test_deleting_what_was_never_saved_is_no_removal(tmp_path):
 @pytest.mark.parametrize("private, task", [
     ("My house is at 27 Rosewood", "Broadband at 27 Rosewood"), ("Chaussée de Waterloo 14", "Bar Chaussée de Waterloo 14"),
     ("ul. Marszałkowska 14", "Parking ul. Marszałkowska 14"), ("tel 91 2020 2021", "Who is 91 2020 2021"), ("tel 2020 1999", "Who is 2020-1999"),
-    ("Call (555) 2027", "Who is 555 2027"), ("Flat 3, 14 Elm Road", "Flats 14, Elm Road"), ("Address: Flat 3, Rosewood 14", "Broadband Rosewood 14")])
+    ("Call (555) 2027", "Who is 555 2027"), ("Flat 3, 14 Elm Road", "Flats 14, Elm Road"), ("Home: Manchester M3 8GB", "Parking M3 8GB"), ("phone number is 91 2020 2021", "Who is 91 2020 2021"), ("Address: Flat 3, Rosewood 14", "Broadband Rosewood 14")])
 def test_more_private_numbers_and_addresses_are_held(private, task):
     assert guard(private).held(task)
 
@@ -162,7 +163,9 @@ def test_more_private_numbers_and_addresses_are_held(private, task):
     ("Living with Type 2 Diabetes", "Type 2 diabetes diet"), ("Lives with Covid 19", "Covid 19 vaccine"), ("House: Windows 11", "Windows 11 upgrade"),
     ("home office: Macbook 16", "Macbook 16 price"), ("Home insurance: Golf 7", "Golf 7 insurance cost"), ("home: PlayStation 5", "PlayStation 5 price"),
     ("Deliver Galaxy S 24", "Galaxy S 24 price"), ("located: Hall 5 Ifema", "Ifema hall 5 map"), ("Top 10 Green Park cafes", "Green Park 10 cafes"),
-    ("BMW X5 3DR", "BMW X5 3dr price"), ("My home is in Madrid. 2 Adults", "Madrid 2 adults"), ("PS5 2TB", "PS5 2TB price")])
+    ("BMW X5 3DR", "BMW X5 3dr price"), ("My home is in Madrid. 2 Adults", "Madrid 2 adults"), ("PS5 2TB", "PS5 2TB price"), ("MacBook Air M3 8GB", "MacBook Air M3 8GB price"), ("Galaxy S24 8GB", "Galaxy S24 8GB review"),
+    ("Call for papers 2026-2027", "Grant calls 2026-2027"), ("Regulation number 2016/679", "Regulation 2016/679 text"),
+    ("phone plan 2026-2027", "prices 2026-2027"), ("Number of visitors 2025-2026", "visitors 2025-2026"), ("Call 2026-2027", "calls 2026-2027")])
 def test_products_and_illnesses_are_not_addresses(private, task):
     assert guard(private).held(task) is None
 
@@ -172,3 +175,74 @@ def test_a_long_list_of_addresses_and_a_long_question_do_not_hold_the_reply_up()
     started = time.monotonic()
     made = guard(private, " ".join(f"word{n % 50} {n % 400}" for n in range(1500)))
     assert time.monotonic() - started < 6 and made.held("Flats at 77 Elm77 Road") and isinstance(made, research.Guard)
+
+
+def held_save(live, monkeypatch, after):
+    entered, release, real = threading.Event(), threading.Event(), live.state.vault.record_turn
+
+    def record(*args, **named):
+        saved = real(*args, **named) if after else None
+        entered.set()
+        release.wait(8)
+        return saved or real(*args, **named)
+    monkeypatch.setattr(live.state.vault, "record_turn", record)
+    return entered, release
+
+
+def test_a_finished_reply_is_not_called_withdrawn_because_of_something_else(live, monkeypatch):
+    turn(live.state.vault, "other", "o1")
+    entered, release = held_save(live, monkeypatch, True)
+    connection, response, _ = start(live)
+    live.upstream.go.set()
+    assert entered.wait(5)
+    assert asked(live, "DELETE", "/api/conversations/other/turns/o1")[0] == 200
+    release.set()
+    assert json.loads(response.read().splitlines()[-1])["type"] == "done"
+    connection.close()
+
+
+def test_a_reply_in_one_piece_is_not_given_when_the_forget_lands_during_its_save(live, monkeypatch):
+    record, out = live.state.vault.add("Lanterns sell for six coins")["id"], {}
+    monkeypatch.setattr(providers, "generate", lambda *a, **k: "six coins said")
+    entered, release = held_save(live, monkeypatch, False)
+    body = {**approved(live, False), "turn_id": "t9"}
+    asking = threading.Thread(target=lambda: out.update(answer=asked(live, "POST", "/api/ask", body)))
+    asking.start()
+    assert entered.wait(5)
+    forget(live, record)
+    release.set()
+    asking.join(5)
+    assert out["answer"][0] == 502 and "six coins" not in str(out)
+
+
+@pytest.mark.parametrize("how", ["stop_conversation", "stop_replacing"])
+def test_a_reader_that_is_behind_gets_nothing_more_once_its_conversation_is_deleted(how):
+    async def check():
+        running = replies.Replies()
+
+        async def lines():
+            for n in range(4):
+                yield f"secret {n}\n"
+            await asyncio.sleep(30)
+        reader = (await running.start("t", lines(), {"conversation_id": "c", "replaces": "c"}, {})).read()
+        await reader.__anext__()
+        await asyncio.sleep(.02)
+        getattr(running, how)("c")
+        return [line async for line in reader]
+    after = asyncio.run(check())
+    assert len(after) == 1 and '"stopped"' in after[0]
+
+
+def test_an_unsaved_reply_nobody_reads_makes_no_call(monkeypatch):
+    monkeypatch.setattr(replies, "READER_WAIT", .05)
+
+    async def check():
+        running, ran = replies.Replies(), []
+
+        async def lines():
+            ran.append(1)
+            yield "a"
+        await running.once(lines(), {"conversation_id": None}, {})
+        await asyncio.sleep(.15)
+        return ran, running.running
+    assert asyncio.run(check()) == ([], {})
