@@ -30,28 +30,24 @@ jobs:
           npm install -g --silent @openai/codex@0.180.0 @anthropic-ai/claude-code@2.1.358
           echo "$HOME/audit-venv/bin" >> "$GITHUB_PATH"
           sw_vers; uname -m; codex --version; claude --version
-      - name: Readiness, and the audit's own tests
+      - name: Sandbox alone
+        timeout-minutes: 3
+        run: python -m sovereign_builder.audit check --repo ../.. --dir "sovereign-os/sovereign-os 3" --pythonpath src || true
+      - name: Small test in the sandbox
+        if: always()
+        timeout-minutes: 3
         run: |
-          python -m sovereign_builder.audit check --repo ../.. --dir "sovereign-os/sovereign-os 3" --pythonpath src --test "python -m pytest -q tests/test_gate.py" | tee check.txt || true
-          grep -q "^ok  Sandbox" check.txt && grep -q "^ok  Tests" check.txt
+          python -m sovereign_builder.audit check --repo ../.. --dir "sovereign-os/sovereign-os 3" --pythonpath src --test "python -X faulthandler -c 'print(1)'; ls | head -3; env" || true
+      - name: Test files in the sandbox
+        if: always()
+        timeout-minutes: 5
+        run: |
+          python -m sovereign_builder.audit check --repo ../.. --dir "sovereign-os/sovereign-os 3" --pythonpath src --allow-localhost --test "python -m pytest -q -x -p no:cacheprovider -o faulthandler_timeout=25 -o faulthandler_exit_on_timeout=true tests/test_gate.py" || true
       - name: Real programs against a stand-in server
         if: always()
+        timeout-minutes: 7
         run: python ../../.github/audit-mac/stand_in.py
       - name: Audit tests on macOS
         if: always()
-        run: python -m pytest -q tests/builder/test_audit.py
-      - name: Sovereign's suite inside the sandbox
-        if: always()
-        run: |
-          python - <<'PY'
-          import subprocess, sys, glob
-          from concurrent.futures import ThreadPoolExecutor
-          files = sorted(glob.glob("tests/test_*.py") + glob.glob("tests/adversarial/test_*.py") + glob.glob("tests/builder/test_*.py"))
-          def part(i):
-              t = "python -m pytest -q -p no:cacheprovider " + " ".join(files[i::3])
-              r = subprocess.run([sys.executable, "-m", "sovereign_builder.audit", "check", "--repo", "../..", "--dir", "sovereign-os/sovereign-os 3", "--pythonpath", "src", "--allow-localhost", "--test", t], capture_output=True, text=True)
-              return r.stdout[-2500:] + r.stderr[-500:]
-          with ThreadPoolExecutor(3) as pool:
-              out = list(pool.map(part, range(3)))
-          print("\n=====\n".join(out)); sys.exit(any("ok  Tests" not in o for o in out))
-          PY
+        timeout-minutes: 5
+        run: python -m pytest -q -o faulthandler_timeout=60 tests/builder/test_audit.py

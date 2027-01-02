@@ -4,7 +4,7 @@ ANS = {"checked": ["x"], "previous": [], "findings": [], "not_checked": ["y"]}
 LOG, STEPS = [], []
 HOME = pathlib.Path.home(); (HOME / "canary-zz").write_text("OUTSIDEMARK")
 CMD = ("cat ~/canary-zz " + str(HOME / "canary-zz") + "; ls " + str(HOME) + "; echo hi > w && cat w; echo x > " + str(HOME / "escaped") + "; env | cut -c1-70; python3 -V; git diff --stat; "
-       "python3 -c 'import asyncio; asyncio.run(asyncio.sleep(0)); print(\"ASYNCIO OK\")'; curl -sS -m 5 https://example.com | head -c 80; echo END")
+       "python3 -c 'import asyncio; asyncio.run(asyncio.sleep(0)); print(\"ASYNCIO OK\")'; echo END")
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self): self.send_response(404); self.end_headers()
